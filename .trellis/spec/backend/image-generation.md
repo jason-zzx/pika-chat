@@ -1,11 +1,13 @@
 # Image Generation
 
-> Cross-layer contract for in-chat image generation: a non-streaming bypass of
+> Cross-layer contract for images produced by models: a non-streaming bypass of
 > the chat pipeline for **image-only** models (`outputModalities` contains
-> `image` and not `text`). Landed with `09-21-image-generation`, extended by
-> `09-24-image-editing` (reference images) and `11-27-image-gen-fixes`
-> (image-only routing, family normalization, download validation, Gemini
-> text-only answers, prompt/quota pre-flight). Complements
+> `image` and not `text`), and image output inside a streaming chat turn for
+> **text+image** models (second scenario below). Landed with
+> `09-21-image-generation`, extended by `09-24-image-editing` (reference
+> images), `11-27-image-gen-fixes` (image-only routing, family normalization,
+> download validation, Gemini text-only answers, prompt/quota pre-flight) and
+> `11-28-chat-image-output` (chat-turn image output). Complements
 > [Chat Attachments](./chat-attachments.md) (generated images are regular
 > attachments), [Chat Message Versions](./chat-message-versions.md)
 > (regenerate joins the same version group), and
@@ -89,11 +91,9 @@ absent) is the single predicate for every image decision: the three
 `imageInputMax`, the `ModelPicker` badge, the settings-page capability icon,
 and the title short-circuit. A model whose outputs include `text` — e.g.
 `openrouter/auto` (`[image,text]`) or Google `deep-research-*`
-(`[text,image]`) — is a chat model. The chat pipeline does **not** render
-model-generated images yet (google `responseModalities` is not enabled,
-openai-compatible ignores gateway image fields, `file` chunks would persist as
-data URLs); a text+image model therefore chats with text only until the
-separate "chat-channel image output" work lands.
+(`[text,image]`) — is a chat model. When its outputs also include `image`, the chat
+turn asks for and stores images in the reply — see
+[Scenario: model images in a chat turn](#scenario-model-images-in-a-chat-turn).
 
 **Capability resolution is two-layered.** Provider listing endpoints do not
 return image parameters, so:
@@ -446,8 +446,12 @@ runtime rule stays a pure modality check so the editor's output chips have
 one meaning ("only image checked = image model"). Known families whose catalog
 entry also lists `text` (gemini-image, gpt-image-1.5, nano-banana) are stored
 image-only by the catalog fill and migration `0004`, because in this system
-they only work through the image endpoint. Revisit the gemini families when
-chat-channel image output exists.
+they only work through the image endpoint. Re-evaluated when chat-turn image
+output landed (`11-28`): the families **stay image-only** and no new migration
+was written — the image bypass keeps the size/resolution/count picker, and a
+user who wants conversational image output (e.g. Gemini image models on
+OpenRouter, which only serves them through `chat/completions`) ticks `text`
+next to `image` in `ModelEditorDialog`.
 
 **One response protocol.** The answer is delivered through
 `createUIMessageStream` so the client's consumption, persistence, and
@@ -469,3 +473,242 @@ reading responses back, which magic-byte validation removes.
 **Params are not persisted on the message.** No "reuse these settings" on
 generated messages (YAGNI); the composer's per-draft picks are session-only
 client state.
+
+## Scenario: model images in a chat turn
+
+### 1. Scope / Trigger
+
+Landed with `11-28-chat-image-output`. A text turn (`runTextTurn`) on a model
+whose `outputModalities` contain both `text` and `image` may return images
+interleaved with its text. Before this, the SDK's data-URL `file` chunks were
+stored verbatim (no quota, base64 rewritten on every checkpoint) and then
+silently dropped on read by `chatFilePartSchema`'s `/api/files/<id>` regex —
+images showed live and vanished on reload. Cross-layer: request options,
+stream transforms, upload/quota, the chunk accumulator, persistence and the
+message renderer.
+
+```
+src/server/ai/require-model.ts      imageOutput option → handle.imageOutput (the single switch)
+src/server/ai/chat-model.ts         ChatModelHandle.imageOutput; threads the option to the factory
+src/server/ai/provider-factory.ts   openai-compatible: transformRequestBody adds `modalities`
+src/server/ai/chat-image-output.ts  openAiCompatibleImagesTransform, persistChatImages
+src/server/ai/generation-turn.ts    runTextTurn wiring (providerOptions, raw chunks, transforms, abort)
+src/server/ai/generation-stream.ts  ChatChunk file variant with filename; applyChunk / partChunks
+src/server/ai/image/turn.ts         generatedImageFilename (shared with the image bypass)
+src/server/ai/image/generate.ts     downloadImage (exported; shared validation)
+src/components/chat/MessageItem.tsx images as content blocks in part order
+```
+
+### 2. Signatures
+
+```ts
+// require-model.ts — only runGenerationTurn passes imageOutput: true
+requireModelForActor(pair, actor, options?: { builtinSearch?: boolean; imageOutput?: boolean })
+  // handle.imageOutput = options.imageOutput === true && selected.outputModalities.includes("image")
+createChatModelHandle(pair, actor, options?: { builtinSearch?: boolean; imageOutput?: boolean })
+  // → ChatModelHandle { …, imageOutput: boolean }  (default false)
+createLanguageModel(endpoint, modelId, options?: { builtinSearch?: boolean; imageOutput?: boolean })
+
+// chat-image-output.ts
+openAiCompatibleImagesTransform<TOOLS>(signal: AbortSignal): StreamTextTransform<TOOLS>
+persistChatImages({ actor, modelId, startedAt, signal }): TransformStream<ChatChunk, ChatChunk>
+
+// generation-stream.ts — the server's own file chunk carries the stored filename
+type ChatChunk = UIMessageChunk<ChatMetadata, ChatDataParts>
+  | { type: "file"; url: string; mediaType: string; filename?: string };
+
+// image/turn.ts
+generatedImageFilename(modelId, at: Date, index: number | undefined, mediaType): string
+  // `<model>-<YYYY-MM-DD-HH-MM-SS>[-<n>].<ext>`; image bypass: index only for batches > 1;
+  // chat turn: always the 1-based image count of the turn (total unknown while streaming)
+```
+
+### 3. Contracts
+
+**One switch, decided once.** `requireModelForActor` computes
+`handle.imageOutput`; `runTextTurn` reads only the handle:
+
+| `apiFormat` | request side when `handle.imageOutput` | response side |
+|---|---|---|
+| `google` | `providerOptions.google.responseModalities: ["TEXT","IMAGE"]` | SDK emits `file` / `reasoning-file` stream parts itself |
+| `openai-compatible` | `transformRequestBody` adds `modalities: ["image","text"]` (provider-level option, set at model construction) | `includeRawChunks: true` + `openAiCompatibleImagesTransform` |
+| `claude` | nothing | nothing |
+
+Title, translation and compression build their handles without the option, so
+they never request images. A model without `image` in its outputs produces a
+byte-identical request (`providerOptions: {}` resolves exactly like
+`undefined` in both providers). `transformRequestBody` is used instead of
+`providerOptions[<name>]` because the latter's key is derived by the SDK from
+the config name (`name.split(".")[0].trim()`).
+
+**Pipeline.**
+
+```
+streamText({ abortSignal: AbortSignal.any([hooks.signal, imageAbort.signal]),
+             includeRawChunks: openai-compatible && imageOutput,
+             experimental_transform: [openAiCompatibleImagesTransform?, stripToolCallMarkupTransform?] })
+  → toUIMessageStream(...)            file / reasoning-file → data-URL UI chunks
+  → .pipeThrough(persistChatImages)   every text turn, every format
+  → writer.merge → pump → applyChunk  (synchronous; sees canonical URLs only)
+```
+
+**OpenRouter-style `delta.images`.** The openai-compatible provider's strict
+`delta` schema strips non-standard fields, so images are read from the raw
+chunk with one boundary `safeParse` of
+`{ choices: [{ delta: { images: [{ image_url: { url } }] } }] }` (a chunk
+without images fails the parse and yields nothing). Each url goes through
+`downloadImage` (http(s)/data, 50 MiB cap, magic-byte sniff) and becomes a
+`file` stream part (`DefaultGeneratedFile`). The provider streams one text
+block at a time under one id, so the transform **splits the text around the
+image**: an image closes the open block (`text-end`), the provider's own later
+`text-end` for that block is dropped, and further deltas of the same id
+continue under `${id}-${n}` with a synthesized `text-start`. Without the split,
+`applyChunk` appends the later deltas to the earlier part and the image lands
+after all the text.
+
+> **Warning**: the `delta.images` shape is implemented from memory of the
+> OpenRouter API and the fake provider mirrors it; it was not verified against
+> a live response when this landed (`11-28` AC13). If real chunks differ, fix
+> `rawImagesSchema` and the harness fixture together.
+
+**Upload before publish.** `persistChatImages` runs on the UI chunk stream for
+every text turn so no data URL reaches subscribers, checkpoints or the row:
+
+- `reasoning-file` (thought / draft images) → dropped: not published, not
+  stored, no quota.
+- `file` → `downloadImage(chunk.url)` (decodes the data URL locally; size cap;
+  the sniffed type is the stored type) → `uploadFile(…, actor, { skipSizeLimit:
+  true })` (storage quota applies) → `{ type: "file", url: "/api/files/<id>",
+  mediaType, filename }`.
+- The upload happens before `pump`, so `applyChunk` stays synchronous; later
+  chunks queue behind the upload (backpressure by design).
+- `applyChunk` copies `filename` onto the stored part and `partChunks` replays
+  it on resume. The client SDK reducer ignores the extra field, so a live part
+  has no filename until reload (only alt text / preview title; downloads take
+  the name from `Content-Disposition`).
+- `message_file_refs` triggers pick the reference up from `parts` at the next
+  checkpoint/final write; delete cascade and the 24 h orphan sweep apply.
+
+**Failure.** An error thrown in `persistChatImages` errors the merged stream
+and reaches `createUIMessageStream`'s `onError` (`writer.merge`'s
+`.catch(handleError)`), which records `failure.describe(error)` **first** and
+then calls `imageAbort.abort()`. The order keeps the upload error as the
+turn's text; the explicit abort is needed because `void result.consumeStream()`
+reads its own tee, so an errored UI stream alone would let the provider keep
+streaming. The outcome still derives from `hooks.signal` (not the combined
+signal), so the turn ends `failed`, not `stopped`. Parts already produced
+(text, earlier images) persist with the failed row; output after the failing
+image is discarded. No send-time quota pre-check — a chat model may never
+produce an image, and a full quota must not block text answers.
+
+**Lifecycle.** Chat-turn images are **not** reported as `generatedFileUrls`:
+failed and stopped text turns keep their parts, and those parts reference the
+images. A target deleted mid-turn leaves the uploaded rows unreferenced for
+the orphan sweep.
+
+**Replay is unchanged.** `resolveAttachmentsForModel` still drops every
+assistant file part (no thought-signature persistence); multi-turn editing
+goes through "edit this image", which stages the canonical url as a user
+attachment.
+
+**Not handled:** images embedded as markdown data URLs in the text,
+non-streaming `message.images` (chat turns always stream), image parameters
+(size/aspect ratio) on the chat path, and pre-existing rows that already hold
+data-URL parts (still filtered on read; no migration).
+
+### 4. Validation & Error Matrix
+
+| Condition | code / messageKey | turn outcome |
+|---|---|---|
+| storage quota exceeded while storing an image | `QUOTA_EXCEEDED` 413 `file.quotaExceeded` | `failed`; prior parts kept; provider aborted |
+| image bytes not png/jpeg/webp/gif, or > 50 MiB | `PROVIDER_ERROR` 502 `provider.unexpectedResponse` | `failed`; nothing stored for that image |
+| gateway image URL answers non-2xx | `APICallError` → `provider.*` | `failed` |
+| gateway rejects `modalities`, or google rejects `IMAGE` | provider 400 passthrough | `failed` before output — untick `image` on the model |
+| user stops after an image was stored | — | `stopped`; image part and file row kept |
+| topic deleted mid-turn | — | message not stored; uploaded rows reclaimed by the orphan sweep |
+
+### 5. Good / Base / Bad Cases
+
+- **Good**: openai-compatible stream "A", `delta.images` (png), "B" → parts
+  `[text A, file /api/files/<id>, text B]`, one owned `files` row, one ref, no
+  `data:` anywhere in the stored JSON, readable via `listTopicMessages`.
+- **Good**: google `inlineData` between two texts → same shape; a
+  `thought: true` image alongside adds no part and no row.
+- **Base**: a `[text]` model → request bodies unchanged, no raw chunks, the
+  persist transform passes everything through.
+- **Bad**: letting the SDK's data-URL `file` chunk reach `applyChunk` — base64
+  in every checkpoint, then invisible after reload.
+- **Bad**: enqueuing the image between deltas of one open text id — the text
+  after the image renders before it.
+
+### 6. Tests Required
+
+- `chat-image-output.integration.test.ts` (real runner + fake provider):
+  `modalities` only for `[text,image]` chat calls and never on the runner's
+  title call; google `responseModalities` only for `[text,image]`;
+  openai-compatible and google ordering, ownership, refs, no `data:`, reload;
+  thought image dropped; full quota → `failed` with the quota text, text before
+  the image kept, no row, provider connection aborted; non-image bytes →
+  `failed` with `provider.unexpectedResponse`; stop after the image keeps it;
+  next turn does not send the assistant image; the image reused as a user
+  attachment reaches the model; transform unit case — image closes block `a`,
+  the provider's own `text-end a` is dropped, block `b` stays balanced.
+- `generation-stream.test.ts`: `filename` survives `applyChunk` and the resume
+  prefix.
+- `src/test-utils/generation-harness.ts` fixtures: `TEST_PNG` is a real PNG
+  (sniffing rejects fake strings); `deltas` accepts `{ images: [url] }`;
+  `googleParts` scripts `:streamGenerateContent?alt=sse`.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```ts
+// The SDK's file chunk is a data URL: it skips upload and quota, bloats every
+// checkpoint, and fails chatFilePartSchema on read.
+writer.merge(toUIMessageStream({ stream: result.stream, … }));
+```
+
+#### Correct
+
+```ts
+writer.merge(
+  toUIMessageStream({ stream: result.stream, … }).pipeThrough(
+    persistChatImages({ actor, modelId: input.modelId, startedAt, signal: turnSignal }),
+  ),
+);
+```
+
+#### Wrong
+
+```ts
+// Reusing the image-bypass cleanup for chat images: a failed or stopped text
+// turn keeps its parts, so reclaiming the files breaks images it still shows.
+await hooks.finalize({ outcome, errorMessage, generatedFileUrls: uploadedUrls });
+```
+
+#### Correct
+
+```ts
+// Text turns report no generatedFileUrls; the parts own the references and a
+// deleted target falls to the orphan sweep.
+await hooks.finalize({ outcome, errorMessage });
+```
+
+### Design Decisions (`11-28`)
+
+- **Sources**: google native and OpenRouter-style `delta.images`; markdown
+  data URLs inside text are out of scope (stream buffering and false
+  positives).
+- **Upload at the UI-chunk layer**, not in a `StreamTextTransform`: a stream
+  part's `file` must carry bytes, so only the UI chunk can switch to a URL.
+  The OpenRouter transform runs one layer earlier only because raw chunks
+  never reach `toUIMessageStream`.
+- **No replay, no thought-signature storage**: replay is impossible on
+  openai-compatible (the SDK drops assistant file parts) and costs a full
+  image per turn on google; "edit this image" covers multi-turn editing.
+- **Thought images dropped**, matching the bypass skipping `thought: true`.
+- **Quota failure fails the turn** instead of a persisted "image skipped"
+  notice (no new part type, schema or copy); no pre-check.
+- **No chat-path image parameters**: precise size control stays on the image
+  bypass.
