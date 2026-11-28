@@ -1,0 +1,8 @@
+{"file": ".trellis/tasks/11-28-chat-image-output/research/current-state.md", "reason": "SDK 与本项目链路的现状锚点（file chunk、raw chunk、transformRequestBody、读取过滤、文件引用触发器、OpenRouter 形状）"}
+{"file": ".trellis/spec/backend/image-generation.md", "reason": "生图通道的落盘范式（uploadFile skipSizeLimit、命名、downloadImage 校验）与 image-only 路由规则；本任务复用并更新'聊天通道不渲染图片'的描述"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "runner 的 applyChunk 同步约束、checkpoint、finalize 与 stopped/failed 语义、生成文件回收规则；R5 R8 依赖"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "附件存储、message_file_refs 触发器、配额、resolveAttachmentsForModel 回放路由；R3 R6 依赖"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "AppError/messageKey 与 provider 错误描述；R5 的 file.quotaExceeded / provider.unexpectedResponse 走流内失败"}
+{"file": ".trellis/spec/backend/provider-configs.md", "reason": "输出模态的来源、归一化与用户可编辑性；R1 开关以 outputModalities 为准"}
+{"file": ".trellis/spec/frontend/chat-attachments.md", "reason": "AttachmentCard、图片预览与'编辑这张图'的前端契约；R7 交错渲染在其上改动"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "MessageItem 内容块与组件约定"}

@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/11-28-chat-image-output/research/current-state.md", "reason": "核对实现是否与 SDK 行为锚点一致（raw chunk 顺序、text id、looseObject chunk schema）"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量规则（边界校验一次、无防御性重复校验、无预防性 try/catch）"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "检查 stop/failed/删除目标时的持久化与文件保留是否符合生命周期契约"}
+{"file": ".trellis/spec/backend/image-generation.md", "reason": "检查生图通道行为未回归（命名、批量清理、image-only 路由）"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "检查落盘 part 满足 chatFilePartSchema、引用与配额语义"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端质量规则与测试约定"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "流式 chunk → 累加器 → 存储 → 读取 → 渲染 跨层一致性检查"}
