@@ -204,3 +204,82 @@ turned on with an empty list. Without overrides the row stays
 `provider.service.integration.test.ts` asserts both branches: an override
 wins over the catalog and marks `metadataSource: "user"`; untouched fields
 keep catalog values and the untouched row keeps its non-user source.
+
+## Image-only output (`outputModalities`)
+
+Landed with `11-27-image-gen-fixes`. `outputModalities` decides the execution
+path: `isImageGenerationModel` (`image` present, `text` absent) sends a model
+to the image bypass, anything containing `text` chats — see
+[Image Generation](./image-generation.md).
+
+### Fill normalization
+
+`fillMetadataForModelId` / `fillMetadataForModelIds` pass every catalog result
+through `withImageFamilyOutput(modelId, hit)` (`src/server/ai/model-catalog.ts`).
+A "known family" is any id `matchImageFamily` resolves (the `FAMILY_RULES`
+table in `src/lib/image-capabilities.ts`).
+
+| catalog result | known family | stored `outputModalities` |
+|---|---|---|
+| miss | yes | `["image"]` (`metadataSource: "default"`) |
+| miss | no | `["text"]` (`defaultModelMetadata()`) |
+| contains `image` | yes | `["image"]` |
+| contains `image` | no | catalog value (e.g. `openrouter/auto` `[image,text]` → chats) |
+| no `image` (e.g. `["video"]`) | either | catalog value |
+
+Every metadata write path inherits this: add, sync, `resetFromCatalog`, and
+`hydrateUnsourcedModels` (which still only applies catalog *hits* to
+`default` rows — a family-detected miss on an existing row is the migration's
+job, not hydrate's). An explicit `outputModalities` on add or update always
+wins (`metadataSource: "user"`).
+
+Why: the catalog misses vendor-native ids (`doubao-seedream-4-5-251128`,
+`wanx2.1-t2i-turbo`, `qwen-image-plus`, `dall-e-2`) and lists `text` next to
+`image` for models that in this system only work through the image endpoint
+(`gemini-*-image`, `gpt-image-1.5`, `nano-banana`).
+
+### Editing
+
+`ModelEditorDialog` shows `text` / `image` output chips (ImageIcon — the
+input `image` chip's EyeIcon means vision input) with the hint "select only
+image for an image-generation model". At least one must be checked
+(`Provider.invalidOutputModalities`). Create mode sends `outputModalities`
+only when touched (dirty tracking, like every other field); edit mode always
+sends it; "Reset from catalog" refreshes the chips. Tokens outside
+`["text","image"]` are dropped on save, like unknown input modalities.
+`ModelCapabilityIcons` on the settings page shows an ImageIcon for image-only
+models.
+
+### Existing rows
+
+Migration `0004_image_only_models.sql` rewrote known-family rows once (see
+[Database Guidelines](./database-guidelines.md) "Migrations"): rows whose
+outputs contain `image` become `["image"]` regardless of `metadataSource`
+(the old UI could not edit outputs, so a `user` row never chose them), and
+`["text"]` rows with `NULL`/`default` source become `["image"]`. `user` rows
+with `["text"]` are left for the operator.
+
+### Tests
+
+- `model-catalog.test.ts` "image family normalization": every table row.
+- `image-only-models-migration.test.ts`: the 0004 statement on seeded rows,
+  idempotent.
+- `import-postgres.test.ts`: imported family rows end up `["image"]`.
+- `ModelEditorDialog.test.tsx`: empty selection blocked, create omits the
+  untouched field, edit always sends it, reset refreshes; capability icon.
+
+### Wrong vs Correct
+
+#### Wrong
+
+```ts
+// Trusting the catalog verbatim: gemini-2.5-flash-image ([text,image]) flips
+// to the chat path under image-only routing and stops producing images.
+return (await lookupModelMetadata(modelId)) ?? defaultModelMetadata();
+```
+
+#### Correct
+
+```ts
+return withImageFamilyOutput(modelId, await lookupModelMetadata(modelId));
+```

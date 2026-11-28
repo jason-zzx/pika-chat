@@ -89,6 +89,21 @@ nor drops them. Changing what the triggers match (the `/api/files/` URL prefix,
 `FILE_URL_PREFIX`) needs a new custom migration that recreates both triggers —
 see [Chat Attachments](./chat-attachments.md).
 
+`0004_image_only_models.sql` is a custom **data** migration (one idempotent
+`UPDATE` rewriting known image-family `provider_models` rows to
+`["image"]` — see [Provider Configs](./provider-configs.md) "Image-only
+output"). Its `LIKE` list is a frozen snapshot of `FAMILY_RULES` on
+2026-11-27; later families are covered by the catalog fill only.
+
+> **Warning**: the PostgreSQL boot import runs **after** `migrate()` (on the
+> then-empty schema), so a data migration never sees imported rows.
+> `importFromPostgres` therefore executes the same file
+> (`readFileSync("./src/server/db/migrations/0004_image_only_models.sql")`)
+> inside its transaction, after `foreign_key_check` and before the
+> `postgres_import` marker / COMMIT. Any future data migration that must also
+> apply to imported v0.4.2 data needs the same one-line hook — reading the
+> migration file keeps a single copy of the SQL.
+
 Rules:
 
 - Never hand-edit a migration that has been applied anywhere. Write a new one.

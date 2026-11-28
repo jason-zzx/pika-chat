@@ -324,8 +324,8 @@ const unlimited = limits.quotaBytes === null;
 
 ### 1. Scope / Trigger
 
-When the picked model's `outputModalities` includes `image`, the composer
-switches to image mode: a prompt plus generation parameters instead of a chat
+When the picked model is image-only (`outputModalities` contains `image` and
+not `text`), the composer switches to image mode: a prompt plus generation parameters instead of a chat
 turn. Server side: [backend/image-generation.md](../backend/image-generation.md).
 
 Modules:
@@ -337,15 +337,17 @@ capability source: imageCapabilityFor()     src/lib/image-capabilities.ts (share
 src/stores/composer-store.ts                imageParams per draftKey (ComposerImageParams)
 src/components/chat/Composer.tsx            imageMode wiring; hides attachment/search/reasoning controls
 src/components/chat/ChatView.tsx            imageMode send path; request body `image` field
-src/components/chat/ModelPicker.tsx         ImageIcon badge on image-output models
+src/components/chat/ModelPicker.tsx         ImageIcon badge on image-only models
 src/components/chat/MessageItem.tsx         generated images render through the same attachment card
 ```
 
 ### 2. Contracts
 
-- **`imageMode` is derived, never stored**: `selected.outputModalities.includes("image")`
-  in both `Composer` (controls) and `ChatView` (send path) — one predicate,
-  two consumers, so they cannot disagree.
+- **`imageMode` is derived, never stored**: `isImageGenerationModel(selected.outputModalities)`
+  (`src/lib/image-capabilities.ts`, image && !text) in both `Composer`
+  (controls) and `ChatView` (send path) — the same predicate the server routes
+  on, so client and server cannot disagree. A text+image model (e.g.
+  `openrouter/auto`) is a chat model: attachments, search and reasoning stay.
 - **Image mode gates the attachment picker on the capability table.**
   `imageCapabilityFor(modelId).imageInput?.max > 0` → the picker, chip list,
   paste path, and drop zone all follow one `attachmentsEnabled` /
