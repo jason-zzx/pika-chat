@@ -1450,3 +1450,26 @@ Audited the image-generation flow (models.dev probe of real fill code) and fixed
 ### Status
 
 [OK] **Completed**
+
+
+## Session 54: 聊天通道出图：落盘、交错显示与 OpenRouter images 解析
+<!-- trellis-session: v=2 fp=b167bee3003de6c0 -->
+
+**Date**: 2026-11-28
+**Task**: 聊天通道出图：落盘、交错显示与 OpenRouter images 解析
+**Branch**: `fix/image-generation`
+
+### Summary
+
+核对 11-27 遗留项现状（直播显示、刷新丢失、base64 残留），规划 7 项决策；Sonnet 实施、Opus 检查。text+image 模型的聊天 turn 开启图片输出（google responseModalities / openai-compatible modalities），OpenRouter delta.images 从 raw chunk 解析并切分文字，所有图片先 uploadFile 再发布，reasoning-file 丢弃，配额/校验失败整轮 failed 并中止服务商请求；前端图片按 part 顺序交错渲染，有文字保留复制翻译。检查修复 transform 的 closedByUs 复位 bug、补强 AC1/AC6/AC7/AC11 测试，ponytail 精简状态机与失败路径。AC13（OpenRouter 实测）待用户 key，已记入归档 PRD 的 Deferred。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `93b7a23` | feat(chat): store and render images from text+image chat models |
+| `14a173a` | docs(spec): document chat-turn image output contract |
+
+### Status
+
+[OK] **Completed**

@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 53
+- **Total Sessions**: 54
 - **Last Active**: 2026-11-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1452 | Active |
+| `journal-1.md` | ~1475 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 54 | 2026-11-28 | 聊天通道出图：落盘、交错显示与 OpenRouter images 解析 | `93b7a23`, `14a173a` | `fix/image-generation` |
 | 53 | 2026-11-28 | Image generation model detection and robustness fixes | `7e189ef`, `b484e45` | `fix/image-generation` |
 | 52 | 2026-11-27 | Admin user management: hard delete, super-admin self quota, close unguarded admin endpoints | `1f8cb35`, `b3ea230` | `feat/admin-user-management` |
 | 51 | 2026-11-25 | Temporary chat implementation, URL-less refinement, and spec updates | `d8a5ed2`, `1139a60` | `feat/native-apps` |
