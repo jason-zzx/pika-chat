@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/image-generation.md", "reason": "生图旁路现有契约（适配器表、turn 持久化、错误矩阵、能力表规则顺序）；本任务修改路由规则、下载校验、Gemini 语义与提示词组装"}
+{"file": ".trellis/spec/backend/provider-configs.md", "reason": "模型元数据填充、metadataSource 语义、hydrate 与 resetFromCatalog 行为；R2 入库归一化与 R4 输出模态编辑在此之上改动"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "custom migration（drizzle-kit generate --custom）先例与 PostgreSQL 导入约定；R3 回填迁移与导入复用迁移文件"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "prepare 在写入前完成全部校验、runner finalize 语义；R8 配额预检与 R11 提示词校验必须放在任何写入之前"}
+{"file": ".trellis/spec/backend/chat-message-quote.md", "reason": "data-quote part 的持久化与回放语义；R10 把引用拼进生图提示词"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "AppError/messageKey 形状与 provider 错误透传；新增 image.blocked、image.promptRequired"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "下载校验失败的日志字段（不记录可能带签名的 URL）"}
+{"file": ".trellis/spec/frontend/chat-attachments.md", "reason": "composer 生图模式的前端契约；R1 helper 替换 Composer/ChatView 的判定"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "ModelEditorDialog 输出模态标签与设置页图标的组件约定"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "新增 Errors 与 Provider 文案 key 的目录结构与 no-literal-string 约束"}

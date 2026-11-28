@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/backend/image-generation.md", "reason": "核对生图链路改动没有破坏既有契约（无参考图请求逐字节一致、mid-batch 清理、stopped/failed 语义）"}
+{"file": ".trellis/spec/backend/provider-configs.md", "reason": "核对入库归一化与输出模态编辑符合元数据来源语义"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "核对 0004 custom migration 与 journal 条目、PostgreSQL 导入路径"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "核对新增 400/413 全部发生在写入前，abort 路径仍以 stopped 结束"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端测试与代码质量要求（少用 mock、测真实实现）"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端 lint、测试、无障碍要求"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "共享 Zod 契约与禁止的类型逃逸（避免 any 与断言）"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "en/zh-CN 文案同步与 i18n guard"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "同一判定 helper 跨前后端使用、迁移与导入两条数据路径的一致性检查"}
