@@ -25,12 +25,18 @@ export type ImageGenParams = {
 
 export type ImageGenResult = {
   images: GeneratedImage[];
-  /** Gemini image models may return accompanying text alongside the image. */
+  /** Gemini image models may return accompanying text alongside the image;
+   * `images` is empty only when text accompanies it (google text-only answer). */
   text?: string;
 };
 
-/** Image generation is slow; well above the 10s discovery timeout. */
-const GENERATION_TIMEOUT_MS = 120_000;
+/**
+ * Image generation is slow (high-quality / 4K / batched renders). Kept just
+ * under undici's default 300s headersTimeout: non-streaming image endpoints
+ * send headers only when the render is done, so this signal must fire first
+ * to surface as a timeout instead of a generic "fetch failed".
+ */
+const GENERATION_TIMEOUT_MS = 290_000;
 
 const IMAGE_MEDIA_TYPES = new Set([
   "image/png",
@@ -39,6 +45,7 @@ const IMAGE_MEDIA_TYPES = new Set([
   "image/gif",
 ]);
 const FALLBACK_MEDIA_TYPE = "image/png";
+const MAX_DOWNLOADED_IMAGE_BYTES = 50 * 1024 * 1024;
 
 // Gemini-compatible gateways emit explicit `null` for unset fields, so every
 // optional field is `.nullish()` — a bare `.optional()` rejects `null` and
@@ -56,6 +63,7 @@ const googleResponseSchema = z.object({
   candidates: z
     .array(
       z.object({
+        finishReason: z.string().nullish(),
         content: z
           .object({
             parts: z
@@ -78,6 +86,7 @@ const googleResponseSchema = z.object({
       }),
     )
     .nullish(),
+  promptFeedback: z.object({ blockReason: z.string().nullish() }).nullish(),
 });
 
 function unexpectedResponse(): AppError {
@@ -258,7 +267,7 @@ function normalizeMediaType(contentType: string | null): string {
 }
 
 /** Magic-byte sniffing for b64 payloads that declare no media type. */
-function sniffImageMediaType(bytes: Buffer): string {
+function sniffImageMediaType(bytes: Buffer): string | null {
   if (
     bytes.length >= 4 &&
     bytes[0] === 0x89 &&
@@ -286,19 +295,23 @@ function sniffImageMediaType(bytes: Buffer): string {
   if (bytes.length >= 4 && bytes.toString("ascii", 0, 4) === "GIF8") {
     return "image/gif";
   }
-  return FALLBACK_MEDIA_TYPE;
+  return null;
 }
 
-/** A gateway that ignores `response_format: "b64_json"` answers with URLs. */
+/**
+ * A gateway that ignores `response_format: "b64_json"` answers with URLs. The
+ * URL is provider-controlled, so only the content is trusted: the body must
+ * sniff as an image, which keeps this from being an echo channel for
+ * arbitrary internal responses. fetch itself refuses every scheme but
+ * http(s) and data: (data: URLs, which some gateways return, decode locally).
+ */
 async function downloadImage(
   url: string,
   signal: AbortSignal,
 ): Promise<GeneratedImage> {
   const response = await fetch(url, { signal });
   if (!response.ok) {
-    if (response.body) {
-      await response.body.cancel();
-    }
+    await response.body?.cancel();
     throw new APICallError({
       message: `Image download failed with status ${response.status}`,
       url,
@@ -307,10 +320,30 @@ async function downloadImage(
       isRetryable: false,
     });
   }
-  return {
-    bytes: Buffer.from(await response.arrayBuffer()),
-    mediaType: normalizeMediaType(response.headers.get("content-type")),
-  };
+  if (!response.body) {
+    throw unexpectedResponse();
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.byteLength;
+    if (total > MAX_DOWNLOADED_IMAGE_BYTES) {
+      await reader.cancel();
+      throw unexpectedResponse();
+    }
+    chunks.push(value);
+  }
+  const bytes = Buffer.concat(chunks);
+  const mediaType = sniffImageMediaType(bytes);
+  if (!mediaType) {
+    throw unexpectedResponse();
+  }
+  return { bytes, mediaType };
 }
 
 type ImageAdapter = (
@@ -364,7 +397,10 @@ const openAiCompatibleAdapter: ImageAdapter = async (
     payload.data.map((item) => {
       if (item.b64_json) {
         const bytes = Buffer.from(item.b64_json, "base64");
-        return { bytes, mediaType: sniffImageMediaType(bytes) };
+        return {
+          bytes,
+          mediaType: sniffImageMediaType(bytes) ?? FALLBACK_MEDIA_TYPE,
+        };
       }
       if (item.url) {
         return downloadImage(item.url, signal);
@@ -383,7 +419,7 @@ async function generateGoogleImage(
   modelId: string,
   params: ImageGenParams,
   signal: AbortSignal,
-): Promise<ImageGenResult> {
+) {
   const url = `${endpoint.baseUrl.replace(/\/+$/, "")}/models/${modelId}:generateContent`;
   const headers = new Headers({ "content-type": "application/json" });
   if (endpoint.apiKey) {
@@ -412,26 +448,41 @@ async function generateGoogleImage(
       }
     }
   }
-  if (images.length === 0) {
-    throw unexpectedResponse();
-  }
-  return {
-    images,
-    ...(texts.length > 0 ? { text: texts.join("\n") } : {}),
-  };
+  const blockReason =
+    payload.promptFeedback?.blockReason ??
+    payload.candidates?.find(
+      (candidate) => candidate.finishReason && candidate.finishReason !== "STOP",
+    )?.finishReason;
+  return { images, texts, blockReason };
 }
 
 const googleAdapter: ImageAdapter = async (endpoint, modelId, params, signal) => {
   // generateContent yields one image per call, so n fans out into parallel
-  // requests and the results merge into one message.
-  const results = await Promise.all(
+  // requests and the results merge into one message. Partial failure keeps
+  // the successes; an abort rejects every request.
+  const settled = await Promise.allSettled(
     Array.from({ length: Math.max(1, params.n) }, () =>
       generateGoogleImage(endpoint, modelId, params, signal),
     ),
   );
+  const results = settled.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
+  const images = results.flatMap((result) => result.images);
+  const texts = results.flatMap((result) => result.texts);
+  if (images.length === 0 && texts.length === 0) {
+    const rejected = settled.find((result) => result.status === "rejected");
+    if (rejected) {
+      throw rejected.reason;
+    }
+    const reason = results.find((result) => result.blockReason)?.blockReason;
+    throw reason
+      ? new AppError("PROVIDER_ERROR", 502, "image.blocked", { reason })
+      : unexpectedResponse();
+  }
   return {
-    images: results.flatMap((result) => result.images),
-    ...(results[0]?.text ? { text: results[0].text } : {}),
+    images,
+    ...(texts.length > 0 ? { text: texts.join("\n\n") } : {}),
   };
 };
 

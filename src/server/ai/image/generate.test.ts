@@ -33,6 +33,12 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+const WEBP_BYTES = Buffer.concat([
+  Buffer.from("RIFF"),
+  Buffer.from([0, 0, 0, 0]),
+  Buffer.from("WEBP"),
+]);
+
 const PNG_B64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
 
 describe("generateImageForEndpoint", () => {
@@ -80,7 +86,7 @@ describe("generateImageForEndpoint", () => {
       );
     });
 
-    it("downloads url responses server-side, using the content type", async () => {
+    it("downloads url responses server-side, trusting the sniffed type over Content-Type", async () => {
       const calls: string[] = [];
       globalThis.fetch = async (input) => {
         const url = String(input);
@@ -88,9 +94,9 @@ describe("generateImageForEndpoint", () => {
         if (url.endsWith("/images/generations")) {
           return jsonResponse({ data: [{ url: "https://cdn.example.com/img.webp" }] });
         }
-        return new Response(Buffer.from([1, 2, 3]), {
+        return new Response(WEBP_BYTES, {
           status: 200,
-          headers: { "content-type": "image/webp" },
+          headers: { "content-type": "image/png" },
         });
       };
 
@@ -104,7 +110,7 @@ describe("generateImageForEndpoint", () => {
         "https://cdn.example.com/img.webp",
       ]);
       expect(result.images[0]?.mediaType).toBe("image/webp");
-      expect(result.images[0]?.bytes).toEqual(Buffer.from([1, 2, 3]));
+      expect(result.images[0]?.bytes).toEqual(WEBP_BYTES);
     });
 
     it("sniffs the media type of b64 payloads from their magic bytes", async () => {
@@ -465,11 +471,23 @@ describe("generateImageForEndpoint", () => {
       });
     });
 
-    it("rejects google responses without any image part", async () => {
+    it("returns a text-only answer as text with no images", async () => {
       globalThis.fetch = async () =>
         jsonResponse({
           candidates: [{ content: { parts: [{ text: "I cannot draw that." }] } }],
         });
+
+      const result = await generateImageForEndpoint(
+        endpoint("google"),
+        "gemini-2.5-flash-image",
+        { prompt: "a cat", n: 1 },
+      );
+      expect(result).toEqual({ images: [], text: "I cannot draw that." });
+    });
+
+    it("reports a safety block with its reason when nothing came back", async () => {
+      globalThis.fetch = async () =>
+        jsonResponse({ promptFeedback: { blockReason: "SAFETY" } });
 
       await expect(
         generateImageForEndpoint(endpoint("google"), "gemini-2.5-flash-image", {
@@ -478,8 +496,120 @@ describe("generateImageForEndpoint", () => {
         }),
       ).rejects.toMatchObject({
         code: "PROVIDER_ERROR",
-        messageKey: "provider.unexpectedResponse",
+        messageKey: "image.blocked",
+        params: { reason: "SAFETY" },
       });
+    });
+
+    it("keeps the successes when only some of n requests fail", async () => {
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse({ error: "boom" }, 500)
+          : jsonResponse({
+              candidates: [
+                { content: { parts: [{ inlineData: { data: PNG_B64 } }] } },
+              ],
+            });
+      };
+
+      const result = await generateImageForEndpoint(
+        endpoint("google"),
+        "gemini-2.5-flash-image",
+        { prompt: "a cat", n: 2 },
+      );
+      expect(result.images).toHaveLength(1);
+    });
+
+    it("throws the first error when every request fails", async () => {
+      globalThis.fetch = async () => jsonResponse({ error: "boom" }, 500);
+
+      const error = await generateImageForEndpoint(
+        endpoint("google"),
+        "gemini-2.5-flash-image",
+        { prompt: "a cat", n: 2 },
+      ).catch((caught: unknown) => caught);
+      expect(APICallError.isInstance(error)).toBe(true);
+    });
+
+    it("merges accompanying text from every request", async () => {
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls += 1;
+        return jsonResponse({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: `note ${calls}` },
+                  { inlineData: { data: PNG_B64 } },
+                ],
+              },
+            },
+          ],
+        });
+      };
+
+      const result = await generateImageForEndpoint(
+        endpoint("google"),
+        "gemini-2.5-flash-image",
+        { prompt: "a cat", n: 2 },
+      );
+      expect(result.text).toBe("note 1\n\nnote 2");
+    });
+  });
+
+  describe("url download validation", () => {
+    const generate = () =>
+      generateImageForEndpoint(endpoint("openai-compatible"), "seedream-4-5", {
+        prompt: "a cat",
+        n: 1,
+      });
+    const answerWith = (url: string, download: () => Response) => {
+      globalThis.fetch = async (input) =>
+        String(input).endsWith("/images/generations")
+          ? jsonResponse({ data: [{ url }] })
+          : download();
+    };
+    const unexpected = {
+      code: "PROVIDER_ERROR",
+      messageKey: "provider.unexpectedResponse",
+    };
+
+    it("rejects non-image bytes", async () => {
+      answerWith("https://cdn.example.com/x", () => new Response("<html></html>"));
+      await expect(generate()).rejects.toMatchObject(unexpected);
+      answerWith("https://cdn.example.com/x", () => jsonResponse({ secret: 1 }));
+      await expect(generate()).rejects.toMatchObject(unexpected);
+    });
+
+    it("rejects bodies over 50 MiB", async () => {
+      answerWith(
+        "https://cdn.example.com/x",
+        () => new Response(Buffer.alloc(50 * 1024 * 1024 + 1)),
+      );
+      await expect(generate()).rejects.toMatchObject(unexpected);
+    });
+
+    it("leaves schemes other than http(s) and data to fetch, which refuses them", async () => {
+      for (const url of ["ftp://host/x.png", "file:///etc/passwd"]) {
+        globalThis.fetch = async (input) =>
+          String(input).endsWith("/images/generations")
+            ? jsonResponse({ data: [{ url }] })
+            : originalFetch(input);
+        await expect(generate()).rejects.toThrow("fetch failed");
+      }
+    });
+
+    it("decodes data: URLs locally", async () => {
+      const url = `data:image/png;base64,${PNG_B64}`;
+      globalThis.fetch = async (input) =>
+        String(input).endsWith("/images/generations")
+          ? jsonResponse({ data: [{ url }] })
+          : originalFetch(input);
+      const result = await generate();
+      expect(result.images[0]?.mediaType).toBe("image/png");
     });
   });
 

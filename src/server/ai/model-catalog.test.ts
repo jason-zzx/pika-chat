@@ -335,3 +335,58 @@ describe("fillMetadataForModelIds", () => {
     expect(fallbackMap.get("gpt-5")?.metadataSource).toBe("default");
   });
 });
+
+describe("image family normalization", () => {
+  function imagePayload() {
+    return {
+      google: {
+        id: "google",
+        models: {
+          "gemini-2.5-flash-image": {
+            modalities: { input: ["text"], output: ["text", "image"] },
+            limit: { context: 32000, output: 8000 },
+          },
+        },
+      },
+      openrouter: {
+        id: "openrouter",
+        models: {
+          "auto": {
+            modalities: { input: ["text"], output: ["image", "text"] },
+            limit: { context: 32000, output: 8000 },
+          },
+          "wan2.1-video": {
+            modalities: { input: ["text"], output: ["video"] },
+            limit: { context: 32000, output: 8000 },
+          },
+        },
+      },
+      openai: {
+        id: "openai",
+        models: {
+          "gpt-5.5": {
+            modalities: { input: ["text"], output: ["text"] },
+            limit: { context: 32000, output: 8000 },
+          },
+        },
+      },
+    };
+  }
+
+  it("stores known families image-only and leaves other models alone", async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse(imagePayload()));
+    const filled = await fillMetadataForModelIds([
+      "doubao-seedream-4-5-251128",
+      "gemini-2.5-flash-image",
+      "openrouter/auto",
+      "gpt-5.5",
+      "wan2.1-video",
+    ]);
+    const out = (id: string) => filled.get(id)?.outputModalities;
+    expect(out("doubao-seedream-4-5-251128")).toEqual(["image"]);
+    expect(out("gemini-2.5-flash-image")).toEqual(["image"]);
+    expect(out("openrouter/auto")).toEqual(["image", "text"]);
+    expect(out("gpt-5.5")).toEqual(["text"]);
+    expect(out("wan2.1-video")).toEqual(["video"]);
+  });
+});

@@ -5,6 +5,7 @@ import {
   formatRatioBound,
   freeformRules,
   imageCapabilityFor,
+  isImageGenerationModel,
   validateFreeformSize,
 } from "./image-capabilities";
 
@@ -376,5 +377,31 @@ describe("validateFreeformSize", () => {
     expect(validateFreeformSize("huge")).toBe(false);
     expect(validateFreeformSize("1024X768")).toBe(false);
     expect(validateFreeformSize("1024x")).toBe(false);
+  });
+});
+
+describe("nano-banana and dashed gpt-image-2-5 ids", () => {
+  it("routes nano-banana ids to the right Gemini tier", () => {
+    for (const id of ["nano-banana", "nano-banana-2-lite"]) {
+      expect(imageCapabilityFor(id).imageSizes).toEqual(["1K"]);
+    }
+    for (const id of ["nano-banana-pro", "nano-banana-2"]) {
+      const cap = imageCapabilityFor(id);
+      expect(cap.imageSizes).toEqual(["1K", "2K", "4K"]);
+      expect(cap.sizes).toHaveLength(15);
+    }
+  });
+
+  it("matches gpt-image-2-5 ids to the 2.5 rule", () => {
+    expect(imageCapabilityFor("gpt-image-2-5-flare").qualities).toContain("max");
+  });
+});
+
+describe("isImageGenerationModel", () => {
+  it("is true only for image output without text", () => {
+    expect(isImageGenerationModel(["image"])).toBe(true);
+    expect(isImageGenerationModel(["text", "image"])).toBe(false);
+    expect(isImageGenerationModel(["image", "text"])).toBe(false);
+    expect(isImageGenerationModel(["text"])).toBe(false);
   });
 });

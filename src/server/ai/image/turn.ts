@@ -76,9 +76,13 @@ export function assertImageGenerationSupported(
   apiFormat: ChatModelHandle["apiFormat"],
   modelId: string,
   image: ImageGenerationParams | undefined,
+  prompt: string,
 ): void {
   if (apiFormat === "claude") {
     throw new AppError("VALIDATION_FAILED", 400, "model.imageUnsupported");
+  }
+  if (prompt.trim() === "") {
+    throw new AppError("VALIDATION_FAILED", 400, "image.promptRequired");
   }
   const invalid = invalidImageParam(imageCapabilityFor(modelId), image);
   if (invalid) {
@@ -86,6 +90,19 @@ export function assertImageGenerationSupported(
       param: invalid,
     });
   }
+}
+
+/**
+ * Image prompt: quote text first, user text after, blank line between. No
+ * `<quote>` tag — an image model would draw the tag as text.
+ */
+export function imagePromptFromParts(parts: ChatUIMessage["parts"]): string {
+  const quote = parts.find((part) => part.type === "data-quote")?.data.text;
+  const text = parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
+  return quote && text ? `${quote}\n\n${text}` : (quote ?? text);
 }
 
 /**

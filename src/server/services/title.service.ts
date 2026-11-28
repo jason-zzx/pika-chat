@@ -4,6 +4,7 @@ import { APICallError, generateText } from "ai";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { DEFAULT_TOPIC_TITLES, isDefaultTopicTitle } from "@/i18n/defaults";
+import { isImageGenerationModel } from "@/lib/image-capabilities";
 import { pairOrNull } from "@/lib/schemas/model-preferences";
 import type { Topic } from "@/lib/schemas/topic";
 import { createChatModelHandle } from "@/server/ai/chat-model";
@@ -105,7 +106,7 @@ export async function titleTopicFromFirstMessage(
           (model) =>
             model.configId === pair.providerConfigId &&
             model.modelId === pair.modelId &&
-            model.outputModalities.includes("image"),
+            isImageGenerationModel(model.outputModalities),
         );
       if (!fallbackIsImageModel) {
         try {

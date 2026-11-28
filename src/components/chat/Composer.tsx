@@ -31,7 +31,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { SharedTooltip } from "@/components/ui/tooltip";
 import { attachmentLimitFor } from "@/lib/files/constants";
 import { SUPPORTED_FILE_ACCEPT } from "@/lib/files/media-types";
-import { imageCapabilityFor } from "@/lib/image-capabilities";
+import {
+  imageCapabilityFor,
+  isImageGenerationModel,
+} from "@/lib/image-capabilities";
 import type { ChatQuote } from "@/lib/schemas/chat";
 import { cn } from "@/lib/utils";
 import type {
@@ -138,11 +141,9 @@ export default function Composer({
   // Image mode: the picked model generates images instead of chatting —
   // web search and reasoning effort do not apply (design §4). Attachments
   // stay available when the model accepts reference images (imageInput).
-  const imageMode = selected?.outputModalities.includes("image") ?? false;
-  // imageMode implies selected is non-null; the optional-chain condition
-  // narrows it for the true branch.
-  const imageInputMax = selected?.outputModalities.includes("image")
-    ? (imageCapabilityFor(selected.modelId).imageInput?.max ?? 0)
+  const imageMode = selected ? isImageGenerationModel(selected.outputModalities) : false;
+  const imageInputMax = selected && imageMode
+    ?(imageCapabilityFor(selected.modelId).imageInput?.max ?? 0)
     : 0;
   const attachmentsEnabled = !imageMode || imageInputMax > 0;
   const textareaRef = useRef<HTMLTextAreaElement>(null);

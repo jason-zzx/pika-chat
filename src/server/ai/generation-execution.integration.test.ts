@@ -14,7 +14,7 @@ import {
   prepareSendTurn,
 } from "@/server/ai/generation-turn";
 import { getDb } from "@/server/db/client";
-import { chatMessages, files, topics } from "@/server/db/schema";
+import { chatMessages, files, topics, users } from "@/server/db/schema";
 import { uploadFile } from "@/server/files/file.service";
 import { getFileStorage } from "@/server/files/storage";
 import { logger } from "@/server/logger";
@@ -466,6 +466,134 @@ describe("generation execution: image regeneration pre-flight", () => {
     expect(provider.imageCalls[0]).toContain("png-bytes");
     const stored = await listTopicMessages({ topicId }, seed.actor);
     expect(stored.length).toBe(2);
+  });
+});
+
+describe("generation execution: image turn routing and pre-flight", () => {
+  function imageSend(seed: Seed, parts: Parameters<typeof prepareSendTurn>[0]["request"]["message"]["parts"]) {
+    const input = sendRequest({
+      assistantId: seed.assistantId,
+      topicId: seed.topicId,
+      text: "",
+    });
+    input.request.modelId = "gpt-image-1";
+    input.request.message.parts = parts;
+    return input;
+  }
+
+  async function messageCount(seed: Seed): Promise<number> {
+    return (await listTopicMessages({ topicId: seed.topicId }, seed.actor)).length;
+  }
+
+  it("runs a text-and-image model as an ordinary text turn", async () => {
+    const seed = await seedChat(provider.baseUrl, {
+      model: { outputModalities: ["text", "image"] },
+    });
+    provider.deltas = ["hello"];
+    const prepared = await prepareSendTurn(
+      sendRequest({ assistantId: seed.assistantId, topicId: seed.topicId, text: "draw" }),
+      seed.actor,
+    );
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    await runToCompletion(generation);
+
+    expect(provider.calls.length).toBeGreaterThan(0);
+    expect(provider.imageCalls).toHaveLength(0);
+  });
+
+  it("rejects an empty prompt before any write", async () => {
+    const seed = await seedChat(provider.baseUrl, { imageModel: true });
+    const file = await upload(seed.actor, {
+      filename: "reference.png",
+      mediaType: "image/png",
+      data: "png-bytes",
+    });
+    const attachmentOnly = [
+      { type: "file" as const, url: file.url, mediaType: "image/png" },
+    ];
+    for (const parts of [
+      attachmentOnly,
+      [{ type: "text" as const, text: "   " }],
+    ]) {
+      await expect(
+        prepareSendTurn(imageSend(seed, parts), seed.actor),
+      ).rejects.toMatchObject({ messageKey: "image.promptRequired" });
+    }
+    expect(await messageCount(seed)).toBe(0);
+    expect(provider.imageCalls).toHaveLength(0);
+  });
+
+  it("rejects regenerating an attachment-only user message with an image model", async () => {
+    const seed = await seedChat(provider.baseUrl, { imageModel: true });
+    const file = await upload(seed.actor, {
+      filename: "reference.png",
+      mediaType: "image/png",
+      data: "png-bytes",
+    });
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: "", files: [file.url] },
+      { role: "assistant", text: "answer" },
+    ]);
+    const before = (await listTopicMessages({ topicId }, seed.actor)).length;
+
+    await expect(
+      prepareRegenerateTurn(
+        {
+          topicId,
+          messageId: (await listTopicMessages({ topicId }, seed.actor))[1]!.id,
+          request: { providerConfigId: "cfg-local", modelId: "gpt-image-1" },
+          defaultTopicTitle: "New topic",
+          actorRole: "user",
+        },
+        seed.actor,
+      ),
+    ).rejects.toMatchObject({ messageKey: "image.promptRequired" });
+    expect((await listTopicMessages({ topicId }, seed.actor)).length).toBe(before);
+  });
+
+  it("rejects send and regenerate with 413 when the quota is already full", async () => {
+    const seed = await seedChat(provider.baseUrl, { imageModel: true });
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: "a cat", files: [] },
+      { role: "assistant", text: "answer" },
+    ]);
+    const before = (await listTopicMessages({ topicId }, seed.actor)).length;
+    await db.update(users).set({ fileQuotaBytes: 0 }).where(eq(users.id, seed.actor.userId));
+
+    await expect(
+      prepareSendTurn(imageSend(seed, [{ type: "text", text: "a cat" }]), seed.actor),
+    ).rejects.toMatchObject({ status: 413, messageKey: "file.quotaExceeded" });
+    expect(await messageCount(seed)).toBe(0);
+    await expect(
+      prepareRegenerateTurn(
+        {
+          topicId,
+          messageId: (await listTopicMessages({ topicId }, seed.actor))[1]!.id,
+          request: { providerConfigId: "cfg-local", modelId: "gpt-image-1" },
+          defaultTopicTitle: "New topic",
+          actorRole: "user",
+        },
+        seed.actor,
+      ),
+    ).rejects.toMatchObject({ status: 413, messageKey: "file.quotaExceeded" });
+    expect((await listTopicMessages({ topicId }, seed.actor)).length).toBe(before);
+    expect(provider.imageCalls).toHaveLength(0);
+  });
+
+  it("sends the quote text, a blank line, then the user text as the prompt", async () => {
+    const seed = await seedChat(provider.baseUrl, { imageModel: true });
+    const prepared = await prepareSendTurn(
+      imageSend(seed, [
+        { type: "data-quote", data: { messageKey: "m1", text: "a red fox", offset: 0 } },
+        { type: "text", text: "in watercolor" },
+      ]),
+      seed.actor,
+    );
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    await runToCompletion(generation);
+
+    expect(provider.imageCalls).toHaveLength(1);
+    expect(JSON.parse(provider.imageCalls[0]!).prompt).toBe("a red fox\n\nin watercolor");
   });
 });
 

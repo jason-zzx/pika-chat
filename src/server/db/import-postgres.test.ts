@@ -406,6 +406,59 @@ describe("import", () => {
     });
   });
 
+  it("rewrites imported known image families to image-only before commit", async () => {
+    const sqlite = freshSqlite();
+    const source = fakeSource(finalSchemaColumns(sqlite), {
+      app_settings: [sourceAppSettings],
+      users: [sourceUser],
+      provider_configs: [
+        {
+          id: "p1",
+          owner_id: "u1",
+          name: "Gemini",
+          base_url: "https://example.test/v1beta",
+          api_format: "google",
+          encrypted_api_key: null,
+          api_key_last_four: null,
+          visibility: "private",
+          enabled: true,
+          files_api_unsupported_at: null,
+          created_at: createdAt,
+          updated_at: createdAt,
+        },
+      ],
+      provider_models: ["gemini-2.5-flash-image", "gpt-5"].map((modelId, index) => ({
+        id: `pm${index}`,
+        provider_config_id: "p1",
+        model_id: modelId,
+        context_tokens: 1000,
+        output_tokens: 1000,
+        input_modalities: ["text"],
+        output_modalities: modelId === "gpt-5" ? ["text"] : ["text", "image"],
+        reasoning: false,
+        reasoning_options: [],
+        vendor_key: null,
+        metadata_source: "catalog",
+        created_at: createdAt,
+        updated_at: createdAt,
+      })),
+    });
+
+    await importFromPostgres("postgres://pika:secret@pg-host:5432/pika_prod", {
+      sqlite,
+      openSource: source.openSource,
+    });
+
+    expect(
+      sqlite
+        .prepare("select model_id, output_modalities from provider_models order by id")
+        .all(),
+    ).toEqual([
+      { model_id: "gemini-2.5-flash-image", output_modalities: '["image"]' },
+      { model_id: "gpt-5", output_modalities: '["text"]' },
+    ]);
+  });
+
   it("rolls back everything on a failed copy, so the next boot retries", async () => {
     const sqlite = freshSqlite();
     const columns = finalSchemaColumns(sqlite);

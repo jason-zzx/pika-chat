@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 
+import { matchImageFamily } from "@/lib/image-capabilities";
 import {
   catalogProviderVendor,
   isCatalogFirstPartyProvider,
@@ -289,10 +290,25 @@ export async function lookupModelMetadata(
   return lookupFromCatalog(await loadCatalog(), modelId);
 }
 
+// Known image families only work through the image endpoint, so they are
+// stored image-only; a catalog entry without image output is trusted as-is.
+function withImageFamilyOutput(
+  modelId: string,
+  hit: ModelMetadataFields | null,
+): ModelMetadataFields {
+  const family = matchImageFamily(modelId) !== null;
+  if (!hit) {
+    return defaultModelMetadata(family ? { outputModalities: ["image"] } : {});
+  }
+  return family && hit.outputModalities.includes("image")
+    ? { ...hit, outputModalities: ["image"] }
+    : hit;
+}
+
 export async function fillMetadataForModelId(
   modelId: string,
 ): Promise<ModelMetadataFields> {
-  return (await lookupModelMetadata(modelId)) ?? defaultModelMetadata();
+  return withImageFamilyOutput(modelId, await lookupModelMetadata(modelId));
 }
 
 /**
@@ -310,7 +326,7 @@ export async function fillMetadataForModelIds(
   return new Map(
     uniqueIds.map((id) => [
       id,
-      lookupFromCatalog(catalog, id) ?? defaultModelMetadata(),
+      withImageFamilyOutput(id, lookupFromCatalog(catalog, id)),
     ]),
   );
 }

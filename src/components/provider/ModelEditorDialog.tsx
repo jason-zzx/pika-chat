@@ -1,6 +1,6 @@
 "use client";
 
-import { BrainIcon } from "lucide-react";
+import { BrainIcon, ImageIcon, TypeIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState, type ReactNode, type SubmitEvent } from "react";
 
@@ -47,9 +47,13 @@ import {
 } from "./use-provider-configs";
 
 const INPUT_MODALITIES = ["text", "image", "audio", "video", "pdf"] as const;
+const OUTPUT_MODALITIES = ["text", "image"] as const;
+// Not ModalityIcon: its image glyph is the vision-input eye.
+const OUTPUT_MODALITY_ICONS = { text: TypeIcon, image: ImageIcon };
 
 // Hoisted wire tokens (i18next/no-literal-string): dirty-field keys.
 const FIELD_CONTEXT_TOKENS = "contextTokens";
+const FIELD_OUTPUT_MODALITIES = "outputModalities";
 const FIELD_REASONING = "reasoning";
 const FIELD_VENDOR_KEY = "vendorKey";
 
@@ -91,6 +95,13 @@ function ToggleChip({
   );
 }
 
+/** Copy of `set` with `value` added (`on`) or removed. */
+function toggled<T>(set: Set<T>, value: T, on: boolean): Set<T> {
+  const next = new Set(set);
+  next.delete(value);
+  return on ? next.add(value) : next;
+}
+
 export default function ModelEditorDialog({
   open,
   onOpenChange,
@@ -108,6 +119,9 @@ export default function ModelEditorDialog({
   );
   const [inputModalities, setInputModalities] = useState(
     () => new Set(model?.inputModalities ?? ["text"]),
+  );
+  const [outputModalities, setOutputModalities] = useState(
+    () => new Set(model?.outputModalities ?? ["text"]),
   );
   const [reasoning, setReasoning] = useState(model?.reasoning ?? false);
   const [reasoningOptions, setReasoningOptions] = useState(
@@ -138,28 +152,17 @@ export default function ModelEditorDialog({
 
   function toggleModality(modality: string, checked: boolean) {
     markDirty("inputModalities");
-    setInputModalities((current) => {
-      const next = new Set(current);
-      if (checked) {
-        next.add(modality);
-      } else {
-        next.delete(modality);
-      }
-      return next;
-    });
+    setInputModalities((current) => toggled(current, modality, checked));
+  }
+
+  function toggleOutputModality(modality: string, checked: boolean) {
+    markDirty(FIELD_OUTPUT_MODALITIES);
+    setOutputModalities((current) => toggled(current, modality, checked));
   }
 
   function toggleEffort(option: ReasoningEffortChoice, checked: boolean) {
     markDirty("reasoning");
-    setReasoningOptions((current) => {
-      const next = new Set(current);
-      if (checked) {
-        next.add(option);
-      } else {
-        next.delete(option);
-      }
-      return next;
-    });
+    setReasoningOptions((current) => toggled(current, option, checked));
   }
 
   function parseContext(): number | null {
@@ -177,7 +180,11 @@ export default function ModelEditorDialog({
     );
   }
 
-  async function handleCreate(parsedContext: number, modalities: string[]) {
+  async function handleCreate(
+    parsedContext: number,
+    modalities: string[],
+    outputs: string[],
+  ) {
     const trimmedId = modelId.trim();
     if (trimmedId.length === 0) {
       return;
@@ -188,6 +195,9 @@ export default function ModelEditorDialog({
     }
     if (dirty.has("inputModalities")) {
       input.inputModalities = modalities;
+    }
+    if (dirty.has(FIELD_OUTPUT_MODALITIES)) {
+      input.outputModalities = outputs;
     }
     if (dirty.has("reasoning")) {
       input.reasoning = reasoning;
@@ -213,10 +223,17 @@ export default function ModelEditorDialog({
       setError(t("invalidModalities"));
       return;
     }
+    const outputs = OUTPUT_MODALITIES.filter((modality) =>
+      outputModalities.has(modality),
+    );
+    if (outputs.length === 0) {
+      setError(t("invalidOutputModalities"));
+      return;
+    }
     setError(null);
     try {
       if (isCreate) {
-        await handleCreate(parsedContext, modalities);
+        await handleCreate(parsedContext, modalities, outputs);
       } else {
         const options = reasoning
           ? orderedEfforts()
@@ -227,6 +244,7 @@ export default function ModelEditorDialog({
           input: {
             contextTokens: parsedContext,
             inputModalities: modalities,
+            outputModalities: outputs,
             reasoning,
             reasoningOptions: reasoning
               ? options.length > 0
@@ -262,6 +280,7 @@ export default function ModelEditorDialog({
       });
       setContextTokens(String(next.contextTokens));
       setInputModalities(new Set(next.inputModalities));
+      setOutputModalities(new Set(next.outputModalities));
       setReasoning(next.reasoning);
       setReasoningOptions(
         new Set(next.reasoningOptions.filter(isReasoningEffortChoice)),
@@ -341,6 +360,30 @@ export default function ModelEditorDialog({
                   </ToggleChip>
                 ))}
               </div>
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-sm font-medium">
+                {t("outputModalitiesLabel")}
+              </legend>
+              <div className="flex flex-wrap gap-1.5">
+                {OUTPUT_MODALITIES.map((modality) => {
+                  const Icon = OUTPUT_MODALITY_ICONS[modality];
+                  return (
+                    <ToggleChip
+                      key={modality}
+                      pressed={outputModalities.has(modality)}
+                      onToggle={(next) => toggleOutputModality(modality, next)}
+                    >
+                      <Icon className="size-3.5" />
+                      {modality}
+                    </ToggleChip>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("outputModalitiesHint")}
+              </p>
             </fieldset>
 
             <fieldset className="flex flex-col gap-2">

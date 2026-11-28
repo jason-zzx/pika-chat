@@ -1,5 +1,7 @@
 import "server-only";
 
+import { readFileSync } from "node:fs";
+
 import type Database from "better-sqlite3";
 import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
@@ -269,6 +271,14 @@ export async function importFromPostgres(
           `Foreign key check failed after copying PostgreSQL data: ${violations.length} violation(s), first in "${first.table}" referencing "${first.parent}"`,
         );
       }
+
+      // Rows imported here bypassed migration 0004 (it ran on the empty schema).
+      sqlite.exec(
+        readFileSync(
+          "./src/server/db/migrations/0004_image_only_models.sql",
+          "utf8",
+        ),
+      );
 
       sqlite
         .prepare(

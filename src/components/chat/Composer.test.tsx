@@ -534,7 +534,7 @@ describe("Composer image mode", () => {
       provenance: "own",
       ownerName: null,
       ...defaultModelMetadata({
-        outputModalities: ["image", "text"],
+        outputModalities: ["image"],
         // Deliberately reasoning-capable: image mode must hide it anyway.
         reasoning: true,
         reasoningOptions: ["low", "high"],

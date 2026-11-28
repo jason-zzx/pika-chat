@@ -1454,7 +1454,7 @@ describe("ChatView regenerate image params", () => {
     provenance: "own" as const,
     ownerName: null,
     ...defaultModelMetadata(),
-    outputModalities: ["text", "image"],
+    outputModalities: ["image"],
   };
   const textModel = {
     configId: "c1",
