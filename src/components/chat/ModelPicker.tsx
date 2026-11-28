@@ -13,6 +13,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SharedTooltip } from "@/components/ui/tooltip";
+import { isImageGenerationModel } from "@/lib/image-capabilities";
 import {
   formatContextTokens,
   modelHasVision,
@@ -196,7 +197,7 @@ export default function ModelPicker({
                     const contextLabel = formatContextTokens(model.contextTokens);
                     const hasVision = modelHasVision(model.inputModalities);
                     const generatesImages =
-                      model.outputModalities.includes("image");
+                      isImageGenerationModel(model.outputModalities);
                     const hasCues =
                       contextLabel !== null ||
                       hasVision ||

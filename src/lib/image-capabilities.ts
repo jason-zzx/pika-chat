@@ -84,7 +84,7 @@ const FAMILY_RULES: FamilyRule[] = [
   {
     // Must precede the gpt-image-2 rule: "gpt-image-2.5-flare" also contains
     // "gpt-image-2".
-    matches: (id) => id.includes("gpt-image-2.5"),
+    matches: (id) => id.includes("gpt-image-2.5") || id.includes("gpt-image-2-5"),
     capability: {
       sizeMode: "freeform",
       sizes: [
@@ -155,7 +155,9 @@ const FAMILY_RULES: FamilyRule[] = [
     // gemini-3.1-flash-lite-image falls through to the 1K-only rule.
     matches: (id) =>
       (id.includes("gemini-3.1-flash-image") && !id.includes("lite")) ||
-      id.includes("gemini-3-pro-image"),
+      id.includes("gemini-3-pro-image") ||
+      id.includes("nano-banana-pro") ||
+      (id.includes("nano-banana-2") && !id.includes("lite")),
     capability: {
       sizeMode: "aspect-ratio",
       sizes: [
@@ -186,6 +188,7 @@ const FAMILY_RULES: FamilyRule[] = [
     // request is an upstream 400.
     matches: (id) =>
       id.includes("nanobanana") ||
+      id.includes("nano-banana") ||
       (id.includes("gemini") && id.includes("image")),
     capability: {
       sizeMode: "aspect-ratio",
@@ -352,13 +355,22 @@ const FAMILY_RULES: FamilyRule[] = [
  * plus freeform custom size, single image.
  */
 export function imageCapabilityFor(modelId: string): ImageModelCapability {
+  return matchImageFamily(modelId) ?? DEFAULT_IMAGE_CAPABILITY;
+}
+
+/** The known family's capability, or null when the id matches no family. */
+export function matchImageFamily(modelId: string): ImageModelCapability | null {
   const segment = modelId.split("/").pop()?.toLowerCase() ?? "";
-  for (const rule of FAMILY_RULES) {
-    if (rule.matches(segment)) {
-      return rule.capability;
-    }
-  }
-  return DEFAULT_IMAGE_CAPABILITY;
+  return FAMILY_RULES.find((rule) => rule.matches(segment))?.capability ?? null;
+}
+
+/** Image-only models use the image path; models that also emit text chat. */
+export function isImageGenerationModel(
+  outputModalities: readonly string[],
+): boolean {
+  return (
+    outputModalities.includes("image") && !outputModalities.includes("text")
+  );
 }
 
 const FREEFORM_SIZE_PATTERN = /^(\d+)x(\d+)$/;

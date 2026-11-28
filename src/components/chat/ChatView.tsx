@@ -85,7 +85,10 @@ import {
   type StagedAttachment,
 } from "@/stores/composer-store";
 import { useTemporaryTopicStore } from "@/stores/temporary-topic-store";
-import { imageCapabilityFor } from "@/lib/image-capabilities";
+import {
+  imageCapabilityFor,
+  isImageGenerationModel,
+} from "@/lib/image-capabilities";
 
 import { useComposerAttachments } from "./use-composer-attachments";
 import ChatMapDialog from "./ChatMapDialog";
@@ -404,11 +407,11 @@ export default function ChatView({
   // plus optional reference images — no search mode or reasoning effort.
   const pickedModelEntry = findAvailableModel(models.data, pickedModel);
   const imageMode =
-    pickedModelEntry?.outputModalities.includes("image") ?? false;
+    pickedModelEntry ? isImageGenerationModel(pickedModelEntry.outputModalities) : false;
   // Reference-image input limit from the shared capability table; 0 means
   // the image model takes no references and attachments stay stashed.
-  const imageInputMax = pickedModelEntry?.outputModalities.includes("image")
-    ? (imageCapabilityFor(pickedModelEntry.modelId).imageInput?.max ?? 0)
+  const imageInputMax = pickedModelEntry && imageMode
+    ?(imageCapabilityFor(pickedModelEntry.modelId).imageInput?.max ?? 0)
     : 0;
   const {
     attachments,
@@ -1137,7 +1140,7 @@ export default function ChatView({
     // Same inheritance for image mode: the current draft's imageParams,
     // sanitized against the regenerated pick's capability table. Non-image
     // models (and a fully-stale sanitize) omit the key.
-    const image = selected?.outputModalities.includes("image")
+    const image = selected && isImageGenerationModel(selected.outputModalities)
       ? imageRequestParams(
           useComposerStore.getState().imageParams[draftKey] ??
             EMPTY_IMAGE_PARAMS,

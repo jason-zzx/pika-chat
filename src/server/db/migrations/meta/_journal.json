@@ -29,6 +29,13 @@
       "when": 1795664579806,
       "tag": "0003_nice_iron_lad",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795847584976,
+      "tag": "0004_image_only_models",
+      "breakpoints": true
     }
   ]
 }

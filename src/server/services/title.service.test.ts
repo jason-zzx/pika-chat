@@ -265,7 +265,7 @@ describe("titleTopicFromFirstMessage", () => {
       {
         configId: "cfg-client",
         modelId: "client-model",
-        outputModalities: ["image", "text"],
+        outputModalities: ["image"],
       },
     ]);
 
@@ -293,6 +293,31 @@ describe("titleTopicFromFirstMessage", () => {
         configId: "cfg-client",
         modelId: "client-model",
         outputModalities: ["text"],
+      },
+    ]);
+    createChatModelHandle.mockResolvedValue({ model: "handle" });
+    generateText.mockResolvedValue({ text: "Onsen towns" });
+
+    await titleTopicFromFirstMessage(
+      {
+        topicId: untitled.id,
+        providerConfigId: "cfg-client",
+        modelId: "client-model",
+      },
+      actor,
+    );
+
+    expect(generateText).toHaveBeenCalled();
+  });
+
+  it("still titles via the model when the fallback pair outputs text and image", async () => {
+    findTopicForActor.mockResolvedValue(untitled);
+    listTopicMessages.mockResolvedValue([userMessage]);
+    resolveAvailableModels.mockResolvedValue([
+      {
+        configId: "cfg-client",
+        modelId: "client-model",
+        outputModalities: ["text", "image"],
       },
     ]);
     createChatModelHandle.mockResolvedValue({ model: "handle" });

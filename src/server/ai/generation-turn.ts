@@ -23,6 +23,7 @@ import type {
 } from "@/lib/schemas/chat";
 import type { regenerateMessageRequestSchema } from "@/lib/schemas/chat";
 import { newId } from "@/lib/id";
+import { isImageGenerationModel } from "@/lib/image-capabilities";
 import {
   assertAttachmentsRoutable,
   resolveAttachmentsForModel,
@@ -30,6 +31,7 @@ import {
 import type { ChatChunk } from "@/server/ai/generation-stream";
 import {
   assertImageGenerationSupported,
+  imagePromptFromParts,
   resolveImageReferences,
 } from "@/server/ai/image/turn";
 import { buildChatInstructions } from "@/server/ai/instructions";
@@ -45,6 +47,7 @@ import { createStreamFailureTracker } from "@/server/ai/stream-failure";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { resolveOwnedFileParts } from "@/server/files/file.service";
+import { assertUploadQuota } from "@/server/files/quota";
 import {
   boundaryFromSummaryState,
   compressTopicHistory,
@@ -59,7 +62,6 @@ import {
 } from "@/server/services/generation.service";
 import {
   loadMessagesByIds,
-  textFromMessage,
 } from "@/server/services/message.service";
 import { resolveModelPreference } from "@/server/services/model-preferences.service";
 import { resolveSearchProviderCredentials } from "@/server/services/search-provider.service";
@@ -197,7 +199,7 @@ export async function prepareSendTurn(
     actor,
     { builtinSearch: request.searchMode === "builtin" },
   );
-  const isImage = selected.outputModalities.includes("image");
+  const isImage = isImageGenerationModel(selected.outputModalities);
   // The assistant's instructions are frozen with the task: the executor must
   // not read mutable configuration after admission (chat task §4).
   const assistant = await requireOwnedAssistant(request.assistantId, actor);
@@ -218,7 +220,13 @@ export async function prepareSendTurn(
       actor,
       request.modelId,
     );
-    assertImageGenerationSupported(handle.apiFormat, request.modelId, request.image);
+    assertImageGenerationSupported(
+      handle.apiFormat,
+      request.modelId,
+      request.image,
+      imagePromptFromParts(textParts),
+    );
+    await assertUploadQuota(actor, 1);
     canonicalParts = [...parts, ...textParts];
   } else {
     const owned = await resolveOwnedFileParts(fileParts, actor);
@@ -337,7 +345,7 @@ export async function prepareRegenerateTurn(
     actor,
     { builtinSearch: request.searchMode === "builtin" },
   );
-  const isImage = selected.outputModalities.includes("image");
+  const isImage = isImageGenerationModel(selected.outputModalities);
 
   const topicContext = findTopicContextForActor(topicId, actor);
   if (!topicContext) {
@@ -397,7 +405,13 @@ export async function prepareRegenerateTurn(
       actor,
       request.modelId,
     );
-    assertImageGenerationSupported(handle.apiFormat, request.modelId, request.image);
+    assertImageGenerationSupported(
+      handle.apiFormat,
+      request.modelId,
+      request.image,
+      imagePromptFromParts(promptParts),
+    );
+    await assertUploadQuota(actor, 1);
   } else {
     const contextMessages = await loadMessagesByIds(
       { topicId, ids: historyIds },
@@ -540,7 +554,7 @@ export async function runGenerationTurn(
     { builtinSearch: input.searchMode === "builtin" },
   );
   const { selected, handle } = resolvedModel;
-  if (selected.outputModalities.includes("image")) {
+  if (isImageGenerationModel(selected.outputModalities)) {
     const { runImageTurn } = await import("@/server/ai/image/turn");
     // An image turn uses no history as context: the prompt is the last user
     // message of the frozen turn (the edit version when there is one) and its
@@ -567,7 +581,7 @@ export async function runGenerationTurn(
         providerConfigId: input.providerConfigId,
         modelId: input.modelId,
         image: input.image as ImageGenerationParams | undefined,
-        prompt: promptMessage ? textFromMessage(promptMessage) : "",
+        prompt: promptMessage ? imagePromptFromParts(promptMessage.parts) : "",
         references,
         topicId,
         messageId: row.assistantMessageId ?? "",

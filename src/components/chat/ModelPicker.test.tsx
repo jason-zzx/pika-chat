@@ -136,7 +136,7 @@ describe("ModelPicker", () => {
         modelId: "gpt-image-1",
         provenance: "own",
         ownerName: null,
-        ...defaultModelMetadata({ outputModalities: ["image", "text"] }),
+        ...defaultModelMetadata({ outputModalities: ["image"] }),
       },
       {
         configId: "cfg-own",
