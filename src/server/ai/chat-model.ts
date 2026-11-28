@@ -35,6 +35,8 @@ export type ChatModelHandle = {
    * to it directly (no chat `model` is involved), so it rides the handle.
    */
   endpoint: ProviderEndpoint;
+  /** Chat turn asks the model for images (output modalities include image). */
+  imageOutput: boolean;
 };
 
 async function loadConfigRow(providerConfigId: string) {
@@ -83,7 +85,7 @@ export async function loadProviderEndpoint(
 export async function createChatModelHandle(
   pair: { providerConfigId: string; modelId: string },
   actor: Actor,
-  options?: { builtinSearch?: boolean },
+  options?: { builtinSearch?: boolean; imageOutput?: boolean },
 ): Promise<ChatModelHandle> {
   const available = await resolveAvailableModels(actor);
   const allowed = available.some(
@@ -119,5 +121,6 @@ export async function createChatModelHandle(
     providerConfigId: pair.providerConfigId,
     filesApi: createFilesApi(endpoint),
     endpoint,
+    imageOutput: options?.imageOutput ?? false,
   };
 }

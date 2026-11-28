@@ -27,7 +27,7 @@ export type SelectedChatModel = {
 export async function requireModelForActor(
   pair: { providerConfigId: string; modelId: string },
   actor: Actor,
-  options?: { builtinSearch?: boolean },
+  options?: { builtinSearch?: boolean; imageOutput?: boolean },
 ): Promise<SelectedChatModel> {
   const available = await resolveAvailableModels(actor);
   const selected = available.find(
@@ -37,6 +37,11 @@ export async function requireModelForActor(
   if (!selected) {
     throw new AppError("VALIDATION_FAILED", 400, "model.notAvailable");
   }
-  const handle = await createChatModelHandle(pair, actor, options);
+  const handle = await createChatModelHandle(pair, actor, {
+    builtinSearch: options?.builtinSearch,
+    imageOutput:
+      options?.imageOutput === true &&
+      selected.outputModalities.includes("image"),
+  });
   return { selected, handle };
 }

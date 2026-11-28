@@ -289,3 +289,24 @@ describe("single assembly path", () => {
     });
   });
 });
+
+describe("file chunks", () => {
+  it("keeps the filename and replays it in the resume prefix", () => {
+    const live = state();
+    applyChunk(live, {
+      type: "file",
+      url: "/api/files/f1",
+      mediaType: "image/png",
+      filename: "cat.png",
+    });
+    expect(persistableParts(live)).toEqual([
+      { type: "file", url: "/api/files/f1", mediaType: "image/png", filename: "cat.png" },
+    ]);
+    expect(resumePrefixChunks(live)).toContainEqual({
+      type: "file",
+      url: "/api/files/f1",
+      mediaType: "image/png",
+      filename: "cat.png",
+    });
+  });
+});

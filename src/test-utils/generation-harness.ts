@@ -256,7 +256,20 @@ function sseChunk(
   })}\n\n`;
 }
 
+/** A real 1x1 PNG: the image path sniffs magic bytes, so fake strings fail. */
+export const TEST_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+export const TEST_PNG_DATA_URL = `data:image/png;base64,${TEST_PNG.toString("base64")}`;
+
+/** Scripted part of a Gemini streamGenerateContent answer. */
+export type GoogleScriptPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string }; thought?: boolean };
+
 type ChatCall = {
+  modalities?: string[];
   messages?: { role: string; content: unknown }[];
   /** Streaming requests are answers; title and summary calls are not. */
   stream?: boolean;
@@ -264,7 +277,11 @@ type ChatCall = {
 
 const providerDefaults = () => ({
   /** Text deltas a streaming answer sends; non-streaming calls reply with their join. */
-  deltas: ["Hello"],
+  deltas: ["Hello"] as (string | { images: string[] })[],
+  /** Parts a Gemini `streamGenerateContent` call answers with, one event each. */
+  googleParts: [{ text: "Hello" }] as GoogleScriptPart[],
+  /** Every Gemini request body received. */
+  googleCalls: [] as { generationConfig?: Record<string, unknown> }[],
   /** Delay after each delta, so a test can observe the mid-answer state. */
   deltaDelayMs: 0,
   /** Keep the answer open after the deltas until released or disconnected. */
@@ -308,6 +325,24 @@ export async function startFakeProvider() {
           );
           return;
         }
+        if (request.url?.includes(":streamGenerateContent")) {
+          provider.googleCalls.push(JSON.parse(raw));
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          const event = (parts: unknown[], finishReason?: string) =>
+            `data: ${JSON.stringify({
+              candidates: [
+                { content: { role: "model", parts }, ...(finishReason ? { finishReason } : {}) },
+              ],
+              ...(finishReason
+                ? { usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 7, totalTokenCount: 12 } }
+                : {}),
+            })}\n\n`;
+          for (const part of provider.googleParts) {
+            response.write(event([part]));
+          }
+          response.end(event([{ text: "" }], "STOP"));
+          return;
+        }
         const body: ChatCall = JSON.parse(raw);
         provider.calls.push(body);
         const script = { ...provider };
@@ -322,7 +357,8 @@ export async function startFakeProvider() {
               choices: [
                 {
                   index: 0,
-                  message: { role: "assistant", content: script.deltas.join("") },
+                  message: { role: "assistant", content: script.deltas.filter((delta) => typeof delta === "string").join(""),
+                  },
                   finish_reason: "stop",
                 },
               ],
@@ -350,7 +386,19 @@ export async function startFakeProvider() {
           if (response.destroyed) {
             return;
           }
-          response.write(sseChunk({ content: delta }, null));
+          response.write(
+            sseChunk(
+              typeof delta === "string"
+                ? { content: delta }
+                : {
+                    images: delta.images.map((url) => ({
+                      type: "image_url",
+                      image_url: { url },
+                    })),
+                  },
+              null,
+            ),
+          );
           if (script.deltaDelayMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, script.deltaDelayMs));
           }

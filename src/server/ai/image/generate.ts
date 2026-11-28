@@ -305,7 +305,7 @@ function sniffImageMediaType(bytes: Buffer): string | null {
  * arbitrary internal responses. fetch itself refuses every scheme but
  * http(s) and data: (data: URLs, which some gateways return, decode locally).
  */
-async function downloadImage(
+export async function downloadImage(
   url: string,
   signal: AbortSignal,
 ): Promise<GeneratedImage> {

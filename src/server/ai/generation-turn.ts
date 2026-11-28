@@ -39,6 +39,10 @@ import { replayModelMessages } from "@/server/ai/model-messages";
 import { resolvedMaxOutputTokens } from "@/server/ai/output-budget";
 import { resolvedReasoningEffort } from "@/server/ai/reasoning-effort";
 import { createReasoningTimer } from "@/server/ai/reasoning-timer";
+import {
+  openAiCompatibleImagesTransform,
+  persistChatImages,
+} from "@/server/ai/chat-image-output";
 import { requireModelForActor } from "@/server/ai/require-model";
 import { isAbortError } from "@/server/ai/search/chain";
 import { stripToolCallMarkupTransform } from "@/server/ai/search/markup-sanitizer";
@@ -551,7 +555,7 @@ export async function runGenerationTurn(
   const resolvedModel = await requireModelForActor(
     { providerConfigId: input.providerConfigId, modelId: input.modelId },
     actor,
-    { builtinSearch: input.searchMode === "builtin" },
+    { builtinSearch: input.searchMode === "builtin", imageOutput: true },
   );
   const { selected, handle } = resolvedModel;
   if (isImageGenerationModel(selected.outputModalities)) {
@@ -757,6 +761,14 @@ async function runTextTurn(
     "generation turn started",
   );
 
+  // Aborts the provider request when storing a model image fails; the turn
+  // outcome still comes from the caller's signal, so this stays a failure.
+  const imageAbort = new AbortController();
+  const rawImages =
+    handle.imageOutput && handle.apiFormat === "openai-compatible";
+  const googleImages = handle.imageOutput && handle.apiFormat === "google";
+  const turnSignal = AbortSignal.any([hooks.signal, imageAbort.signal]);
+
   const result = streamText({
     model: handle.model,
     messages: modelMessages,
@@ -766,21 +778,27 @@ async function runTextTurn(
       timeZone: input.timeZone,
       historySummary,
     }),
-    abortSignal: hooks.signal,
+    abortSignal: turnSignal,
+    includeRawChunks: rawImages,
     // One retry, not the SDK default of two: the backoff doubles otherwise.
     maxRetries: 1,
     maxOutputTokens: resolvedMaxOutputTokens(selected, actor.isGuest),
-    providerOptions:
-      reasoningEffort === undefined
-        ? undefined
-        : { openaiCompatible: { reasoningEffort } },
+    // An empty object resolves like no options at all in both providers.
+    providerOptions: {
+      ...(reasoningEffort === undefined
+        ? {}
+        : { openaiCompatible: { reasoningEffort } }),
+      ...(googleImages
+        ? { google: { responseModalities: ["TEXT", "IMAGE"] } }
+        : {}),
+    },
     ...(searchTools
-      ? {
-          tools: searchTools,
-          ...toolTurnStepSettings(),
-          experimental_transform: stripToolCallMarkupTransform(),
-        }
+      ? { tools: searchTools, ...toolTurnStepSettings() }
       : {}),
+    experimental_transform: [
+      ...(rawImages ? [openAiCompatibleImagesTransform<ToolSet>(turnSignal)] : []),
+      ...(searchTools ? [stripToolCallMarkupTransform<ToolSet>()] : []),
+    ],
     onError: ({ error }) => {
       logger.error(
         {
@@ -877,10 +895,24 @@ async function runTextTurn(
                 : {}),
             };
           },
-        }),
+        }).pipeThrough(
+          persistChatImages({
+            actor,
+            modelId: input.modelId,
+            startedAt,
+            signal: turnSignal,
+          }),
+        ),
       );
     },
-    onError: (error: unknown) => failure.describe(error),
+    // A failed image upload errors the merged stream and lands here: record
+    // its text first, then stop the provider instead of letting it stream on
+    // unread (consumeStream keeps its own tee alive).
+    onError: (error: unknown) => {
+      const text = failure.describe(error);
+      imageAbort.abort();
+      return text;
+    },
   });
 
   // No UI-message onEnd callback: the SDK otherwise builds another complete

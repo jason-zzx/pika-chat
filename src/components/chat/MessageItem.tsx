@@ -68,6 +68,7 @@ type ContentBlock =
       durationMs?: number;
     }
   | { kind: "text"; key: string; text: string }
+  | { kind: "files"; key: string; parts: ChatFilePart[] }
   | { kind: "tool-searchWeb"; key: string; part: SearchWebToolPart }
   | { kind: "tool-fetchPage"; key: string; part: FetchPageToolPart };
 
@@ -261,7 +262,8 @@ function toolPartFinished(part: SearchWebToolPart | FetchPageToolPart): boolean 
 /**
  * Folds message parts into renderable blocks in part order: adjacent
  * reasoning parts collapse into one block (the previous single-block
- * behavior), text renders as Markdown, searchWeb/fetchPage tool calls render
+ * behavior), adjacent images share one wrapping row, text renders as
+ * Markdown, searchWeb/fetchPage tool calls render
  * as collapsible blocks; step-start and unknown parts render nothing.
  */
 function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
@@ -296,6 +298,13 @@ function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
     flushReasoning();
     if (part.type === "text") {
       blocks.push({ kind: "text", key: `text-${index}`, text: part.text });
+    } else if (part.type === "file") {
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === "files") {
+        last.parts.push(part);
+      } else {
+        blocks.push({ kind: "files", key: `files-${index}`, parts: [part] });
+      }
     } else if (part.type === "tool-searchWeb") {
       blocks.push({
         kind: "tool-searchWeb",
@@ -549,9 +558,8 @@ function MessageItem({
     onReveal?.(itemKey ?? message.id);
   }
 
-  // Generated-image messages carry file parts (and possibly empty text):
-  // copy and translate target the text, so both are hidden for them.
-  const hasGeneratedImages = !isUser && fileParts.length > 0;
+  // Image-only assistant messages have no text to copy or translate.
+  const hasGeneratedImages = !isUser && fileParts.length > 0 && !hasAnswer;
   // Edit entry: user rows only, never inside the compressed zone (a
   // regenerate there is rejected server-side), and only while the parent
   // exposes the submit path (no turn in flight, a model is picked).
@@ -695,20 +703,22 @@ function MessageItem({
         </span>
         <MessageTimestamp createdAt={createdAt} />
       </div>
-      {fileParts.length > 0 ? (
-        // Generated images (design §3) ride as regular file parts; render
-        // them with the same cards user attachments get, before the text.
-        <div className="flex max-w-full flex-wrap gap-2">
-          {fileParts.map((part, index) => (
-            <AttachmentCard
-              key={`${part.url}-${index}`}
-              part={part}
-              onEdit={onEditImage}
-            />
-          ))}
-        </div>
-      ) : null}
       {contentBlocks.map((block, blockIndex) => {
+        if (block.kind === "files") {
+          // Generated images ride as regular file parts, rendered in part
+          // order with the same cards user attachments get.
+          return (
+            <div key={block.key} className="flex max-w-full flex-wrap gap-2">
+              {block.parts.map((part, index) => (
+                <AttachmentCard
+                  key={`${part.url}-${index}`}
+                  part={part}
+                  onEdit={onEditImage}
+                />
+              ))}
+            </div>
+          );
+        }
         if (block.kind === "reasoning") {
           // Block i shows phase duration i: live from the early-emitted
           // metadata list, reloaded from the persisted part, falling back
