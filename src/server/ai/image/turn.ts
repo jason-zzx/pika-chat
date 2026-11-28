@@ -162,6 +162,20 @@ const GENERATED_IMAGE_EXTENSIONS: Record<string, string> = {
   "image/gif": "gif",
 };
 
+/** `<model>-<timestamp>[-<n>].<ext>`; shared by the image and chat channels. */
+export function generatedImageFilename(
+  modelId: string,
+  at: Date,
+  index: number | undefined,
+  mediaType: string,
+): string {
+  const base = `${modelId.replace(/[^a-z0-9]+/gi, "-")}-${at
+    .toISOString()
+    .slice(0, 19)
+    .replace(/[T:]/g, "-")}`;
+  return `${base}${index === undefined ? "" : `-${index}`}.${GENERATED_IMAGE_EXTENSIONS[mediaType] ?? "png"}`;
+}
+
 /**
  * Single non-streaming generation turn for an image-output model (design §3):
  * one provider call, each image stored as a regular attachment, and one
@@ -261,12 +275,6 @@ export async function runImageTurn(
           }
         }
       };
-      // Filename carries the model and generation time so stored files are
-      // distinguishable; same-second batches disambiguate with a 1-based index.
-      const nameBase = `${modelId.replace(/[^a-z0-9]+/gi, "-")}-${generatedAt
-        .toISOString()
-        .slice(0, 19)
-        .replace(/[T:]/g, "-")}`;
       try {
         for (const [index, generated] of result.images.entries()) {
           // A stop can land between generation and the upload loop: skip the
@@ -279,7 +287,12 @@ export async function runImageTurn(
           // storage quota is not.
           const uploaded = await uploadFile(
             {
-              filename: `${nameBase}${result.images.length > 1 ? `-${index + 1}` : ""}.${GENERATED_IMAGE_EXTENSIONS[generated.mediaType] ?? "png"}`,
+              filename: generatedImageFilename(
+                modelId,
+                generatedAt,
+                result.images.length > 1 ? index + 1 : undefined,
+                generated.mediaType,
+              ),
               mediaType: generated.mediaType,
               data: generated.bytes,
             },

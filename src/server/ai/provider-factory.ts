@@ -53,9 +53,10 @@ const FORMAT_PROVIDERS: Record<
     endpoint: ProviderEndpoint,
     modelId: string,
     fetchImpl?: FetchFunction,
+    imageOutput?: boolean,
   ) => LanguageModel
 > = {
-  "openai-compatible": (endpoint, modelId, fetchImpl) =>
+  "openai-compatible": (endpoint, modelId, fetchImpl, imageOutput) =>
     createOpenAICompatible({
       name: endpoint.name,
       baseURL: endpoint.baseUrl,
@@ -63,6 +64,14 @@ const FORMAT_PROVIDERS: Record<
       // stay usable.
       apiKey: endpoint.apiKey.length > 0 ? endpoint.apiKey : undefined,
       includeUsage: true,
+      ...(imageOutput
+        ? {
+            transformRequestBody: (body: Record<string, unknown>) => ({
+              ...body,
+              modalities: ["image", "text"],
+            }),
+          }
+        : {}),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     }).chatModel(modelId),
   claude: (endpoint, modelId, fetchImpl) =>
@@ -74,12 +83,17 @@ const FORMAT_PROVIDERS: Record<
 export function createLanguageModel(
   endpoint: ProviderEndpoint,
   modelId: string,
-  options?: { builtinSearch?: boolean },
+  options?: { builtinSearch?: boolean; imageOutput?: boolean },
 ): LanguageModel {
   const fetchImpl = options?.builtinSearch
     ? withBuiltinWebSearch(endpoint.apiFormat)
     : undefined;
-  return FORMAT_PROVIDERS[endpoint.apiFormat](endpoint, modelId, fetchImpl);
+  return FORMAT_PROVIDERS[endpoint.apiFormat](
+    endpoint,
+    modelId,
+    fetchImpl,
+    options?.imageOutput,
+  );
 }
 
 /**

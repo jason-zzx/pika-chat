@@ -2069,3 +2069,69 @@ describe("MessageItem usage stats", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("MessageItem assistant images", () => {
+  const image = (name: string): ChatFilePart => ({
+    type: "file",
+    url: `/api/files/${name}`,
+    mediaType: "image/png",
+    filename: `${name}.png`,
+  });
+  const message = (parts: ChatUIMessage["parts"]): ChatUIMessage => ({
+    id: "assistant-img",
+    role: "assistant",
+    parts,
+  });
+
+  it("renders images in part order between text blocks and keeps copy and translate", () => {
+    const { container } = renderWithIntl(
+      <MessageItem
+        message={message([
+          { type: "text", text: "before" },
+          image("one"),
+          { type: "text", text: "after" },
+        ])}
+        onTranslate={vi.fn()}
+      />,
+    );
+    const nodes = [
+      screen.getByText("before"),
+      screen.getByAltText("one.png"),
+      screen.getByText("after"),
+    ];
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(
+      nodes[0]!.compareDocumentPosition(nodes[1]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      nodes[1]!.compareDocumentPosition(nodes[2]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Copy message" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Translate" })).toBeInTheDocument();
+  });
+
+  it("hides copy for an image-only message", () => {
+    renderWithIntl(<MessageItem message={message([image("one")])} />);
+    expect(screen.getByAltText("one.png")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Copy message" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps image-first order for image-channel messages", () => {
+    renderWithIntl(
+      <MessageItem
+        message={message([image("one"), { type: "text", text: "caption" }])}
+      />,
+    );
+    expect(
+      screen.getByAltText("one.png").compareDocumentPosition(
+        screen.getByText("caption"),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});

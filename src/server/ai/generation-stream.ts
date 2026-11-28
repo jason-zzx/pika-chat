@@ -28,7 +28,15 @@ import { withReasoningDurations } from "@/server/ai/reasoning-timer";
  */
 
 type Part = ChatUIMessage["parts"][number];
-export type ChatChunk = UIMessageChunk<ChatMetadata, ChatDataParts>;
+type StoredFileChunk = {
+  type: "file";
+  url: string;
+  mediaType: string;
+  filename?: string;
+};
+export type ChatChunk =
+  | UIMessageChunk<ChatMetadata, ChatDataParts>
+  | StoredFileChunk;
 
 export type LiveMessageState = {
   id: string;
@@ -285,12 +293,12 @@ export function applyChunk(state: LiveStreamState, chunk: ChatChunk): void {
       } as unknown as Part);
       break;
     }
-    case "file":
-    case "reasoning-file": {
+    case "file": {
       state.message.parts.push({
         type: "file",
         url: chunk.url,
         mediaType: chunk.mediaType,
+        filename: "filename" in chunk ? chunk.filename : undefined,
       });
       break;
     }
@@ -543,7 +551,9 @@ function partChunks(
       return [{ type: "start-step" }];
     }
     case "file": {
-      return [{ type: "file", url: part.url, mediaType: part.mediaType }];
+      return [
+        { type: "file", url: part.url, mediaType: part.mediaType, filename: part.filename },
+      ];
     }
     case "source-document": {
       const source = part as unknown as {
