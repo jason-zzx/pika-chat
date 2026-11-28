@@ -1427,3 +1427,26 @@ Traced why super admin could not set own quota (set-quota inherited the super_ad
 ### Status
 
 [OK] **Completed**
+
+
+## Session 53: Image generation model detection and robustness fixes
+<!-- trellis-session: v=2 fp=87f9731213dd731c -->
+
+**Date**: 2026-11-28
+**Task**: Image generation model detection and robustness fixes
+**Branch**: `fix/image-generation`
+
+### Summary
+
+Audited the image-generation flow (models.dev probe of real fill code) and fixed F1-F10: routing now image-only (isImageGenerationModel, image && !text) so text+image models like openrouter/auto chat; known image families normalized to [image] at catalog fill, migration 0004 backfills existing rows and the PostgreSQL importer re-runs it; ModelEditorDialog output-modality chips + settings icon; URL downloads validated by magic bytes + 50 MiB cap (no address filtering, per self-hosted decision); Gemini text-only answers complete as text, blockReason -> image.blocked, partial n failures keep successes; pre-flight image.promptRequired + full-quota 413 before writes; quote reaches the image prompt; nano-banana/gpt-image-2-5 matcher fixes; timeout 290s (under undici 300s headersTimeout). Implemented by Sonnet sub-agent, checked by Opus (fixed quote-only prompt bug, import order), ponytail pass removed redundant protocol allowlist/content-length check. Spec: image-generation rewritten, provider-configs, database-guidelines (data migrations must re-run after PG import), frontend chat-attachments. Follow-up: separate task for chat-channel image output.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7e189ef` | fix(image): route only image-only models to the image path and harden generation |
+| `b484e45` | docs(spec): document image-only routing, family normalization and image download contract |
+
+### Status
+
+[OK] **Completed**
