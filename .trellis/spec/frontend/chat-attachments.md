@@ -338,7 +338,7 @@ src/stores/composer-store.ts                imageParams per draftKey (ComposerIm
 src/components/chat/Composer.tsx            imageMode wiring; hides attachment/search/reasoning controls
 src/components/chat/ChatView.tsx            imageMode send path; request body `image` field
 src/components/chat/ModelPicker.tsx         ImageIcon badge on image-only models
-src/components/chat/MessageItem.tsx         generated images render through the same attachment card
+src/components/chat/MessageItem.tsx         assistant images render in part order through the same attachment card
 ```
 
 ### 2. Contracts
@@ -376,11 +376,14 @@ src/components/chat/MessageItem.tsx         generated images render through the 
   replace server validation.
 - **Image mode also suppresses** `reasoningEffort` and `searchMode` in the
   request body, and blocks sending while `inFlight` exactly like chat mode.
-- **Generated-image messages hide copy and translate actions.** An assistant
-  message carrying file parts is a generation result (`hasGeneratedImages`
-  in `MessageItem`): copy and translate both target text, so `MessageActions`
-  receives `hideCopy` (drops the icon button and the more-menu copy item)
-  and no `onTranslate`. Version switching, regenerate, and delete stay.
+- **Image-only assistant messages hide copy and translate actions.** Copy
+  and translate both target text, so an assistant message with file parts and
+  **no non-empty text** (`hasGeneratedImages = !isUser && fileParts.length > 0
+  && !hasAnswer` in `MessageItem`) passes `hideCopy` (drops the icon button and
+  the more-menu copy item) and no `onTranslate`. A chat answer that also
+  carries images — or an image-bypass result with a caption — keeps both,
+  acting on the text only (`11-28-chat-image-output`). Version switching,
+  regenerate, and delete stay.
 - **Custom-size rules live behind an info-icon Tooltip**, not as persistent
   text: `freeformRules(capability.freeform)` (lib, `image-capabilities.ts`)
   turns the family's constraints into structured rules, and the picker
@@ -419,6 +422,13 @@ src/components/chat/MessageItem.tsx         generated images render through the 
   attachments (`AttachmentCard`, image branch): `<img src={url}>` against the
   authenticated `/api/files/<id>`, no object URLs, no `next/image`. Do not
   fork an assistant-only renderer.
+- **Assistant images are content blocks in part order.** `buildContentBlocks`
+  folds each run of adjacent file parts into one `{ kind: "files" }` block
+  (one flex-wrap row, like adjacent reasoning parts collapse into one block),
+  rendered between the text / reasoning / tool blocks around it — a chat
+  model's "text, image, text" answer reads in order. There is no separate
+  image area above the body: image-bypass messages store `[file…, text?]`, so
+  they still show the images first. User messages are unchanged.
 - i18n: new `image.*` error keys plus the composer labels (`imageParams`,
   `imageSize`, `imageCustomSize`, `imageCount`, `imageQuality`,
   `imageResolution`, …) land in `en.json` and `zh-CN.json` together — see
@@ -452,7 +462,9 @@ src/components/chat/MessageItem.tsx         generated images render through the 
 - `ModelPicker.test.tsx`: image badge renders iff `outputModalities` includes
   `image`.
 - `MessageItem.test.tsx`: assistant message with an image file part renders
-  the attachment card thumbnail.
+  the attachment card thumbnail; `[text, file, text]` renders in that DOM
+  order with copy and translate present; an image-only assistant message hides
+  both; an image-bypass `[file, text]` message still renders image first.
 
 ### 5. Wrong vs Correct
 

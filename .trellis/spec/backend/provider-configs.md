@@ -209,7 +209,8 @@ keep catalog values and the untouched row keeps its non-user source.
 
 Landed with `11-27-image-gen-fixes`. `outputModalities` decides the execution
 path: `isImageGenerationModel` (`image` present, `text` absent) sends a model
-to the image bypass, anything containing `text` chats — see
+to the image bypass, anything containing `text` chats; with `image` as well,
+the chat turn requests and stores images in the reply (`11-28`) — see
 [Image Generation](./image-generation.md).
 
 ### Fill normalization

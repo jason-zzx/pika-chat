@@ -117,7 +117,10 @@ index for queued/running/stopping). `chat_messages` gains nullable
 - Stop/delete races are decided in the finalization transaction, not by stale
   callback state. Unresolved saves cannot delete generated images; completed
   saves (including lost acknowledgements) keep them; authoritative discarded
-  image batches are cleaned up. See [Image Generation](./image-generation.md).
+  image batches are cleaned up. Images a **text** turn uploads (chat-turn image
+  output) are not part of that reclamation: failed/stopped text turns keep the
+  parts that reference them, and a deleted target leaves them to the orphan
+  sweep. See [Image Generation](./image-generation.md).
 - Disconnect only ends that subscription. Every new request/reconnect checks
   session and resource ownership, but an already-open SSE connection is not
   periodically reauthorized: revocation/ban may leave it receiving the current
