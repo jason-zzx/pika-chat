@@ -73,8 +73,10 @@ a referenced attachment staged via `stageReference` has no local `File`),
   button's `disabled` state.
 - **Send**: ready chips become `FileUIPart`s; text may be empty when at least
   one ready attachment exists. Sending is blocked while any chip is
-  `uploading` or `error` (no silent dropping). A failed send restores the chips
-  for retry.
+  `uploading` or `error` (no silent dropping). A send that fails before the
+  server accepts the turn (no `data-topic`) restores the chips for retry; once
+  `data-topic` arrives the persisted message owns them and a later turn failure
+  restores nothing.
 - **Remove**: deletes the uploaded object via `DELETE /api/files/[id]` when the
   file is not yet referenced; a `409` means it is already on a message, so the
   chip is dropped without surfacing an error.
@@ -114,7 +116,8 @@ a referenced attachment staged via `stageReference` has no local `File`),
 | `extraction.status === "empty"` | visible "no extractable text" warning on the chip |
 | `extraction.status === "failed"` | visible "cannot read file" warning on the chip |
 | `extraction.truncated === true` | visible "content will be truncated" warning on the chip |
-| send request fails | chips restored to the composer; error localized via `apiErrorMessageFromUnknown` |
+| send request fails before `data-topic` | chips restored to the composer; error localized via `apiErrorMessageFromUnknown` |
+| turn fails after `data-topic` | chips stay on the persisted user message; nothing is restored into the draft |
 
 ### 5. Good / Base / Bad Cases
 

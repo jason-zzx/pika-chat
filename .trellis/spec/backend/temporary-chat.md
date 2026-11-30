@@ -80,9 +80,11 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
       `authClient.signOut()` while the session cookie is still valid, then
       clears the store and notifies `window.pikaNative?.setTemporaryTopic?.(null)`.
   - Pre-`data-topic` abandonment: `chat-pool` tracks `entry.temporary` (set by
-    `noteSendStarted(chatId, isTemporary)`). If the view detaches or
-    `abandonTemporaryDraft()` runs before `data-topic` arrives, `onData` marks
-    the entry discarded and immediately fires `deleteTopicBestEffort(topicId)`.
+    `noteSendStarted(chatId, isTemporary)`, which also moves a draft send off
+    the shared `"draft"` key). If the view detaches (unmount, or a same-route
+    leave trigger resetting `ChatView` to a fresh draft) before `data-topic`
+    arrives, `onData` marks the entry discarded and immediately fires
+    `deleteTopicBestEffort(topicId)`.
     Active temporary entries also skip `bridge?.onTopicAnnounced` and desktop
     `bridge?.notifyReplyFinished`.
   - Composer drafts under `temp-*` keys never write to `localStorage` and are
