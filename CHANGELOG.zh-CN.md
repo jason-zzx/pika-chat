@@ -5,6 +5,23 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 且本项目严格遵循 [语义化版本 (Semantic Versioning)](https://semver.org/lang/zh-CN/)。
 
+## [1.0.1] - 2026-11-29
+
+### Feats
+
+- **聊天通道模型出图（`text` + `image` 模型）**：输出模态同时包含 `text` 与 `image` 的模型在常规聊天回合中现会请求图片输出（Google 传 `responseModalities: ["TEXT", "IMAGE"]`，OpenAI 兼容/OpenRouter 传 `modalities: ["image", "text"]` 并解析流式 `choices[].delta.images`），不影响纯文本模型与标题、压缩、翻译等辅助调用。产出的图片经校验后存为常规 `/api/files/<id>` 附件（计入存储配额，过滤思考中间态 `reasoning-file`），支持刷新、断点续传、中止保留及**编辑这张图**；助手回复中的图片按顺序与正文、思考和工具块交错渲染，包含正文时保留**复制**与**翻译**操作，存图失败时及时中止上游请求并保留已产出内容。
+- **后台彻底删除用户与超管自设配额**：在**设置 → 用户**新增按角色层级校验的永久删除用户功能（`DELETE /api/admin/users/[userId]`），提交前需输入目标用户名确认；服务端先清理用户的附件对象与服务商文件引用再级联删除用户记录（任一文件删除失败时保留账号以便重试）。同时允许超级管理员为自己设置**存储配额**覆盖值。
+- **模型输出模态配置与列表标识**：在模型编辑弹窗新增**输出模态**（`text` / `image`）标签（随**从目录重置**同步刷新），并在设置页模型列表中为生图模型展示生图能力图标。
+
+### Fixes
+
+- **生图路由精准分流与家族匹配修复**：将生图旁路的分流条件从「输出含 `image`」改为「仅输出 `image` 而不含 `text`」，使 `openrouter/auto` 等 `text` + `image` 多模态模型恢复走聊天通道并支持自动生成话题标题；在目录填充、启动自动回填与 PostgreSQL 导入时将已知纯生图家族（`gpt-image`、`dall-e`、`nano-banana` / `nanobanana`、`gemini-*-image`、`seedream`、`qwen-image`、`wan2.*` / `wanx`）归一化为 `["image"]`，并修正 `nano-banana`、`nano-banana-pro`、`nano-banana-2` 与 `gpt-image-2-5` 的参数家族匹配。
+- **生图链路健壮性与下载校验**：对 URL 下载的图片执行魔数嗅探（`PNG`、`JPEG`、`WebP`、`GIF`）与 50 MiB 上限校验，防止非图片响应写入存储；在写入数据库前预检空提示词与已满的存储配额（`413`），将引用正文传入生图提示词；完善 Gemini 仅返回文本、触发安全拦截的原因提示及 `n > 1` 并发出图部分成功时的结果保留，并将生图超时从 120 秒提高到 290 秒。
+- **封堵未受层级保护的后台接口**：在读取会话前禁用 7 个未使用的 Better Auth 管理端路由（`/admin/remove-user`、`/admin/impersonate-user`、`/admin/stop-impersonating`、`/admin/list-user-sessions`、`/admin/revoke-user-session`、`/admin/revoke-user-sessions` 与 `/admin/update-user`，统一返回 `404`），堵住管理员绕过角色层级钩子的风险。
+- **发送中点击「新建话题」打开干净草稿**：在草稿首次发送尚未收到 `data-topic` 分配话题 ID 前，点击**新建话题**、返回首页或切换助手时，进行中的发送会迁移到独立池键在后台继续完成，新草稿保持干净可用而不再被旧发送锁定或拉回；发送失败仅在服务端尚未受理该回合时恢复暂存附件，避免已发附件带入后续新建话题。
+- **移动端软键盘弹出时保持消息列表贴底**：`MessageList` 现同时监听滚动容器与内容区域的高度变化，在软键盘弹出或输入框增高时让已贴底视图保持在底部，浏览历史消息时维持原有滚动位置不变，并防止软键盘收起时的高度回弹被误判为向上滚动而耗尽底部预留空间。
+- **浅色默认主题侧栏高亮对比度**：微调默认浅色主题的 `--sidebar-accent`（`oklch(0.95 0 0)`），提升侧边栏选中与悬停项的对比度。
+
 ## [1.0.0] - 2026-11-25
 
 ### Highlights

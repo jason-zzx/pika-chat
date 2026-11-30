@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-11-29
+
+### Feats
+
+- **Chat-Turn Image Output (`text` + `image` Models)**: Text-and-image models on the chat path now request image output (`responseModalities: ["TEXT", "IMAGE"]` for Google and `modalities: ["image", "text"]` for OpenAI-compatible/OpenRouter endpoints via streaming `choices[].delta.images`) without affecting text-only models or auxiliary calls (titles, compression, and translation). Emitted images are validated and stored as regular `/api/files/<id>` attachments (subject to storage quotas, while discarding `reasoning-file` chunks) so they survive reloads, checkpoints, stops, and work with **Edit this image**; replies render images interleaved in part order with text, reasoning, and tool blocks while keeping **Copy** and **Translate** whenever text is present, and abort the upstream request cleanly with a failed status if storing an image fails.
+- **Admin Hard User Deletion & Super-Admin Self-Quota**: Added permanent user deletion (`DELETE /api/admin/users/[userId]`) in **Settings → Users** with role-hierarchy checks and a typed-username confirmation dialog; attachment objects and provider file references are removed before deleting the user row (keeping the account for retry if any file deletion fails). Super Admins can now also configure a **Storage quota** override for their own account.
+- **Model Output Modality Controls**: Added **Output modalities** (`text` / `image`) toggle chips to the model editor dialog (synced with **Reset from catalog**) and an image-output capability icon in Settings model lists.
+
+### Fixes
+
+- **Image-Only Model Routing & Family Matching**: Switched the dedicated image-generation bypass from matching any `image` output to image-only models (`image` without `text`), keeping `text` + `image` models such as `openrouter/auto` on the chat path with automatic topic titling enabled; normalized known image-only families (`gpt-image`, `dall-e`, `nano-banana` / `nanobanana`, `gemini-*-image`, `seedream`, `qwen-image`, `wan2.*` / `wanx`) to `["image"]` during catalog fill, startup backfill, and PostgreSQL import, and fixed `nano-banana`, `nano-banana-pro`, `nano-banana-2`, and `gpt-image-2-5` capability matching.
+- **Image Generation Hardening & Download Validation**: Validated downloaded image URLs via magic-byte sniffing (`PNG`, `JPEG`, `WebP`, `GIF`) and a 50 MiB cap before storage, added pre-flight empty-prompt and exhausted-quota (`413`) checks prior to database writes, passed quoted passage text into image prompts, handled Gemini text-only answers, blocked-prompt reasons, and partial multi-image (`n > 1`) successes, and raised the image generation timeout from 120s to 290s.
+- **Unguarded Admin Endpoints Closed**: Disabled 7 unused Better Auth admin routes (`/admin/remove-user`, `/admin/impersonate-user`, `/admin/stop-impersonating`, `/admin/list-user-sessions`, `/admin/revoke-user-session`, `/admin/revoke-user-sessions`, and `/admin/update-user`) prior to session reads (returning `404`), closing role-hierarchy bypasses.
+- **Clean Draft on "New Topic" Mid-Send**: Opening a fresh draft (clicking **New topic**, navigating Home, or switching assistants) before an in-flight draft send receives its topic ID (`data-topic`) now detaches that send under its own pool key so the new draft starts clean and unlocked while the previous send finishes in the background; failed sends restore staged attachments to the draft only when the server has not yet accepted the turn.
+- **Soft Keyboard & Container Resize Scroll Follow**: `MessageList` now observes scroll-container height changes alongside content growth so pinned views stay anchored at the bottom when a mobile soft keyboard opens or the composer expands, while leaving history-reading scroll positions untouched and preventing keyboard-close clamp scrolls from draining the send reserve.
+- **Light Theme Sidebar Accent Contrast**: Slightly darkened `--sidebar-accent` (`oklch(0.95 0 0)`) in the default light theme to improve contrast on active and hovered sidebar items.
+
 ## [1.0.0] - 2026-11-25
 
 ### Highlights
