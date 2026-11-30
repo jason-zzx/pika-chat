@@ -134,6 +134,11 @@ healthy SPA subscriptions and deduplicate reconnects. History/detail/task
 query keys include user ID. Confirmed account changes or successful sign-out
 destroy document-owned state; auth loading/network errors do not. Pending
 request IDs are looked up with GET after reload, never automatically POSTed.
+The pool's `"draft"` key only ever holds an idle chat: `noteSendStarted`
+moves a draft send under its own key (the sending `ChatView` follows it via
+`draftChatId`) until `data-topic` files it under the topic, so a draft opened
+meanwhile — another route, or a same-route leave trigger that resets the view
+— never inherits the in-flight send's status or messages.
 See [Chat Generation Lifecycle](../backend/chat-generation-lifecycle.md) for
 wire shapes, failure behavior and verification requirements.
 
