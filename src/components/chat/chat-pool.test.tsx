@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useStreamingTopics } from "@/lib/streaming-topics";
 
 import {
-  abandonTemporaryDraft,
   acquireChat,
   attachChatView,
   configureChatPool,
@@ -131,15 +130,15 @@ describe("chat pool lifecycle", () => {
   });
 
   it("does not evict the migrated draft entry when the view re-keys to the created topic", () => {
-    // The draft's send becomes topic t1 (data-topic), React runs the "draft"
-    // cleanup, then the view re-attaches under "t1" — the live chat must
-    // survive that cleanup.
+    // The draft's send becomes topic t1 (data-topic), React runs the send
+    // key's cleanup, then the view re-attaches under "t1" — the live chat
+    // must survive that cleanup.
+    const view = { onData: vi.fn(), onFinish: vi.fn() };
     const draft = acquireChat("draft");
-    noteSendStarted("draft");
-    const detachDraft = attachChatView("draft", {
-      onData: vi.fn(),
-      onFinish: vi.fn(),
-    });
+    const detachDraft = attachChatView("draft", view);
+    const sendKey = noteSendStarted("draft");
+    detachDraft();
+    const detachSend = attachChatView(sendKey, view);
     chatControl.status = "streaming";
     act(() => {
       chatControl.options?.onData?.({
@@ -148,7 +147,7 @@ describe("chat pool lifecycle", () => {
       });
     });
 
-    detachDraft();
+    detachSend();
 
     expect(acquireChat("t1").chat).toBe(draft.chat);
   });
@@ -328,38 +327,6 @@ describe("chat pool module-level side effects", () => {
       expect(bridge.notifyReplyFinished).not.toHaveBeenCalled();
     } finally {
       dispose();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("abandons an in-flight temporary draft so a new draft gets a fresh chat and the old send deletes on arrival", () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      const first = acquireChat("draft");
-      attachChatView("draft", { onData: vi.fn(), onFinish: vi.fn() });
-      const firstOptions = chatControl.options;
-      chatControl.status = "submitted";
-      noteSendStarted("draft", true);
-
-      abandonTemporaryDraft();
-
-      const fresh = acquireChat("draft");
-      expect(fresh.chat).not.toBe(first.chat);
-
-      act(() => {
-        firstOptions?.onData?.({
-          type: "data-topic",
-          data: { topicId: "t-abandoned-reset", streamId: "s-1" },
-        });
-      });
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledWith("/api/topics/t-abandoned-reset", {
-        method: "DELETE",
-        keepalive: false,
-      });
-    } finally {
       vi.unstubAllGlobals();
     }
   });

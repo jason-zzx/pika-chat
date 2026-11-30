@@ -23,6 +23,7 @@ import { listTopicMessages } from "@/lib/api/chat";
 import { generationKeys } from "@/lib/api/generation";
 import { chatKeys } from "./use-chat-history";
 import { useComposerStore } from "@/stores/composer-store";
+import { useTemporaryTopicStore } from "@/stores/temporary-topic-store";
 import { generationSummary } from "@/test-utils/generation-summary";
 import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 
@@ -80,11 +81,11 @@ vi.mock("./markdown-plugins", () => ({
 }));
 
 const composerProps = vi.hoisted(() => ({
-  latest: undefined as { onSend?: () => void } | undefined,
+  latest: undefined as { onSend?: () => void; inFlight?: boolean } | undefined,
 }));
 
 vi.mock("./Composer", () => ({
-  default: (props: { onSend?: () => void }) => {
+  default: (props: { onSend?: () => void; inFlight?: boolean }) => {
     composerProps.latest = props;
     return null;
   },
@@ -446,6 +447,39 @@ describe("ChatView pool resume (real AI SDK)", () => {
 
   it("survives StrictMode double-effects: detach+reattach in one commit must not swap in an empty chat", async () => {
     await runDraftRoundTrip(true);
+  });
+
+  it("opens a fresh draft when New topic is clicked before the send's topic is announced", async () => {
+    const server = controllableStream();
+    stubChatFetch(server);
+    renderWithIntl(app(undefined));
+    act(() => {
+      useComposerStore.setState({
+        pickedModel: { configId: "c1", modelId: "m1" },
+      });
+    });
+    act(() => {
+      composerProps.latest?.onSend?.();
+    });
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(true));
+
+    // Same-route New topic: the URL stays on the draft, nothing remounts.
+    act(() => {
+      useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
+    });
+    expect(composerProps.latest?.inFlight).toBe(false);
+
+    // The abandoned send's topic arrives and keeps streaming in the
+    // background, filed under its topic — never pulled into this draft.
+    await act(async () => {
+      server.push({ type: "data-topic", data: { topicId: "t1", streamId: "s1" } });
+      server.push({ type: "start", messageId: "srv-a2" });
+      server.push({ type: "text-start", id: "txt1" });
+      server.push({ type: "text-delta", id: "txt1", delta: "partial" });
+    });
+    await waitFor(() => expect(reconnectTargetFor("t1")).toBe("s1"));
+    expect(screen.queryByText("partial")).toBeNull();
+    expect(composerProps.latest?.inFlight).toBe(false);
   });
 
   it("finishes in the background while away: returning shows the full persisted turn", async () => {

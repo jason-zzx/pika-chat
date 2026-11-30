@@ -213,10 +213,11 @@ function createEntry(chatId: string): PoolEntry {
         // `streamId` is the durable generation id (the server's task handle):
         // it drives the Stop button and the reconnect URL.
         entry.generationId = streamId;
-        // A draft's send becomes this topic: move the entry so a later
-        // visit to the topic URL resumes this very chat.
-        if (entries.get(chatId) === entry && chatId !== topicId) {
-          entries.delete(chatId);
+        // A draft's send becomes this topic: move the entry off its send key
+        // so a later visit to the topic URL resumes this very chat.
+        const key = [...entries].find(([, value]) => value === entry)?.[0];
+        if (key !== undefined) {
+          entries.delete(key);
           entries.set(topicId, entry);
         }
         markTopicStreaming(topicId);
@@ -278,7 +279,8 @@ function createEntry(chatId: string): PoolEntry {
   return entry;
 }
 
-/** Get-or-create the pooled chat for a chat id ("draft" or a topic id). */
+/** Get-or-create the pooled chat for a chat id ("draft", a draft send's key,
+ * or a topic id). */
 export function acquireChat(chatId: string): PoolEntry {
   let entry = entries.get(chatId);
   if (!entry) {
@@ -330,7 +332,7 @@ export function attachChatView(
     }
     // Evict only when the entry is still registered under THIS chat id. A
     // draft entry migrates to its topic id on `data-topic`, and React runs
-    // this cleanup (for the superseded "draft" key) right before the view
+    // this cleanup (for the superseded send key) right before the view
     // re-attaches under the topic id — evicting here would swap the live
     // chat for a fresh empty one.
     if (entries.get(chatId) === entry) {
@@ -339,8 +341,13 @@ export function attachChatView(
   };
 }
 
-/** Marks an existing topic streaming immediately when a send starts. */
-export function noteSendStarted(chatId: string, temporary = false): void {
+/**
+ * Marks a send started and returns the key its chat lives under from now on.
+ * A draft's chat leaves the shared "draft" key at once: a view that opens a
+ * fresh draft before `data-topic` (New topic, another assistant) must get an
+ * empty chat, not this in-flight one.
+ */
+export function noteSendStarted(chatId: string, temporary = false): string {
   const entry = acquireChat(chatId);
   entry.temporary = temporary;
   entry.sendActive = true;
@@ -350,6 +357,13 @@ export function noteSendStarted(chatId: string, temporary = false): void {
     markTopicStreaming(entry.topicId);
   }
   syncGeneratingState();
+  if (chatId !== "draft") {
+    return chatId;
+  }
+  const sendKey = `draft:${newId()}`;
+  entries.delete(chatId);
+  entries.set(sendKey, entry);
+  return sendKey;
 }
 
 /** A regeneration runs outside the Chat stream; bracket it explicitly. */
@@ -487,19 +501,6 @@ export function reconnectTargetFor(chatId: string): string | null {
   const entry = entries.get(chatId) ??
     [...entries.values()].find(candidate => candidate.chatId === chatId);
   return entry?.generationId ?? null;
-}
-
-/**
- * Detaches an in-flight temporary draft before `data-topic` arrives so a fresh
- * draft gets a clean Chat and the abandoned send deletes on arrival.
- */
-export function abandonTemporaryDraft(): void {
-  const entry = entries.get("draft");
-  if (!entry || !entry.temporary) {
-    return;
-  }
-  entry.view = null;
-  entries.delete("draft");
 }
 
 /** Drops a deleted topic's pooled chat and streaming indicator. */
