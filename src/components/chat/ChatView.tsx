@@ -97,7 +97,6 @@ import ErrorBlock from "./ErrorBlock";
 import MessageList, { type MessageListHandle } from "./MessageList";
 import SearchHitNav from "./SearchHitNav";
 import {
-  abandonTemporaryDraft,
   acquireChat,
   attachChatView,
   clearChatSeeded,
@@ -273,11 +272,16 @@ export default function ChatView({
   const [createdTopicId, setCreatedTopicId] = useState<string | undefined>(
     undefined,
   );
+  // Pool key of this view's draft chat: "draft" while idle, the key
+  // `noteSendStarted` hands back once a send starts, until `data-topic` moves
+  // the chat under the created topic.
+  const [draftChatId, setDraftChatId] = useState("draft");
   const [draftTemporary, setDraftTemporary] = useState(false);
   const [prevAssistantProp, setPrevAssistantProp] = useState(assistantId);
   if (assistantId !== prevAssistantProp) {
     setPrevAssistantProp(assistantId);
     if (draftTemporary) {
+      setDraftChatId("draft");
       setCreatedTopicId(undefined);
       setDraftTemporary(false);
     }
@@ -303,9 +307,9 @@ export default function ChatView({
     activeTopicId,
   );
   // The chat pool keys a session-created topic under its real id (the pool
-  // migrates the "draft" entry on `data-topic`), so this view must ask for
-  // the same key or it would acquire a second, empty chat.
-  const chatId = topicId ?? createdTopicId ?? "draft";
+  // migrates the draft send's entry on `data-topic`), so this view must ask
+  // for the same key or it would acquire a second, empty chat.
+  const chatId = topicId ?? createdTopicId ?? draftChatId;
   const [streamId, setStreamId] = useState<string | null>(null);
   const [regen, setRegen] = useState<{
     streamId: string | null;
@@ -422,8 +426,8 @@ export default function ChatView({
     restoreAttachments,
     stageReference,
   } = useComposerAttachments(draftKey, imageInputMax);
-  // Attachments cleared on send are put back if the request fails, so the user
-  // can switch model / retry without re-uploading.
+  // Attachments cleared on send are put back if the send fails before the
+  // server accepts it (`data-topic`), so a retry needs no re-upload.
   const pendingSendAttachments = useRef<{
     key: string;
     attachments: StagedAttachment[];
@@ -502,6 +506,9 @@ export default function ChatView({
       };
       latestRef.current.topicId = streamTopicId;
       setCreatedTopicId(streamTopicId);
+      // The pool just moved the send's chat off its draft key.
+      setDraftChatId("draft");
+      pendingSendAttachments.current = null;
       if (draftTemporary && createdTopicId === undefined) {
         useTemporaryTopicStore.getState().setTemporaryTopic(streamTopicId);
       }
@@ -602,11 +609,13 @@ export default function ChatView({
     setStreamId(null);
   }, [pathname, createdTopicId]);
 
-  const resetTemporaryChat = useStableCallback(() => {
-    if (!isTemporary) {
+  // Same-route leave triggers may not change the pathname: drop a temporary
+  // chat or an unannounced draft send (the pool finishes it in the background).
+  const resetDraftChat = useStableCallback(() => {
+    if (!isTemporary && draftChatId === "draft") {
       return;
     }
-    abandonTemporaryDraft();
+    setDraftChatId("draft");
     setCreatedTopicId(undefined);
     setDraftTemporary(false);
     setStreamId(null);
@@ -617,17 +626,16 @@ export default function ChatView({
   useEffect(() => {
     return useTemporaryTopicStore.subscribe((state, prev) => {
       if (state.leaveRequestCount !== prev.leaveRequestCount) {
-        resetTemporaryChat();
+        resetDraftChat();
       }
     });
-  }, [resetTemporaryChat]);
+  }, [resetDraftChat]);
 
   useEffect(() => {
     if (!isTemporary) {
       return;
     }
     return () => {
-      abandonTemporaryDraft();
       useComposerStore.getState().clearTemporaryDrafts();
     };
   }, [isTemporary]);
@@ -1664,8 +1672,12 @@ export default function ChatView({
       topicId: activeTopicId,
     };
     // Pool bookkeeping for the send: marks the sidebar streaming icon at
-    // once for an existing topic (drafts mark on `data-topic`).
-    noteSendStarted(chatId, isTemporary);
+    // once for an existing topic (drafts mark on `data-topic`), and moves a
+    // draft's chat under its own key, which this view follows from now on.
+    const sendChatId = noteSendStarted(chatId, isTemporary);
+    if (activeTopicId === undefined) {
+      setDraftChatId(sendChatId);
+    }
     const text = draft.trim();
     // Image models without imageInput never send attachments (the server
     // rejects them); staged chips stay put so switching back to a chat model
