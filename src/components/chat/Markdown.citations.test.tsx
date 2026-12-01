@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 
 import Markdown from "./Markdown";
-import type { CitationSource } from "./citations";
+import type { CitationSource } from "@/lib/citation-sources";
 
 // Keep the heavy plugin chunks (shiki/katex/mermaid) out of the test
 // runtime. Streamdown itself is NOT mocked here: the citation transform

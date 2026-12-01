@@ -24,3 +24,4 @@ export {
 } from "./postgres-import";
 export { providerConfigs, providerModels } from "./provider";
 export { searchProviderSettings } from "./search-provider";
+export { shareFileRefs, shares } from "./share";

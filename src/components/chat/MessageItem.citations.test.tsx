@@ -5,7 +5,7 @@ import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { renderWithIntl } from "@/test-utils/render-with-intl";
 
 import MessageItem from "./MessageItem";
-import type { CitationSource } from "./citations";
+import type { CitationSource } from "@/lib/citation-sources";
 
 // Capture what MessageItem passes to Markdown; render the text plainly.
 const markdownCalls: Array<{

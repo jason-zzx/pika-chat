@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "@/test-utils/render-with-intl";
 
 import CitationSup from "./CitationSup";
-import { CitationSourcesContext, type CitationSource } from "./citations";
+import type { CitationSource } from "@/lib/citation-sources";
+
+import { CitationSourcesContext } from "./citations";
 
 const sources: CitationSource[] = [
   {

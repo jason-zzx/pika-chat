@@ -6,6 +6,7 @@ import {
   GlobeIcon,
   InfoIcon,
   SettingsIcon,
+  Share2Icon,
   ShieldCheckIcon,
   SparklesIcon,
   UsersIcon,
@@ -23,7 +24,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useIsGuest } from "@/hooks/use-is-guest";
 
-type SettingsTabLabelKey = `settingsNav.${"general" | "models" | "account" | "files" | "providers" | "search" | "users" | "about"}`;
+type SettingsTabLabelKey = `settingsNav.${"general" | "models" | "account" | "files" | "shares" | "providers" | "search" | "users" | "about"}`;
 
 type SettingsTab = {
   href: string;
@@ -39,6 +40,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   { href: "/settings/models", labelKey: "settingsNav.models", icon: SparklesIcon },
   { href: "/settings/account", labelKey: "settingsNav.account", icon: ShieldCheckIcon, memberOnly: true, remoteOnly: true },
   { href: "/settings/files", labelKey: "settingsNav.files", icon: FolderOpenIcon },
+  { href: "/settings/shares", labelKey: "settingsNav.shares", icon: Share2Icon },
   { href: "/settings/providers", labelKey: "settingsNav.providers", icon: BlocksIcon, memberOnly: true },
   { href: "/settings/search", labelKey: "settingsNav.search", icon: GlobeIcon, memberOnly: true },
   { href: "/settings/users", labelKey: "settingsNav.users", icon: UsersIcon, staffOnly: true },

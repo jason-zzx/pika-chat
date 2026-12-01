@@ -11,7 +11,11 @@ import {
   uiMessageChunkSchema,
   type FileUIPart,
 } from "ai";
-import { MessageSquareDashedIcon, MessageSquarePlusIcon } from "lucide-react";
+import {
+  MessageSquareDashedIcon,
+  MessageSquarePlusIcon,
+  Share2Icon,
+} from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import {
@@ -23,6 +27,7 @@ import EmptyState from "@/components/common/EmptyState";
 import InsetHeader from "@/components/layout/InsetHeader";
 import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import { useAvailableModels } from "@/components/provider/use-available-models";
+import ShareSelectionBar from "@/components/share/ShareSelectionBar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,6 +71,7 @@ import {
   forgetPendingGenerationRequest,
   rememberPendingGenerationRequest,
 } from "@/lib/pending-generation-requests";
+import { DEFAULT_ASSISTANT_ICON } from "@/lib/schemas/assistant";
 import type {
   ChatFilePart,
   ChatHistoryData,
@@ -74,6 +80,8 @@ import type {
   ChatRequestPart,
   ChatUIMessage,
 } from "@/lib/schemas/chat";
+import { isShareable } from "@/lib/share/content";
+import { initialShareSelection, shareKeyOf } from "@/lib/share/selection";
 import { localTimeZone } from "@/lib/time-zone";
 import type { TranslateTargetLanguageCode } from "@/lib/translate/languages";
 import { consumeHitQueue } from "@/lib/search-hit-queue";
@@ -260,6 +268,8 @@ export default function ChatView({
   const tChat = useTranslations("Chat");
   const tLayout = useTranslations("Layout");
   const tTemporary = useTranslations("Chat.Temporary");
+  const tShare = useTranslations("Chat.Share");
+  const tAssistant = useTranslations("Assistant");
   const tCompression = useTranslations("Chat.Compression");
   const tCommon = useTranslations("Common");
   const tFiles = useTranslations("Files");
@@ -328,6 +338,18 @@ export default function ChatView({
   // against double taps.
   const [compressing, setCompressing] = useState(false);
   const [compressConfirmOpen, setCompressConfirmOpen] = useState(false);
+  // Share selection mode: version-group keys, null when not selecting. The
+  // effective selection is always intersected with the current selectable
+  // rows, so rows deleted elsewhere drop out without extra syncing.
+  const [shareSelection, setShareSelection] = useState<Set<string> | null>(
+    null,
+  );
+  const [shareIncludeAttachments, setShareIncludeAttachments] = useState(false);
+  const [shareTopicId, setShareTopicId] = useState(activeTopicId);
+  if (activeTopicId !== shareTopicId) {
+    setShareTopicId(activeTopicId);
+    setShareSelection(null);
+  }
   // Bumped on every send so MessageList scrolls the new message to the top
   // of the viewport and pins follow-output auto-scroll for the reply.
   const [sendSignal, setSendSignal] = useState(0);
@@ -1777,6 +1799,50 @@ export default function ChatView({
   const listOnQuote = useStableCallback(handleQuote);
   const listOnQuoteJump = useStableCallback(handleQuoteJump);
 
+  const listStreaming = status === "streaming" || manualRegen || serverActive;
+  const listStreamingMessageId =
+    // A regeneration anchors its own placeholder; a resumed turn anchors the
+    // message the server named, which for a mid-list regeneration is NOT the
+    // tail — that keeps the shimmer and the auto-scroll contract on the right
+    // row (chat task R3/R7).
+    regen && regen.streamingId.length > 0
+      ? regen.streamingId
+      : (serverGeneration?.assistantMessageId ?? undefined);
+  const shareSelectableKeys = new Set<string>();
+  if (shareSelection) {
+    messages.forEach((message, index) => {
+      const streamingRow =
+        listStreaming &&
+        (listStreamingMessageId !== undefined
+          ? message.id === listStreamingMessageId
+          : index === messages.length - 1 && message.role === "assistant");
+      if (!streamingRow && isShareable(message)) {
+        shareSelectableKeys.add(shareKeyOf(message));
+      }
+    });
+  }
+  const shareEffectiveKeys = new Set(
+    [...(shareSelection ?? [])].filter((key) => shareSelectableKeys.has(key)),
+  );
+  const canShare =
+    Boolean(activeTopicId) &&
+    !isTemporaryTopic &&
+    !inFlight &&
+    messages.some(isShareable);
+  const listOnToggleShare = useStableCallback((key: string) =>
+    setShareSelection((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) {
+        next.add(key);
+      }
+      return next;
+    }),
+  );
+  const listOnShare = useStableCallback((message: ChatUIMessage) => {
+    setShareIncludeAttachments(false);
+    setShareSelection(initialShareSelection(messages, shareKeyOf(message)));
+  });
+
   function handleToggleTemporary() {
     if (isTemporaryTopic) {
       useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
@@ -1815,6 +1881,27 @@ export default function ChatView({
       >
         <MessageSquarePlusIcon aria-hidden="true" />
       </Link>
+    ) : null;
+
+  const shareEntry =
+    canShare && !shareSelection ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="gap-1.5"
+        onClick={() => {
+          setShareIncludeAttachments(false);
+          setShareSelection(
+            new Set(
+              messages.filter(isShareable).map((message) => shareKeyOf(message)),
+            ),
+          );
+        }}
+      >
+        <Share2Icon aria-hidden="true" className="size-4" />
+        <span>{tShare("enter")}</span>
+      </Button>
     ) : null;
 
   const temporaryBanner = isTemporary ? (
@@ -1863,7 +1950,12 @@ export default function ChatView({
       <InsetHeader
         title={headerTitle}
         subtitle={headerSubtitle}
-        actions={headerActions}
+        actions={
+          <>
+            {shareEntry}
+            {headerActions}
+          </>
+        }
       />
       {temporaryBanner}
       {historyPending ? (
@@ -1878,16 +1970,8 @@ export default function ChatView({
           <MessageList
             ref={messageListRef}
             messages={messages}
-            streaming={status === "streaming" || manualRegen || serverActive}
-            streamingMessageId={
-              // A regeneration anchors its own placeholder; a resumed turn
-              // anchors the message the server named, which for a mid-list
-              // regeneration is NOT the tail — that keeps the shimmer and the
-              // auto-scroll contract on the right row (chat task R3/R7).
-              regen && regen.streamingId.length > 0
-                ? regen.streamingId
-                : (serverGeneration?.assistantMessageId ?? undefined)
-            }
+            streaming={listStreaming}
+            streamingMessageId={listStreamingMessageId}
             sendSignal={sendSignal}
             assistantName={resolvedAssistant?.name}
             assistantIcon={resolvedAssistant?.icon}
@@ -1905,8 +1989,18 @@ export default function ChatView({
             }
             translating={translating}
             highlightKey={highlightKey}
-            onQuote={listOnQuote}
+            onQuote={shareSelection ? undefined : listOnQuote}
             onQuoteJump={listOnQuoteJump}
+            onShare={canShare ? listOnShare : undefined}
+            selection={
+              shareSelection
+                ? {
+                    selectedKeys: shareEffectiveKeys,
+                    selectableKeys: shareSelectableKeys,
+                    onToggle: listOnToggleShare,
+                  }
+                : null
+            }
             compression={{
               upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
               upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
@@ -1944,45 +2038,60 @@ export default function ChatView({
           </p>
         </div>
       ) : null}
-      <Composer
-        key={draftKey}
-        draft={draft}
-        onDraftChange={(value) => setDraft(draftKey, value)}
-        model={pickedModel}
-        onModelChange={handleModelChange}
-        assistantId={resolvedAssistantId}
-        onAssistantChange={setRecentAssistantId}
-        showAssistantPicker={showAssistantPicker}
-        inFlight={inFlight}
-        modelPickerDisabled={
-          setAssistantDefault.isPending ||
-          (!resolvedAssistantId && tree.isPending)
-        }
-        canSend={canSend}
-        onSend={handleSend}
-        onStop={() => {
-          void handleStop();
-        }}
-        reasoningEffort={reasoningEffort}
-        onReasoningEffortChange={setReasoningEffort}
-        onOpenChatMap={
-          hasTopicMessages ? () => setChatMapOpen(true) : undefined
-        }
-        onCompress={
-          hasTopicMessages ? () => setCompressConfirmOpen(true) : undefined
-        }
-        compressDisabled={!pickedModel || inFlight || compressing}
-        attachments={attachments}
-        onAddFiles={addFiles}
-        onRemoveAttachment={removeAttachment}
-        onRetryAttachment={retryAttachment}
-        imageParams={imageParams}
-        onImageParamsChange={(next) => setImageParams(draftKey, next)}
-        focusSignal={composerFocusSignal}
-        quote={quote}
-        onRemoveQuote={() => setQuote(draftKey, null)}
-        onQuoteJump={handleQuoteJump}
-      />
+      {shareSelection && activeTopicId ? (
+        <ShareSelectionBar
+          messages={messages.filter((message) =>
+            shareEffectiveKeys.has(shareKeyOf(message)),
+          )}
+          topicId={activeTopicId}
+          title={headerTitle}
+          assistantName={resolvedAssistant?.name ?? tAssistant("defaultName")}
+          assistantIcon={resolvedAssistant?.icon ?? DEFAULT_ASSISTANT_ICON}
+          includeAttachments={shareIncludeAttachments}
+          onIncludeAttachmentsChange={setShareIncludeAttachments}
+          onCancel={() => setShareSelection(null)}
+        />
+      ) : (
+        <Composer
+          key={draftKey}
+          draft={draft}
+          onDraftChange={(value) => setDraft(draftKey, value)}
+          model={pickedModel}
+          onModelChange={handleModelChange}
+          assistantId={resolvedAssistantId}
+          onAssistantChange={setRecentAssistantId}
+          showAssistantPicker={showAssistantPicker}
+          inFlight={inFlight}
+          modelPickerDisabled={
+            setAssistantDefault.isPending ||
+            (!resolvedAssistantId && tree.isPending)
+          }
+          canSend={canSend}
+          onSend={handleSend}
+          onStop={() => {
+            void handleStop();
+          }}
+          reasoningEffort={reasoningEffort}
+          onReasoningEffortChange={setReasoningEffort}
+          onOpenChatMap={
+            hasTopicMessages ? () => setChatMapOpen(true) : undefined
+          }
+          onCompress={
+            hasTopicMessages ? () => setCompressConfirmOpen(true) : undefined
+          }
+          compressDisabled={!pickedModel || inFlight || compressing}
+          attachments={attachments}
+          onAddFiles={addFiles}
+          onRemoveAttachment={removeAttachment}
+          onRetryAttachment={retryAttachment}
+          imageParams={imageParams}
+          onImageParamsChange={(next) => setImageParams(draftKey, next)}
+          focusSignal={composerFocusSignal}
+          quote={quote}
+          onRemoveQuote={() => setQuote(draftKey, null)}
+          onQuoteJump={handleQuoteJump}
+        />
+      )}
       <ChatMapDialog
         open={chatMapOpen}
         onOpenChange={setChatMapOpen}

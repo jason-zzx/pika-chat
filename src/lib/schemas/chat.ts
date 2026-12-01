@@ -70,6 +70,9 @@ export type ChatQuote = z.infer<typeof chatQuoteSchema>;
 export type ChatDataParts = {
   topic: { topicId: string; streamId: string };
   quote: ChatQuote;
+  // Share output only: stands in for a user attachment the sharer withheld.
+  // Never persisted, so `chatStoredPartSchema` does not list it.
+  "attachment-omitted": Record<string, never>;
 };
 
 export type ChatUIMessage = UIMessage<ChatMetadata, ChatDataParts>;

@@ -165,7 +165,12 @@ describe("table coverage", () => {
       .pluck()
       .all();
     expect([...PG_IMPORT_TABLES].sort()).toEqual(
-      tables.filter((name) => name !== "message_file_refs" && name !== "postgres_import").sort(),
+      tables
+        .filter(
+          (name) =>
+            !["message_file_refs", "postgres_import", "shares", "share_file_refs"].includes(name),
+        )
+        .sort(),
     );
   });
 });

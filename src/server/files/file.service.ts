@@ -34,7 +34,12 @@ import type {
 } from "@/lib/schemas/file";
 import type { Actor } from "@/server/auth/actor";
 import { getDb, type DbExecutor } from "@/server/db/client";
-import { chatMessages, files, messageFileRefs } from "@/server/db/schema";
+import {
+  chatMessages,
+  files,
+  messageFileRefs,
+  shareFileRefs,
+} from "@/server/db/schema";
 import { getEnv } from "@/server/env";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
@@ -581,14 +586,18 @@ export async function resolveOwnedFileParts(
 }
 
 /**
- * EXISTS over `message_file_refs` for the list's in-use badge and the orphan
- * sweep: true when a persisted message still points at this row's file id.
+ * EXISTS over `message_file_refs` / `share_file_refs` for the list's in-use
+ * badge and the orphan sweep: true when a persisted message or a public share
+ * still points at this row's file id.
  */
 function referencedByMessageSql(): SQL<boolean> {
-  return sql`exists (
+  return sql`(exists (
     select 1 from ${messageFileRefs}
     where ${eq(messageFileRefs.fileId, files.id)}
-  )`.mapWith(Boolean);
+  ) or exists (
+    select 1 from ${shareFileRefs}
+    where ${eq(shareFileRefs.fileId, files.id)}
+  ))`.mapWith(Boolean);
 }
 
 /**
@@ -676,19 +685,18 @@ export async function listFilesForActor(
 }
 
 /**
- * True when any persisted message still references the attachment. Not scoped
- * to the owner: a file referenced by anyone must survive until that reference
- * is gone. Uses the indexed `message_file_refs` table, matching
- * {@link referencedByMessageSql} and the orphan sweep.
+ * True when any persisted message or share still references the attachment.
+ * Not scoped to the owner: a file referenced by anyone must survive until that
+ * reference is gone. Reuses {@link referencedByMessageSql}, the same predicate
+ * as the list badge and the orphan sweep.
  */
 function isFileReferenced(fileId: string): boolean {
   return (
     getDb()
-      .select({ fileId: messageFileRefs.fileId })
-      .from(messageFileRefs)
-      .where(eq(messageFileRefs.fileId, fileId))
-      .limit(1)
-      .get() !== undefined
+      .select({ referenced: referencedByMessageSql() })
+      .from(files)
+      .where(eq(files.id, fileId))
+      .get()?.referenced === true
   );
 }
 
@@ -708,10 +716,10 @@ export async function deleteFile(id: string, actor: Actor): Promise<void> {
 }
 
 /**
- * Best-effort cascade cleanup after messages are deleted: drops each id that
- * is owned by the actor and no longer referenced by any message. Never throws
- * — the message deletion has already committed, and a leftover row is
- * reclaimed later by `sweepOrphanFiles`.
+ * Best-effort cascade cleanup after messages or shares are deleted: drops
+ * each id that is owned by the actor and no longer referenced by any message
+ * or share. Never throws — the deletion has already committed, and a leftover
+ * row is reclaimed later by `sweepOrphanFiles`.
  */
 export async function deleteFilesIfUnreferenced(
   ids: string[],

@@ -20,7 +20,8 @@
       "search": "Search",
       "users": "Users",
       "models": "Default models",
-      "about": "About"
+      "about": "About",
+      "shares": "Shared links"
     },
     "userMenu": {
       "accountMenu": "Account menu for {name}",
@@ -267,7 +268,8 @@
       "more": "More actions",
       "previousVersion": "Previous version",
       "nextVersion": "Next version",
-      "versionOf": "Version {index} of {count}"
+      "versionOf": "Version {index} of {count}",
+      "share": "Share"
     },
     "Pickers": {
       "assistant": "Assistant",
@@ -372,7 +374,45 @@
       "toggle": "Temporary",
       "banner": "Temporary chat — not saved to history and deleted when you leave."
     },
-    "newTopic": "New topic"
+    "newTopic": "New topic",
+    "Share": {
+      "enter": "Share",
+      "selectedCount": "{count} selected",
+      "selectMessage": "Select message",
+      "includeAttachments": "Include my attachments",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copy failed",
+      "export": "Export",
+      "exportMarkdown": "Download Markdown (.md)",
+      "exportHtml": "Download HTML (.html)",
+      "exporting": "Exporting…",
+      "exportFailed": "Export failed. Please try again.",
+      "createLink": "Create link",
+      "cancel": "Cancel",
+      "attachmentOmitted": "Attachment not shared",
+      "you": "You",
+      "sources": "Sources",
+      "barLabel": "Share actions",
+      "sharedOn": "Shared on {date}",
+      "Link": {
+        "title": "Create share link",
+        "description": "Anyone with the link can view a read-only snapshot of the selected messages.",
+        "linkLabel": "Share link",
+        "expiryLabel": "Link expires",
+        "expiry7d": "In 7 days",
+        "expiry30d": "In 30 days",
+        "expiryNever": "Never",
+        "guestExpiry": "In 7 days",
+        "guestNote": "The link ends early if demo guest data is purged.",
+        "create": "Create link",
+        "creating": "Creating…",
+        "copy": "Copy link",
+        "copied": "Copied",
+        "open": "Open",
+        "snapshotNote": "The link shows a snapshot taken now. Later edits to the chat do not change it."
+      }
+    }
   },
   "Topic": {
     "renameTitle": "Rename topic",
@@ -538,6 +578,25 @@
       "licenseTitle": "License",
       "licenseName": "MIT License",
       "licenseCopyright": "Copyright © 2026 jason-zzx"
+    },
+    "Shares": {
+      "title": "Shared links",
+      "description": "Manage the public links you created from conversations.",
+      "loading": "Loading…",
+      "emptyTitle": "No shared links",
+      "emptyDescription": "Select messages in a chat and choose Create link to share a snapshot.",
+      "meta": "{count, plural, one {# message} other {# messages}} · created {created}",
+      "expiresOn": "expires {date}",
+      "neverExpires": "never expires",
+      "copyLink": "Copy link",
+      "copied": "Link copied",
+      "copyFailed": "Copy failed",
+      "open": "Open",
+      "revoke": "Revoke",
+      "revoking": "Revoking…",
+      "cancel": "Cancel",
+      "revokeTitle": "Revoke \"{title}\"?",
+      "revokeDescription": "The link stops working immediately. This cannot be undone."
     }
   },
   "Assistant": {
@@ -804,6 +863,10 @@
     "crypto": {
       "decryptFailed": "Unable to decrypt credential"
     },
+    "share": {
+      "notFound": "Share link not found",
+      "empty": "Select at least one message that can be shared"
+    },
     "topic": {
       "notFound": "Topic not found",
       "nothingToCompress": "There is no earlier history to compress",
@@ -932,7 +995,10 @@
       "loadFiles": "Unable to load files",
       "deleteFile": "Unable to delete the file",
       "updateTheme": "Unable to save theme preference",
-      "compress": "Unable to compress the conversation"
+      "compress": "Unable to compress the conversation",
+      "createShare": "Unable to create the link",
+      "loadShares": "Unable to load shared links",
+      "revokeShare": "Unable to revoke the link"
     }
   },
   "Validation": {
@@ -944,5 +1010,10 @@
     "tooSmall": "Must be at least {minimum}",
     "tooBig": "Must be at most {maximum}",
     "unrecognizedKeys": "Unrecognized field"
+  },
+  "SharePage": {
+    "footer": "Open Pika Chat",
+    "notFoundTitle": "Link not found or no longer valid",
+    "notFoundDescription": "It may have been revoked or expired."
   }
 }

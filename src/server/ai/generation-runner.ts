@@ -35,6 +35,7 @@ import { isDemoMode } from "@/server/env";
 import { messageVersionMetadata } from "@/server/services/message.service";
 import { purgeInactiveGuests } from "@/server/services/demo-cleanup.service";
 import { purgeIdleTemporaryTopics } from "@/server/services/topic.service";
+import { purgeExpiredShares } from "@/server/services/share.service";
 import { logger } from "@/server/logger";
 import { AppError } from "@/server/errors";
 import {
@@ -218,6 +219,7 @@ async function sweepQueued(state: RunnerState): Promise<void> {
         logger.info({ purged }, "expired generation receipts purged");
       }
       await purgeIdleTemporaryTopics();
+      await purgeExpiredShares();
       if (isDemoMode()) {
         await purgeInactiveGuests();
       }

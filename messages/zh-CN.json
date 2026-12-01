@@ -20,7 +20,8 @@
       "search": "搜索",
       "users": "用户",
       "models": "默认模型",
-      "about": "关于"
+      "about": "关于",
+      "shares": "我的分享"
     },
     "userMenu": {
       "accountMenu": "{name} 的账户菜单",
@@ -267,7 +268,8 @@
       "more": "更多操作",
       "previousVersion": "上一个版本",
       "nextVersion": "下一个版本",
-      "versionOf": "第 {index} 版，共 {count} 版"
+      "versionOf": "第 {index} 版，共 {count} 版",
+      "share": "分享"
     },
     "Pickers": {
       "assistant": "助手",
@@ -372,7 +374,45 @@
       "toggle": "临时对话",
       "banner": "临时对话不会保存到历史记录，离开页面后将自动删除。"
     },
-    "newTopic": "新话题"
+    "newTopic": "新话题",
+    "Share": {
+      "enter": "分享",
+      "selectedCount": "已选 {count} 条",
+      "selectMessage": "选择消息",
+      "includeAttachments": "包含我上传的附件",
+      "copy": "复制",
+      "copied": "已复制",
+      "copyFailed": "复制失败",
+      "export": "导出",
+      "exportMarkdown": "下载 Markdown (.md)",
+      "exportHtml": "下载 HTML (.html)",
+      "exporting": "正在导出…",
+      "exportFailed": "导出失败，请重试。",
+      "createLink": "创建链接",
+      "cancel": "取消",
+      "attachmentOmitted": "附件未分享",
+      "you": "你",
+      "sources": "来源",
+      "barLabel": "分享操作",
+      "sharedOn": "分享于 {date}",
+      "Link": {
+        "title": "创建分享链接",
+        "description": "任何拿到链接的人都可以查看所选消息的只读快照。",
+        "linkLabel": "分享链接",
+        "expiryLabel": "链接有效期",
+        "expiry7d": "7 天",
+        "expiry30d": "30 天",
+        "expiryNever": "永久",
+        "guestExpiry": "7 天",
+        "guestNote": "访客数据被清理时，链接会提前失效。",
+        "create": "创建链接",
+        "creating": "创建中…",
+        "copy": "复制链接",
+        "copied": "已复制",
+        "open": "打开",
+        "snapshotNote": "链接内容为创建时的快照，之后对话的修改不会影响它。"
+      }
+    }
   },
   "Topic": {
     "renameTitle": "重命名话题",
@@ -538,6 +578,25 @@
       "licenseTitle": "开源许可",
       "licenseName": "MIT 开源协议",
       "licenseCopyright": "Copyright © 2026 jason-zzx"
+    },
+    "Shares": {
+      "title": "我的分享",
+      "description": "管理你从对话创建的公开链接。",
+      "loading": "加载中…",
+      "emptyTitle": "还没有分享链接",
+      "emptyDescription": "在对话中选择消息并点击“创建链接”即可分享快照。",
+      "meta": "{count} 条消息 · 创建于 {created}",
+      "expiresOn": "{date} 到期",
+      "neverExpires": "永久有效",
+      "copyLink": "复制链接",
+      "copied": "链接已复制",
+      "copyFailed": "复制失败",
+      "open": "打开",
+      "revoke": "撤销",
+      "revoking": "撤销中…",
+      "cancel": "取消",
+      "revokeTitle": "撤销“{title}”？",
+      "revokeDescription": "链接将立即失效，且无法恢复。"
     }
   },
   "Assistant": {
@@ -804,6 +863,10 @@
     "crypto": {
       "decryptFailed": "无法解密凭据"
     },
+    "share": {
+      "notFound": "链接不存在或已失效",
+      "empty": "请至少选择一条可分享的消息"
+    },
     "topic": {
       "notFound": "话题不存在",
       "nothingToCompress": "没有可压缩的历史消息",
@@ -932,7 +995,10 @@
       "loadFiles": "无法加载文件",
       "deleteFile": "无法删除文件",
       "updateTheme": "无法保存主题偏好",
-      "compress": "无法压缩上下文"
+      "compress": "无法压缩上下文",
+      "createShare": "无法创建链接",
+      "loadShares": "无法加载分享链接",
+      "revokeShare": "无法撤销链接"
     }
   },
   "Validation": {
@@ -944,5 +1010,10 @@
     "tooSmall": "至少为 {minimum}",
     "tooBig": "至多为 {maximum}",
     "unrecognizedKeys": "存在无法识别的字段"
+  },
+  "SharePage": {
+    "footer": "打开 Pika Chat",
+    "notFoundTitle": "链接不存在或已失效",
+    "notFoundDescription": "它可能已被撤销或已过期。"
   }
 }
