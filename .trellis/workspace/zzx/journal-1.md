@@ -1473,3 +1473,26 @@ Audited the image-generation flow (models.dev probe of real fill code) and fixed
 ### Status
 
 [OK] **Completed**
+
+
+## Session 55: Chat share phase 1: export and public snapshot links
+<!-- trellis-session: v=2 fp=2cc0d13c4741ff05 -->
+
+**Date**: 2026-11-30
+**Task**: Chat share phase 1: export and public snapshot links
+**Branch**: `feat/chat-share`
+
+### Summary
+
+Planned and shipped phase 1 of chat sharing (P0 export + P1 public links) on feat/chat-share. Multi-select mode with adjacency pairing (questions/answers deletable independently) and group-key selection resolved server-side to current versions; allowlist content filter shared by export and snapshot (no sharer name, reasoning, timestamps, usage, errors; user attachments behind default-off switch); copy/.md/.html export via live components; immutable snapshots in shares/share_file_refs (migration 0005) holding files through the referenced-file predicate; /s/[id] public page (noindex, no-referrer); 7d/30d/never expiry with guests forced to 7d and owner-delete cascade (guest purge removes shares early); Settings > Shares. Implemented by Sonnet sub-agents, checked by Opus: fixed HTML export dropping link/citation text, fetchPage body leak on parse failure, remount-on-selection-toggle (stable MessageRow wrapper), checked-checkbox double toggle (SVG event target vs instanceof HTMLElement), and an about:blank URL-resolution regression in the export after a ponytail simplification pass. Accepted UUIDv7 id time leak. Restructured into epic 11-30-chat-share-epic with phase-2 child 11-30-chat-share-p2 (planning). 1805 tests passing.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a8481d7` | feat(share): share chat messages via export and public snapshot links |
+| `c33445b` | docs(spec): document chat share contracts and selection-row gotchas |
+
+### Status
+
+[OK] **Completed**
