@@ -9,12 +9,14 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
   type TouchEvent as ReactTouchEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type {
   ChatFilePart,
   ChatQuote,
@@ -22,6 +24,7 @@ import type {
   ChatUIMessage,
 } from "@/lib/schemas/chat";
 import type { TranslateTargetLanguageCode } from "@/lib/translate/languages";
+import { cn } from "@/lib/utils";
 
 import CollapseBlock from "./CollapseBlock";
 import Markdown from "./Markdown";
@@ -96,8 +99,66 @@ function CompressionSummary({ summaryText }: { summaryText?: string | null }) {
   );
 }
 
+type MessageListSelection = {
+  selectedKeys: ReadonlySet<string>;
+  selectableKeys: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+};
+
 /** How long a quote jump keeps its highlight; matches the CSS fade. */
 const QUOTE_FLASH_MS = 2000;
+
+/** Message row wrapper. Always rendered so toggling share selection mode never
+ * changes the element type above `MessageItem` (a remount would reset markdown
+ * plugins, highlighting and expanded blocks). In selection mode it adds a
+ * leading checkbox, and a tap anywhere on the row toggles it (links, media and
+ * text selections keep their own behavior). No pointer cursor on the row: it
+ * would poison text-selection gestures. Outside selection mode it is inert. */
+function MessageRow({
+  itemKey,
+  selection,
+  children,
+}: {
+  itemKey: string;
+  selection: MessageListSelection | null | undefined;
+  children: ReactNode;
+}) {
+  const t = useTranslations("Chat.Share");
+  const disabled = selection ? !selection.selectableKeys.has(itemKey) : false;
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the checkbox is the keyboard path; the row tap is a pointer convenience
+    <div
+      className={
+        selection
+          ? cn("flex items-start gap-3 rounded-lg", disabled && "opacity-60")
+          : undefined
+      }
+      onClick={(event) => {
+        if (
+          !selection ||
+          disabled ||
+          window.getSelection()?.isCollapsed === false ||
+          (event.target instanceof Element &&
+            event.target.closest("a, audio, video, button, [role=checkbox]"))
+        ) {
+          return;
+        }
+        selection.onToggle(itemKey);
+      }}
+    >
+      {selection ? (
+        <Checkbox
+          className="mt-1.5 size-5 md:size-4"
+          aria-label={t("selectMessage")}
+          checked={selection.selectedKeys.has(itemKey)}
+          disabled={disabled}
+          onCheckedChange={() => selection.onToggle(itemKey)}
+        />
+      ) : null}
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
 
 /** Compare dataset values instead of building an attribute selector: ids are
  * arbitrary strings and would need escaping. */
@@ -193,6 +254,11 @@ type MessageListProps = {
   onQuote?: (quote: ChatQuote) => void;
   /** A sent message's quote card was clicked. */
   onQuoteJump?: (quote: ChatQuote) => void;
+  /** Enter share selection mode from a message's menu. */
+  onShare?: (message: ChatUIMessage) => void;
+  /** Share selection mode: rows get a checkbox and tap-toggle, and every
+   * message-level interaction is withheld. Keys are version-group keys. */
+  selection?: MessageListSelection | null;
   /** Imperative scroll handle (chat map jumps, scroll-to-latest). */
   ref?: Ref<MessageListHandle>;
 };
@@ -216,6 +282,8 @@ export default function MessageList({
   highlightKey,
   onQuote,
   onQuoteJump,
+  onShare,
+  selection,
   ref,
 }: MessageListProps) {
   const t = useTranslations("Chat.MessageList");
@@ -769,56 +837,63 @@ export default function MessageList({
             // User messages carry no groupId metadata and never change id, so
             // they fall back to id.
             const itemKey = message.metadata?.groupId ?? message.id;
+            const item = (
+              <MessageItem
+                message={message}
+                streaming={
+                  streaming &&
+                  (streamingMessageId !== undefined
+                    ? message.id === streamingMessageId
+                    : index === messages.length - 1 &&
+                      message.role === "assistant")
+                }
+                revealed={revealedKey === itemKey}
+                // setRevealedKey is referentially stable and its
+                // SetStateAction parameter accepts the itemKey string.
+                onReveal={selection ? undefined : setRevealedKey}
+                assistantName={assistantName}
+                assistantIcon={assistantIcon}
+                onRegenerate={selection ? undefined : onRegenerate}
+                onDelete={selection ? undefined : onDelete}
+                onDeleteRegenerate={selection ? undefined : onDeleteRegenerate}
+                onSelectVersion={selection ? undefined : onSelectVersion}
+                onTranslate={selection ? undefined : onTranslate}
+                onEditImage={selection ? undefined : onEditImage}
+                onEditSubmit={selection ? undefined : onEditSubmit}
+                translatingTargetLang={
+                  translating?.messageId === message.id
+                    ? translating.targetLang
+                    : null
+                }
+                articleRef={
+                  index === lastUserIndex
+                    ? lastUserElRef
+                    : tailReserve !== null &&
+                        index === messages.length - 1 &&
+                        message.role === "assistant"
+                      ? lastAssistantElRef
+                      : undefined
+                }
+                minHeight={
+                  tailReserve !== null &&
+                  index === messages.length - 1 &&
+                  message.role === "assistant"
+                    ? tailReserve
+                    : undefined
+                }
+                itemKey={itemKey}
+                compressedLocked={index <= compressedThroughIndex}
+                highlighted={highlightKey === itemKey}
+                onQuoteJump={onQuoteJump}
+                onShare={selection ? undefined : onShare}
+                hideActions={selection != null}
+                />
+            );
             return (
               <Fragment key={itemKey}>
-                <MessageItem
-                  message={message}
-                  streaming={
-                    streaming &&
-                    (streamingMessageId !== undefined
-                      ? message.id === streamingMessageId
-                      : index === messages.length - 1 &&
-                        message.role === "assistant")
-                  }
-                  revealed={revealedKey === itemKey}
-                  // setRevealedKey is referentially stable and its
-                  // SetStateAction parameter accepts the itemKey string.
-                  onReveal={setRevealedKey}
-                  assistantName={assistantName}
-                  assistantIcon={assistantIcon}
-                  onRegenerate={onRegenerate}
-                  onDelete={onDelete}
-                  onDeleteRegenerate={onDeleteRegenerate}
-                  onSelectVersion={onSelectVersion}
-                  onTranslate={onTranslate}
-                  onEditImage={onEditImage}
-                  onEditSubmit={onEditSubmit}
-                  translatingTargetLang={
-                    translating?.messageId === message.id
-                      ? translating.targetLang
-                      : null
-                  }
-                  articleRef={
-                    index === lastUserIndex
-                      ? lastUserElRef
-                      : tailReserve !== null &&
-                          index === messages.length - 1 &&
-                          message.role === "assistant"
-                        ? lastAssistantElRef
-                        : undefined
-                  }
-                  minHeight={
-                    tailReserve !== null &&
-                    index === messages.length - 1 &&
-                    message.role === "assistant"
-                      ? tailReserve
-                      : undefined
-                  }
-                  itemKey={itemKey}
-                  compressedLocked={index <= compressedThroughIndex}
-                  highlighted={highlightKey === itemKey}
-                  onQuoteJump={onQuoteJump}
-                />
+                <MessageRow itemKey={itemKey} selection={selection}>
+                  {item}
+                </MessageRow>
                 {matchesCompressionBoundary(message) ? (
                   <CompressionSummary summaryText={summaryText} />
                 ) : null}

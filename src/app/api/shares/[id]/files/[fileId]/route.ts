@@ -1,0 +1,30 @@
+import {
+  contentHeaders,
+  presignedDownloadResponse,
+} from "@/app/api/_lib/file-response";
+import { requireParam } from "@/app/api/_lib/route-params";
+import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
+import { AppError } from "@/server/errors";
+import { isS3DirectAccessEnabled } from "@/server/files/limits";
+import { getFileStorage } from "@/server/files/storage";
+import { getSharedFile } from "@/server/services/share.service";
+
+// Public: the share link is the capability, and only files the live share
+// itself references are served.
+export const GET = withErrorHandling(async (_request, context) => {
+  const file = getSharedFile(
+    await requireParam(context, "id", "share.notFound"),
+    await requireParam(context, "fileId", "share.notFound"),
+  );
+  if (!file) {
+    throw new AppError("NOT_FOUND", 404, "share.notFound");
+  }
+  const response = isS3DirectAccessEnabled()
+    ? await presignedDownloadResponse(file)
+    : new Response(
+        new Uint8Array(await getFileStorage().get(file.storageKey)),
+        { headers: contentHeaders(file) },
+      );
+  response.headers.set("X-Robots-Tag", "noindex");
+  return response;
+});

@@ -144,6 +144,58 @@ describe("MessageList reveal state across version switches (B1)", () => {
   });
 });
 
+describe("MessageList share selection mode", () => {
+  it("does not remount items when selection mode toggles", () => {
+    const messages = [assistantMessage("a1", "answer", "group-1")];
+    const { rerender } = renderWithIntl(
+      <MessageList messages={messages} streaming={false} />,
+    );
+    const before = screen.getByRole("article", { name: "Assistant" });
+
+    rerender(
+      wrapWithIntl(
+        <MessageList
+          messages={messages}
+          streaming={false}
+          selection={{
+            selectedKeys: new Set(),
+            selectableKeys: new Set(["group-1"]),
+            onToggle: () => undefined,
+          }}
+        />,
+      ),
+    );
+    expect(screen.getByRole("article", { name: "Assistant" })).toBe(before);
+
+    rerender(
+      wrapWithIntl(<MessageList messages={messages} streaming={false} />),
+    );
+    expect(screen.getByRole("article", { name: "Assistant" })).toBe(before);
+  });
+
+  it("toggles once when the checked checkbox indicator icon is clicked", () => {
+    const onToggle = vi.fn();
+    renderWithIntl(
+      <MessageList
+        messages={[assistantMessage("a1", "answer", "group-1")]}
+        streaming={false}
+        selection={{
+          selectedKeys: new Set(["group-1"]),
+          selectableKeys: new Set(["group-1"]),
+          onToggle,
+        }}
+      />,
+    );
+    const icon = screen.getByRole("checkbox").querySelector("svg");
+    if (!icon) {
+      throw new Error("checkbox indicator icon not rendered");
+    }
+    fireEvent.click(icon);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onToggle).toHaveBeenCalledWith("group-1");
+  });
+});
+
 describe("MessageList single-active tap reveal (R9/B7)", () => {
   function renderThree() {
     renderWithIntl(
@@ -908,7 +960,9 @@ describe("MessageList compression progress (PRD R7/AC8)", () => {
     expect(status.querySelector(".animate-thinking-shimmer")).not.toBeNull();
     // It renders after every message, i.e. at the end of the content column.
     const articles = screen.getAllByRole("article");
-    expect(status.previousElementSibling).toBe(articles[articles.length - 1]);
+    expect(status.previousElementSibling).toBe(
+      articles.at(-1)?.parentElement?.parentElement,
+    );
   });
 
   it("renders no indicator when compression is not in flight", () => {

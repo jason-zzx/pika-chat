@@ -1,10 +1,13 @@
+import {
+  baseHeaders,
+  contentHeaders,
+  presignedDownloadResponse,
+} from "@/app/api/_lib/file-response";
 import { requireParam } from "@/app/api/_lib/route-params";
 import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
-import { PDF_MEDIA_TYPE } from "@/lib/files/media-types";
 import { requireActor } from "@/server/auth/actor";
 import {
   deleteFile,
-  type FileRecord,
   getFileForActor,
 } from "@/server/files/file.service";
 import { isS3DirectAccessEnabled } from "@/server/files/limits";
@@ -14,65 +17,6 @@ import sharp from "sharp";
 function fileId(context: Parameters<typeof requireParam>[0]): Promise<string> {
   return requireParam(context, "id", "file.notFound");
 }
-
-/** Quoted-string fallback: printable ASCII only, quotes and slashes stripped. */
-function asciiFallback(filename: string): string {
-  const cleaned = filename
-    .replace(/["\\\r\n]/g, "_")
-    .replace(/[^\x20-\x7e]/g, "_")
-    .slice(0, 255);
-  return cleaned.length > 0 ? cleaned : "download";
-}
-
-/** RFC 5987 percent-encoding, including the characters `encodeURIComponent`
- * leaves bare (`'`, `(`, `)`, `*`). */
-function rfc5987(filename: string): string {
-  return encodeURIComponent(filename).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
-
-function contentDisposition(filename: string, inline: boolean): string {
-  const kind = inline ? "inline" : "attachment";
-  return `${kind}; filename="${asciiFallback(filename)}"; filename*=UTF-8''${rfc5987(filename)}`;
-}
-
-// Media is served inline so it plays in the message's native
-// `<audio>`/`<video>` player; everything else is a download.
-function servesInline(file: FileRecord): boolean {
-  return (
-    file.mediaType.startsWith("image/") ||
-    file.mediaType.startsWith("audio/") ||
-    file.mediaType.startsWith("video/") ||
-    file.mediaType === PDF_MEDIA_TYPE
-  );
-}
-
-// The 1h private cache covers originals and thumbnails alike: uploads are
-// immutable, so their derivatives are too.
-function baseHeaders(contentType: string, sizeBytes: number): Headers {
-  const headers = new Headers();
-  headers.set("Content-Type", contentType);
-  headers.set("Content-Length", String(sizeBytes));
-  headers.set("Cache-Control", "private, max-age=3600");
-  headers.set("X-Content-Type-Options", "nosniff");
-  return headers;
-}
-
-function contentHeaders(file: FileRecord): Headers {
-  const headers = baseHeaders(file.mediaType, file.sizeBytes);
-  headers.set(
-    "Content-Disposition",
-    contentDisposition(file.filename, servesInline(file)),
-  );
-  return headers;
-}
-
-/** Lifetime of the presigned GET a direct-access download redirects to. */
-const PRESIGNED_GET_EXPIRES_SEC = 3600;
-/** Redirect caching must expire long before the signed URL does. */
-const REDIRECT_CACHE_MAX_AGE_SEC = 300;
 
 export const GET = withErrorHandling(async (request, context) => {
   const actor = await requireActor(request.headers);
@@ -85,9 +29,10 @@ export const GET = withErrorHandling(async (request, context) => {
   // relays through the app, even under direct access: a presigned redirect
   // would hand back the full original. A resize failure (corrupt or exotic
   // payload) falls through to the normal response so the file stays reachable.
+  const query = new URL(request.url).searchParams;
+  const wantsRelay = query.get("relay") === "1";
   const wantsThumb =
-    new URL(request.url).searchParams.get("thumb") === "1" &&
-    file.mediaType.startsWith("image/");
+    query.get("thumb") === "1" && file.mediaType.startsWith("image/");
   if (wantsThumb) {
     const data = await storage.get(file.storageKey);
     try {
@@ -107,29 +52,10 @@ export const GET = withErrorHandling(async (request, context) => {
     }
   }
 
-  if (isS3DirectAccessEnabled()) {
-    // Direct access: the bytes never pass through the app. The signed URL
-    // overrides the response headers so the redirected object answers with
-    // exactly the Content-Type and inline/attachment disposition the relay
-    // path below would have used — and clients (img/audio/video tags, new
-    // tabs) follow the 302 without any client-side branch. `createPresignedGet`
-    // is optional only because local disk cannot sign; direct access requires
-    // S3 at boot.
-    const url = await storage.createPresignedGet!(file.storageKey, {
-      expiresSec: PRESIGNED_GET_EXPIRES_SEC,
-      responseContentType: file.mediaType,
-      responseContentDisposition: contentDisposition(
-        file.filename,
-        servesInline(file),
-      ),
-    });
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: url,
-        "Cache-Control": `private, max-age=${REDIRECT_CACHE_MAX_AGE_SEC}`,
-      },
-    });
+  // `?relay=1` forces the byte stream even under direct access: the HTML
+  // export needs a same-origin fetch, and the bucket CORS only allows POST.
+  if (isS3DirectAccessEnabled() && !wantsRelay) {
+    return presignedDownloadResponse(file);
   }
 
   const data = await storage.get(file.storageKey);

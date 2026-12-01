@@ -1,6 +1,6 @@
 "use client";
 
-import { PencilIcon } from "lucide-react";
+import { PaperclipIcon, PencilIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   memo,
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { SharedTooltip } from "@/components/ui/tooltip";
 import { classifyFile } from "@/lib/files/media-types";
 import { formatBytes } from "@/lib/files/format";
+import { isShareable } from "@/lib/share/content";
 import { DEFAULT_ASSISTANT_ICON } from "@/lib/schemas/assistant";
 import type {
   ChatFilePart,
@@ -53,7 +54,10 @@ import ReasoningBlock from "./ReasoningBlock";
 import SearchToolCall, { type SearchWebToolPart } from "./SearchToolCall";
 import UserMessageEditor from "./UserMessageEditor";
 import { SHIMMER_TEXT_CLASS } from "./shimmer";
-import { collectCitationSources, type CitationSource } from "./citations";
+import {
+  collectCitationSources,
+  type CitationSource,
+} from "@/lib/citation-sources";
 
 type ContentBlock =
   | {
@@ -238,6 +242,17 @@ function AttachmentCard({ part, onEdit }: AttachmentCardProps) {
     );
   }
   return card;
+}
+
+/** Neutral placeholder for a user attachment the sharer withheld. */
+function OmittedAttachmentChip() {
+  const t = useTranslations("Chat.Share");
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/50 px-3 py-2 text-base text-muted-foreground md:text-sm">
+      <PaperclipIcon aria-hidden="true" className="size-4 shrink-0" />
+      <span>{t("attachmentOmitted")}</span>
+    </div>
+  );
 }
 
 /** Reads the persisted per-phase duration off a reasoning part (the field
@@ -456,6 +471,11 @@ type MessageItemProps = {
   highlighted?: boolean;
   /** Jump to the source of this message's quote (user rows). */
   onQuoteJump?: (quote: ChatQuote) => void;
+  /** Enter share selection mode from this message. */
+  onShare?: (message: ChatUIMessage) => void;
+  /** Share selection mode: the row is a selectable item, not an interactive
+   * message, so the actions row is not rendered. */
+  hideActions?: boolean;
 };
 
 function MessageItem({
@@ -479,6 +499,8 @@ function MessageItem({
   itemKey,
   highlighted = false,
   onQuoteJump,
+  onShare,
+  hideActions = false,
 }: MessageItemProps) {
   const t = useTranslations("Chat.MessageItem");
   const tAssistant = useTranslations("Assistant");
@@ -564,7 +586,10 @@ function MessageItem({
   // regenerate there is rejected server-side), and only while the parent
   // exposes the submit path (no turn in flight, a model is picked).
   const canEdit = isUser && onEditSubmit !== undefined && !compressedLocked;
-  const actions = (
+  const omittedCount = message.parts.filter(
+    (part) => part.type === "data-attachment-omitted",
+  ).length;
+  const actions = hideActions ? null : (
     <MessageActions
       text={plainText}
       messageRole={isUser ? "user" : "assistant"}
@@ -575,6 +600,9 @@ function MessageItem({
           : undefined
       }
       onEdit={canEdit ? () => setEditing(true) : undefined}
+      onShare={
+        onShare && isShareable(message) ? () => onShare(message) : undefined
+      }
       onRegenerate={
         onRegenerate && !compressedLocked
           ? () => onRegenerate(message)
@@ -638,6 +666,13 @@ function MessageItem({
                     part={part}
                     onEdit={onEditImage}
                   />
+                ))}
+              </div>
+            ) : null}
+            {omittedCount > 0 ? (
+              <div className="flex max-w-[min(100%,42rem)] flex-wrap justify-end gap-2">
+                {Array.from({ length: omittedCount }, (_, index) => (
+                  <OmittedAttachmentChip key={index} />
                 ))}
               </div>
             ) : null}

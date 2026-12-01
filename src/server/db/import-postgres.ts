@@ -19,14 +19,17 @@ import { logger } from "@/server/logger";
 const BATCH_SIZE = 1_000;
 
 // Every table except the SQLite-only ones: `message_file_refs` is derived (the
-// chat_messages triggers fill it as messages land) and `postgres_import` is
-// the marker. Foreign keys are off during the copy, so the order is free.
+// chat_messages triggers fill it as messages land), `postgres_import` is the
+// marker, and `shares` / `share_file_refs` postdate the PostgreSQL source.
+// Foreign keys are off during the copy, so the order is free.
 // Columns added after the SQLite switch (`topics.temporary`) do not exist in a
 // v0.4.2 PostgreSQL source and stay at their SQLite defaults.
 const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
   if (
     !is(entry, SQLiteTable) ||
     entry === schema.messageFileRefs ||
+    entry === schema.shares ||
+    entry === schema.shareFileRefs ||
     entry === schema.postgresImport
   ) {
     return [];

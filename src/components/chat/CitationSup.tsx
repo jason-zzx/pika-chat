@@ -10,12 +10,9 @@ import {
 } from "react";
 import type { Components, ExtraProps } from "streamdown";
 
+import type { CitationSource } from "@/lib/citation-sources";
 import ExternalLinkDialog from "./ExternalLinkDialog";
-import {
-  CITATION_TEXT_PATTERN,
-  CitationSourcesContext,
-  type CitationSource,
-} from "./citations";
+import { CITATION_TEXT_PATTERN, CitationSourcesContext } from "./citations";
 
 type SupProps = ComponentProps<"sup"> & ExtraProps;
 

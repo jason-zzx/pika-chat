@@ -1,14 +1,14 @@
 "use client";
 
 import { useMessages } from "next-intl";
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { Streamdown, type LinkSafetyConfig } from "streamdown";
 
+import type { CitationSource } from "@/lib/citation-sources";
 import { CITATION_COMPONENTS } from "./CitationSup";
 import {
   CitationSourcesContext,
   REMARK_PLUGINS_WITH_CITATIONS,
-  type CitationSource,
 } from "./citations";
 import ExternalLinkDialog from "./ExternalLinkDialog";
 import { textNeedsMermaid, useStreamdownPlugins } from "./markdown-plugins";
@@ -29,6 +29,13 @@ const LINK_SAFETY: LinkSafetyConfig = {
     />
   ),
 };
+
+// The HTML export runs no scripts, and the safety dialog keeps the URL in a
+// click handler only, so links there render as real anchors.
+const PLAIN_LINKS: LinkSafetyConfig = { enabled: false };
+
+/** True inside the HTML export render (see `PLAIN_LINKS`). */
+export const PlainLinksContext = createContext(false);
 
 type MarkdownProps = {
   text: string;
@@ -118,6 +125,7 @@ function getDarkSnapshot() {
 
 export default function Markdown({ text, citations }: MarkdownProps) {
   const plugins = useStreamdownPlugins(text);
+  const plainLinks = useContext(PlainLinksContext);
   // Keys mirror StreamdownTranslations; link-modal and file-format keys are
   // omitted (the modal is replaced via LINK_SAFETY, formats are not copy).
   const translations = useMessages().Chat.Markdown;
@@ -171,7 +179,7 @@ export default function Markdown({ text, citations }: MarkdownProps) {
       className={STREAMDOWN_CLASS}
       plugins={plugins}
       mermaid={mermaidOptions}
-      linkSafety={LINK_SAFETY}
+      linkSafety={plainLinks ? PLAIN_LINKS : LINK_SAFETY}
       translations={translations}
       {...(hasCitations
         ? {

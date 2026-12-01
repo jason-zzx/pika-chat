@@ -52,6 +52,8 @@ type MessageActionsProps = {
    * and as the top menu item. */
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Enter share selection mode with this message preselected. */
+  onShare?: () => void;
   /** Assistant-only menu item: delete the shown version, then regenerate. */
   onDeleteRegenerate?: () => void;
   /** Menu open state, lifted so the parent can keep the actions row visible
@@ -83,6 +85,7 @@ export default function MessageActions({
   onRegenerate,
   onEdit,
   onDelete,
+  onShare,
   onDeleteRegenerate,
   onMenuOpenChange,
   onTranslate,
@@ -338,6 +341,14 @@ export default function MessageActions({
                 onClick={onDeleteRegenerate}
               >
                 {t("deleteAndRegenerate")}
+              </DropdownMenuItem>
+            ) : null}
+            {onShare ? (
+              <DropdownMenuItem
+                className="whitespace-nowrap"
+                onClick={onShare}
+              >
+                {t("share")}
               </DropdownMenuItem>
             ) : null}
             {onDelete ? (
