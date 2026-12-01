@@ -1,0 +1,18 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend constraints: Route Handler for every capability, ownership filters, Zod at boundary"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Drizzle schema + generated migration, immediate transactions, PostgreSQL import table rule"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "files table, /api/files contract, referenced-file semantics that shares extend"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Actor contract for owner-only routes vs new public routes"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "AppError + withErrorHandling + error keys for share.notFound / share.empty"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "actor.isGuest gating for the forced 7-day expiry"}
+{"file": ".trellis/spec/backend/temporary-chat.md", "reason": "Temporary topics stay invisible: no share entry, 404 on create"}
+{"file": ".trellis/spec/backend/chat-message-versions.md", "reason": "Selected-version view the snapshot is built from"}
+{"file": ".trellis/spec/backend/chat-search-tools.md", "reason": "searchWeb / fetchPage part shapes and citation numbering kept in shares"}
+{"file": ".trellis/spec/backend/chat-message-quote.md", "reason": "data-quote part rendering without jump on read-only views"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Where routes, services and lib modules go"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend conventions entry point"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Server/client boundary, responsive layout, popup/modal rules for the share bar and dialog"}
+{"file": ".trellis/spec/frontend/chat-attachments.md", "reason": "Attachment card rendering reused for shared files and the omitted placeholder"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "en + zh-CN catalogs and server/client translation usage"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Selection state local vs TanStack Query for the shares list"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Shared Zod contracts for share schemas"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Feature spans DB, service, routes, public page and client export"}

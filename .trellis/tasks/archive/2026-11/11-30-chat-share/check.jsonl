@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend lint/type/test bar and forbidden patterns"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend lint, tests, accessibility"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Verify referenced-file change keeps every deletion path correct"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Migration generated, applies on empty DB, PG import unaffected"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Public routes expose only share-scoped data; owner routes enforce ownership"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "No message content or tokens in share logs"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "All new strings present in en and zh-CN"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Mobile layout and popup rules for selection bar and dialogs"}
