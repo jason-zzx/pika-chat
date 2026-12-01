@@ -262,6 +262,43 @@ Contracts that are easy to break (from `09-07-chat-renderer-syntax-plugins`):
   `aria-controls`, `grid-rows-[1fr]/[0fr]` body, default expanded, one state
   per language) and sits above a shimmering `role="status"` pending block
   while a translation is in flight.
+- **HTML export renders real links.** The link-safety dialog keeps a link's
+  URL only in its click handler, which a serialized `.html` cannot run.
+  `PlainLinksContext` (default `false`) switches `linkSafety` to
+  `{ enabled: false }`; only `HtmlExportHost` sets it. Never enable it for
+  the live chat or the public share page.
+
+---
+
+## Share selection mode (message rows)
+
+Landed in `11-30-chat-share` (backend contract:
+[../backend/chat-share.md](../backend/chat-share.md)).
+
+- **`MessageList` always wraps each `MessageItem` in `MessageRow`**, in and
+  out of selection mode; only the checkbox slot
+  (`{selection ? <Checkbox/> : null}`, placed before the inner
+  `div.min-w-0.flex-1`) and the row's classes/handler change. Swapping
+  `selection ? <Row>{item}</Row> : item` changes the element type and
+  remounts every item: `useStreamdownPlugins` restarts at `undefined`
+  (raw LaTeX / unhighlighted code / mermaid source flash with height jumps),
+  expanded `ReasoningBlock` / `ToolCallShell` / `CollapseBlock` state
+  resets, and every highlight and diagram re-runs. Outside selection mode
+  the wrapper is classless and inert (no positioning — it would change
+  `offsetParent`). A test asserts the `<article>` node survives a toggle.
+- Selection keys are version-group keys (`shareKeyOf`); `ChatView` keeps
+  `selection ∩ current selectable keys` as the effective set, so rows deleted
+  elsewhere drop out without extra syncing. Selectable = `isShareable` and
+  not the streaming row. Message-menu entry pre-selects via
+  `initialShareSelection` (adjacent, role-complementary, selectable partner
+  only).
+- While selecting, no message-level interaction callbacks reach
+  `MessageItem` (`hideActions`), and `ShareSelectionBar` replaces the
+  Composer. The row has no pointer cursor (it would break text-selection
+  gestures) and ignores clicks that end a text selection.
+- `SharedConversation` is the one read-only renderer for both the public
+  page and the HTML export; it passes only `message`, `assistantName`,
+  `assistantIcon` (+ `hideActions`).
 
 ---
 
@@ -269,7 +306,8 @@ Contracts that are easy to break (from `09-07-chat-renderer-syntax-plugins`):
 
 The history-compression divider (`MessageList`, landed in
 `09-16-history-compression`) renders **after** the boundary message, as a
-`Fragment` sibling of `MessageItem` — the render loop's `key` is
+`Fragment` sibling of the message's `MessageRow` wrapper (see Share selection
+mode above) — the render loop's `key` is
 `metadata.groupId ?? message.id` (versions must not remount), so the divider
 cannot be a wrapper element without changing that keying. It is pure
 presentation: it takes no part in the pin/reserve/`ResizeObserver` scroll
@@ -628,6 +666,12 @@ Consequences:
   popover is Base UI — use `render={<Button type="button" … />}` like
   `ModelPicker`. Generated `components/ui/emoji-picker.tsx` is Frimousse via
   the shadcn CLI; compose it, do not restyle by hand.
+- Guarding a delegated click with `event.target instanceof HTMLElement`.
+  Icons are SVG: a click on a lucide glyph (e.g. the checkbox's `CheckIcon`
+  indicator, rendered only while checked) targets an `SVGElement`, the guard
+  is skipped, and the parent handler runs too. In share selection mode this
+  made a checked checkbox toggle twice (checkbox + row) and never uncheck.
+  Use `event.target instanceof Element` before `closest(...)`.
 - Adding a popup wrapper without `positionMethod="fixed"`. The absolute
   default grows the document and shows a page scrollbar when the trigger sits
   near the viewport bottom — see Popup positioning above.

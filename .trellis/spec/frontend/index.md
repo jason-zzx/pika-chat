@@ -60,7 +60,7 @@ Handlers it calls.
 | Guide | Description |
 |-------|-------------|
 | [Directory Structure](./directory-structure.md) | Where components, hooks, and stores go |
-| [Component Guidelines](./component-guidelines.md) | Server/client boundary, composition, responsive layout, cursor affordance, modal backdrop stacking, sidebar topic rows (overlay actions, long press, full-title tooltip) |
+| [Component Guidelines](./component-guidelines.md) | Server/client boundary, composition, responsive layout, cursor affordance, modal backdrop stacking, sidebar topic rows (overlay actions, long press, full-title tooltip), share selection rows (stable `MessageRow` tree), SVG click-target guard |
 | [Chat Scroll Behavior](./chat-scroll-behavior.md) | Message-list pin/reserve auto-scroll contracts |
 | [Chat Attachments](./chat-attachments.md) | Composer staging/upload state machine, chip warnings, attachment cards, the `FileUIPart` send contract, composer image-generation mode |
 | [Hook Guidelines](./hook-guidelines.md) | Query hooks, `useChat`, custom hook rules |

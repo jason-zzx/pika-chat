@@ -180,6 +180,12 @@ JSON string matching `GLOB '/api/files/?*'` (case-sensitive) contributes
 writers stay unchanged — never insert into the table by hand. Message,
 topic, and assistant deletes cascade the refs away.
 
+- **Shares hold files too** (`11-30-chat-share`): `referencedByMessageSql()`
+  and `isFileReferenced()` are "`message_file_refs` OR `share_file_refs`", so
+  a file held by a live share shows as in use, 409s on `deleteFile`, and
+  survives message/topic/assistant deletes and the orphan sweep. Release
+  happens when the share is revoked or purged after expiry. See
+  [Chat Share](./chat-share.md#file-holding).
 - Consumers read only this table, never `parts`: the list's `referenced`
   badge and the orphan sweep (`EXISTS` on `file_id`), `isFileReferenced`
   (`deleteFile`'s 409 check and `deleteFilesIfUnreferenced`),

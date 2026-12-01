@@ -53,6 +53,12 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 - Auth: `createAuthInstance()`; `Actor.isGuest?`; `requireMember(headers)`
   (403 `auth.guestForbidden`). Background turns: `ChatGenerationInput.actorIsGuest`
   captured at admission → `generationActor(row).isGuest`.
+- Shares (`11-30-chat-share`): guests may create public links, but
+  `createShare` forces `expiresAt = now + 7 d` on `actor.isGuest` regardless
+  of the requested expiry. `purgeInactiveGuests` → `deleteUserAccount`
+  removes the guest's shares through the `shares.user_id ON DELETE CASCADE`,
+  possibly before that 7-day expiry (sessions refresh at most daily, so up
+  to ~1 day early); the guest dialog says so. See [Chat Share](./chat-share.md).
 - Route: `GET /api/demo/usage` → `{ model, search, upload: { used, limit } }`;
   404 `demo.notFound` when not demo or not guest.
 - Instance: `GET /api/instance` always carries `demo: boolean`;
