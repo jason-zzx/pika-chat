@@ -113,7 +113,10 @@ Rules:
   `0002`) do not exist in a v0.4.2 PostgreSQL source: exclude them from
   `IMPORT_TABLES` in `src/server/db/import-postgres.ts` (and `finalSchemaColumns`
   in `import-postgres.test.ts`) so boot imports keep working and leave those
-  columns at their SQLite defaults.
+  columns at their SQLite defaults. The same applies to whole **tables**
+  added after the switch (`shares`, `share_file_refs`, migration `0005`):
+  skip them in `IMPORT_TABLES` and in the test's table list, otherwise the
+  import queries a table the PostgreSQL source does not have.
 - A migration must apply cleanly from an **empty** database. Self-hosters
   install fresh far more often than we upgrade.
 - Destructive changes get their own migration, separate from additive ones, so
