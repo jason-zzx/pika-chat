@@ -1,0 +1,17 @@
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Phase-1 share contracts this phase extends: content filter, snapshot, public routes, file holding"}
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend constraints: Route Handler for every capability, ownership filters, Zod at boundary"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Drizzle schema + generated migration 0006, PostgreSQL import table rule"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "resolveActor/requireActor contract for the instance-only gate and sign-in flow"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "AppError + withErrorHandling + new share.* error keys"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "DEMO_MODE forces public visibility, guest semantics"}
+{"file": ".trellis/spec/backend/local-mode.md", "reason": "LOCAL_MODE hiding pattern (remoteOnly, settings redirect) reused for shares"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Where routes, services and lib modules go"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "window.pikaNative contract, Android RemoteBridge messages, Electron preload/IPC origin checks for new share/save methods"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend conventions entry point"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Share selection mode rules, dialogs, responsive layout for bar/dialog/settings changes"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "New instance-mode context hook follows existing hook patterns"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "en + zh-CN catalogs for all new strings"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "TanStack Query invalidation for shares list after visibility toggle"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Image card follows current theme; QR contrast in dark mode"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Shared Zod contracts for share schemas"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Feature spans DB, service, routes, public page, client export and native shells"}
