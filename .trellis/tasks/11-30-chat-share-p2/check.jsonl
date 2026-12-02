@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Content rules still single-sourced; phase-1 links and file holding unchanged"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Migration 0006 generated, applies on empty DB, default keeps old rows public"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Instance-only gate on page, API and file route; sign-in next restricted to /s/<id>"}
+{"file": ".trellis/spec/backend/local-mode.md", "reason": "LOCAL_MODE refuses create/PATCH and hides share UI"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "DEMO_MODE forces public server-side"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend lint/type/test bar and forbidden patterns"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "New pikaNative methods optional, origin-checked, zod-validated; spec table updated"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Mobile layout and dialog rules; navigator.share only from post-generation dialogs"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "All new strings present in en and zh-CN"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend lint, tests, accessibility"}

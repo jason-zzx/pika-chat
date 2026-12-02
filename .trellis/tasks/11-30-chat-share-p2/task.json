@@ -1,9 +1,9 @@
 {
   "id": "chat-share-p2",
   "name": "chat-share-p2",
-  "title": "对话分享第二期（P2 扩展）",
-  "description": "Phase 2 of chat share: image cards, fork, password/instance-only visibility, view counts, OG preview, JSON/ZIP/PDF export, QR, system share sheet, translated shares",
-  "status": "planning",
+  "title": "对话分享第二期（分发形态与可见范围）",
+  "description": "Phase 2 of chat share: QR code, system share sheet, instance-only visibility, ZIP export, image card",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
