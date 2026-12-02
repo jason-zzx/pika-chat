@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,9 +14,13 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
+import android.widget.Toast
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -23,10 +28,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.webkit.ScriptHandler
@@ -35,6 +42,8 @@ import com.getcapacitor.BridgeActivity
 import com.getcapacitor.BridgeWebChromeClient
 import com.getcapacitor.WebViewListener
 import org.json.JSONObject
+import java.io.File
+import kotlin.concurrent.thread
 
 class MainActivity : BridgeActivity() {
     var isShellVisible: Boolean = true
@@ -60,6 +69,26 @@ class MainActivity : BridgeActivity() {
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ -> }
+
+    private var pendingSave: File? = null
+
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val file = pendingSave
+        pendingSave = null
+        if (uri == null || file == null) return@registerForActivityResult
+        thread(name = "pika-save") {
+            val saved = runCatching {
+                contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            }.isSuccess
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    if (saved) getString(R.string.share_saved, file.name) else getString(R.string.share_save_failed),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
 
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -95,7 +124,8 @@ class MainActivity : BridgeActivity() {
             window.isNavigationBarContrastEnforced = false
         }
 
-        java.io.File(cacheDir, "open").deleteRecursively()
+        File(cacheDir, "open").deleteRecursively()
+        File(cacheDir, "share").deleteRecursively()
         createNotificationChannel()
         GenerationKeepAliveService.ensureChannel(this)
         val defaults = defaultThemeForConfig()
@@ -297,6 +327,80 @@ class MainActivity : BridgeActivity() {
     }
 
     fun downloadAttachment(url: Uri) = hostPlugin.downloadAttachment(url)
+
+    fun shareLink(title: String, url: String) {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, url)
+            .putExtra(Intent.EXTRA_SUBJECT, title)
+        startActivity(Intent.createChooser(send, getString(R.string.share_chooser)))
+    }
+
+    fun handleSharedFile(share: Boolean, rawName: String, mimeType: String, bytes: ByteArray) {
+        val name = rawName.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trimStart('.').ifEmpty { "file" }
+        if (!share && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            saveToMediaStore(name, bytes)
+            return
+        }
+        // Android 7–9 saves through the system picker: writing shared folders there needs a storage permission.
+        thread(name = "pika-share") {
+            val file = File(File(cacheDir, "share").apply { mkdirs() }, name)
+            if (runCatching { file.writeBytes(bytes) }.isFailure) {
+                runOnUiThread { Toast.makeText(this, getString(R.string.share_save_failed), Toast.LENGTH_LONG).show() }
+                return@thread
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!share) {
+                    pendingSave = file
+                    saveDocument.launch(name)
+                    return@runOnUiThread
+                }
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType(mimeType)
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(Intent.createChooser(send, getString(R.string.share_chooser)))
+            }
+        }
+    }
+
+    // Images go to Pictures/Pika Chat (the gallery), everything else to Download/Pika Chat; no picker and
+    // no storage permission on Android 10+. The MIME type comes from the extension so MediaStore keeps the
+    // file name as is (a mismatching type makes it append its own extension).
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun saveToMediaStore(name: String, bytes: ByteArray) {
+        thread(name = "pika-save") {
+            val mimeType = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+            val image = mimeType.startsWith("image/")
+            val collection = if (image) {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${if (image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS}/Pika Chat")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val target = runCatching { contentResolver.insert(collection, values) }.getOrNull()
+            val saved = target != null && runCatching {
+                contentResolver.openOutputStream(target)!!.use { it.write(bytes) }
+                contentResolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            }.onFailure { contentResolver.delete(target, null, null) }.isSuccess
+            runOnUiThread {
+                val text = when {
+                    !saved -> getString(R.string.share_save_failed)
+                    image -> getString(R.string.share_saved_gallery)
+                    else -> getString(R.string.share_saved_downloads, name)
+                }
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     fun saveTemporaryTopic(origin: String, topicId: String?) = hostPlugin.saveTemporaryTopic(origin, topicId)
 

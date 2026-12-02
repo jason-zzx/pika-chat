@@ -27,4 +27,9 @@
     <string name="download_failed">下载失败</string>
     <string name="open_with">打开方式</string>
     <string name="open_no_app">没有可打开此文件的应用</string>
+    <string name="share_chooser">分享</string>
+    <string name="share_saved">已保存 %1$s</string>
+    <string name="share_save_failed">保存失败</string>
+    <string name="share_saved_gallery">已保存到相册</string>
+    <string name="share_saved_downloads">已保存到 下载/Pika Chat：%1$s</string>
 </resources>

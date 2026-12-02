@@ -8,6 +8,7 @@ import {
   nativeTheme,
   net,
   Notification,
+  ShareMenu,
   screen,
   session,
   shell,
@@ -20,7 +21,7 @@ import {
   type WebContents,
 } from "electron";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -40,11 +41,24 @@ const MAX_LOG_BYTES = 1024 * 1024;
 const TEMPORARY_DELETE_TIMEOUT_MS = 3_000;
 const isMac = process.platform === "darwin";
 const downloadsDir = join(tmpdir(), "pika-chat");
+const shareDir = join(tmpdir(), "pika-share");
 
 const notifyInput = z.object({
   title: z.string().max(200),
   body: z.string().max(500),
   path: z.string().startsWith("/").max(2048),
+});
+
+const shareLinkInput = z.object({ title: z.string().max(500), url: z.url().max(2048) });
+
+const shareFileInput = z.object({
+  name: z
+    .string()
+    .max(255)
+    .regex(/^[^\\/:*?"<>|\u0000-\u001f]+$/)
+    .refine((name) => name !== "." && name !== ".."),
+  type: z.string().max(100),
+  data: z.instanceof(ArrayBuffer),
 });
 
 const anchorInput = z.object({ x: z.number().finite(), y: z.number().finite() });
@@ -151,6 +165,7 @@ function start() {
   const shellUrl = pathToFileURL(join(__dirname, "shell-ui", "index.html")).href;
 
   rmSync(downloadsDir, { recursive: true, force: true });
+  rmSync(shareDir, { recursive: true, force: true });
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
 
@@ -873,6 +888,22 @@ function start() {
     notification.on("close", () => notifications.delete(notification));
     notifications.add(notification);
     notification.show();
+  });
+
+  ipcMain.on("native:shareLink", (event, raw: unknown) => {
+    const input = shareLinkInput.safeParse(raw);
+    if (!remote || !fromRemote(event) || !input.success) return;
+    if (new URL(input.data.url).origin !== remote.server.url) return;
+    new ShareMenu({ urls: [input.data.url] }).popup({ window: win });
+  });
+
+  ipcMain.on("native:shareFile", (event, raw: unknown) => {
+    const input = shareFileInput.safeParse(raw);
+    if (!remote || !fromRemote(event) || !input.success) return;
+    mkdirSync(shareDir, { recursive: true });
+    const path = join(mkdtempSync(join(shareDir, "sh-")), input.data.name);
+    writeFileSync(path, Buffer.from(input.data.data));
+    new ShareMenu({ filePaths: [path] }).popup({ window: win });
   });
 
   ipcMain.on("native:theme", (event, raw: unknown) => {

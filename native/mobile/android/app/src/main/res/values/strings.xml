@@ -30,4 +30,9 @@
     <string name="download_failed">Download failed</string>
     <string name="open_with">Open with</string>
     <string name="open_no_app">No app can open this file</string>
+    <string name="share_chooser">Share</string>
+    <string name="share_saved">Saved %1$s</string>
+    <string name="share_save_failed">Save failed</string>
+    <string name="share_saved_gallery">Saved to Photos</string>
+    <string name="share_saved_downloads">Saved to Download/Pika Chat: %1$s</string>
 </resources>
