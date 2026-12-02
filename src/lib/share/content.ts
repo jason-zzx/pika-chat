@@ -74,13 +74,15 @@ export function isShareable(message: ChatUIMessage): boolean {
   return filterMessage(message, true) !== null;
 }
 
-function absoluteUrl(url: string, origin: string): string {
-  return url.startsWith("/") ? `${origin}${url}` : url;
+/** Copy / `.md`: root-relative file URLs become absolute. */
+export function absoluteFileHref(origin: string) {
+  return (part: ChatFilePart) =>
+    part.url.startsWith("/") ? `${origin}${part.url}` : part.url;
 }
 
-function fileMarkdown(part: ChatFilePart, origin: string): string {
+function fileMarkdown(part: ChatFilePart, fileHref: (part: ChatFilePart) => string): string {
   const name = (part.filename ?? "").replace(/[[\]]/g, "");
-  const url = absoluteUrl(part.url, origin);
+  const url = fileHref(part);
   return part.mediaType.startsWith("image/")
     ? `![${name}](${url})`
     : `[${name || url}](${url})`;
@@ -92,7 +94,7 @@ export function sharesToMarkdown(input: {
   title: string;
   assistantName: string;
   messages: ChatUIMessage[];
-  origin: string;
+  fileHref: (part: ChatFilePart) => string;
   labels: { you: string; sources: string; attachmentOmitted: string };
 }): string {
   const blocks = input.messages.map((message) => {
@@ -105,7 +107,7 @@ export function sharesToMarkdown(input: {
       if (part.type === "text") {
         body.push(part.text);
       } else if (part.type === "file") {
-        body.push(fileMarkdown(part, input.origin));
+        body.push(fileMarkdown(part, input.fileHref));
       } else if (part.type === "data-attachment-omitted") {
         body.push(`*${input.labels.attachmentOmitted}*`);
       } else if (part.type === "data-quote") {

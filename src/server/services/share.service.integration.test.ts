@@ -1,7 +1,14 @@
 import "server-only";
 
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const mode = vi.hoisted(() => ({ local: false, demo: false }));
+vi.mock("@/server/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/env")>()),
+  isLocalMode: () => mode.local,
+  isDemoMode: () => mode.demo,
+}));
 
 import { newId } from "@/lib/id";
 import type { Actor } from "@/server/auth/actor";
@@ -33,6 +40,7 @@ import {
   listShares,
   purgeExpiredShares,
   revokeShare,
+  setShareVisibility,
 } from "@/server/services/share.service";
 import { deleteTopic } from "@/server/services/topic.service";
 import { deleteUserAccount, removeUser } from "@/server/services/user-delete.service";
@@ -112,6 +120,8 @@ async function seedMessage(
 }
 
 afterEach(async () => {
+  mode.local = false;
+  mode.demo = false;
   for (const id of createdUsers.splice(0)) {
     await deleteUserAccount(id);
   }
@@ -136,7 +146,11 @@ async function seedConversation(actor: Actor) {
   return { file, topicId, q, a };
 }
 
-const base = { includeAttachments: false, expiresIn: "never" } as const;
+const base = {
+  includeAttachments: false,
+  expiresIn: "never",
+  visibility: "public",
+} as const;
 
 describe("createShare", () => {
   it("snapshots only the filtered content and omits user attachments by default", async () => {
@@ -177,7 +191,7 @@ describe("createShare", () => {
       type: "file",
       url: `/api/shares/${summary.id}/files/${file.id}`,
     });
-    expect(getSharedFile(summary.id, file.id)?.id).toBe(file.id);
+    expect(getSharedFile(summary.id, file.id)?.file.id).toBe(file.id);
     expect(getSharedFile(summary.id, other.id)).toBeNull();
   });
 
@@ -196,6 +210,7 @@ describe("createShare", () => {
       "id",
       "messages",
       "title",
+      "visibility",
     ]);
     expect(JSON.stringify(share)).not.toContain(actor.userId);
   });
@@ -403,5 +418,85 @@ describe("owner deletion", () => {
 
     expect(getPublicShare(summary.id)).toBeNull();
     expect(await db.select().from(shares).where(eq(shares.id, summary.id))).toHaveLength(0);
+  });
+});
+
+describe("visibility, local and demo rules", () => {
+  it("stores the requested visibility and reports it everywhere", async () => {
+    const actor = await seedUser();
+    const { file, topicId, q, a } = await seedConversation(actor);
+
+    const summary = await createShare(
+      { ...base, includeAttachments: true, visibility: "instance", topicId, groupIds: [q, a] },
+      actor,
+    );
+
+    expect(summary.visibility).toBe("instance");
+    expect(getPublicShare(summary.id)?.visibility).toBe("instance");
+    expect(getSharedFile(summary.id, file.id)?.visibility).toBe("instance");
+    expect((await listShares(actor))[0]?.visibility).toBe("instance");
+  });
+
+  it("defaults rows written without a visibility to public", async () => {
+    const actor = await seedUser();
+    const id = `shr_${newId()}`;
+    await db.insert(shares).values({
+      id,
+      userId: actor.userId,
+      title: "Old",
+      assistantName: "A",
+      assistantIcon: "🤖",
+      messages: [],
+      messageCount: 0,
+    });
+
+    expect(getPublicShare(id)?.visibility).toBe("public");
+  });
+
+  it("forces public in demo mode and locks the toggle", async () => {
+    mode.demo = true;
+    const actor = await seedUser();
+    const { topicId, q, a } = await seedConversation(actor);
+
+    const summary = await createShare(
+      { ...base, visibility: "instance", topicId, groupIds: [q, a] },
+      actor,
+    );
+
+    expect(summary.visibility).toBe("public");
+    await expect(
+      setShareVisibility(summary.id, "instance", actor),
+    ).rejects.toMatchObject({ status: 403, messageKey: "share.visibilityLocked" });
+  });
+
+  it("refuses create and toggle in local mode", async () => {
+    const actor = await seedUser();
+    const { topicId, q, a } = await seedConversation(actor);
+    const summary = await createShare({ ...base, topicId, groupIds: [q, a] }, actor);
+    mode.local = true;
+
+    await expect(
+      createShare({ ...base, topicId, groupIds: [q, a] }, actor),
+    ).rejects.toMatchObject({ status: 403, messageKey: "share.localMode" });
+    await expect(
+      setShareVisibility(summary.id, "instance", actor),
+    ).rejects.toMatchObject({ status: 403, messageKey: "share.localMode" });
+  });
+
+  it("toggles visibility for the owner only", async () => {
+    const actor = await seedUser();
+    const stranger = await seedUser();
+    const { topicId, q, a } = await seedConversation(actor);
+    const summary = await createShare({ ...base, topicId, groupIds: [q, a] }, actor);
+
+    await expect(
+      setShareVisibility(summary.id, "instance", stranger),
+    ).rejects.toMatchObject({ status: 404, messageKey: "share.notFound" });
+    expect(getPublicShare(summary.id)?.visibility).toBe("public");
+
+    const updated = await setShareVisibility(summary.id, "instance", actor);
+    expect(updated).toMatchObject({ id: summary.id, visibility: "instance" });
+    expect(getPublicShare(summary.id)?.visibility).toBe("instance");
+    expect((await setShareVisibility(summary.id, "public", actor)).visibility).toBe("public");
   });
 });

@@ -8,6 +8,7 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 
 import { serializeExportHtml } from "./export-html";
+import ExportStage from "./ExportStage";
 import SharedConversation from "./SharedConversation";
 
 export type HtmlExportJob = {
@@ -17,8 +18,9 @@ export type HtmlExportJob = {
   messages: ChatUIMessage[];
 };
 
-/** Renders the transcript off-screen inside the app's providers so the live
- * components (Shiki, KaTeX, Mermaid) produce the markup, then serializes it. */
+/** Renders the transcript on the invisible export stage inside the app's
+ * providers so the live components (Shiki, KaTeX, Mermaid) produce the
+ * markup, then serializes it. */
 export default function HtmlExportHost({
   job,
   onHtml,
@@ -54,16 +56,13 @@ export default function HtmlExportHost({
     };
   }, [job, done, failed]);
   return createPortal(
-    <div
-      ref={ref}
-      aria-hidden="true"
-      inert
-      className="fixed top-0 -left-[10000px] w-[960px]"
-    >
-      <PlainLinksContext.Provider value>
-        <SharedConversation {...job} sharedAt={new Date()} />
-      </PlainLinksContext.Provider>
-    </div>,
+    <ExportStage>
+      <div ref={ref} className="w-[960px]">
+        <PlainLinksContext.Provider value>
+          <SharedConversation {...job} sharedAt={new Date()} />
+        </PlainLinksContext.Provider>
+      </div>
+    </ExportStage>,
     document.body,
   );
 }

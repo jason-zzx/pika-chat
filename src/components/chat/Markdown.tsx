@@ -34,7 +34,8 @@ const LINK_SAFETY: LinkSafetyConfig = {
 // click handler only, so links there render as real anchors.
 const PLAIN_LINKS: LinkSafetyConfig = { enabled: false };
 
-/** True inside the HTML export render (see `PLAIN_LINKS`). */
+/** True inside export renders (HTML export, image card): plain links (see
+ * `PLAIN_LINKS`) and no block controls. */
 export const PlainLinksContext = createContext(false);
 
 type MarkdownProps = {
@@ -180,6 +181,7 @@ export default function Markdown({ text, citations }: MarkdownProps) {
       plugins={plugins}
       mermaid={mermaidOptions}
       linkSafety={plainLinks ? PLAIN_LINKS : LINK_SAFETY}
+      {...(plainLinks ? { controls: false } : {})}
       translations={translations}
       {...(hasCitations
         ? {

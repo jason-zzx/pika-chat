@@ -53,7 +53,7 @@ export type AppNavigation = {
   purgeDeletedTopic: (topicId: string, fallbackHref?: string) => void;
   purgeDeletedAssistant: (assistantId: string) => void;
   openAuthPage: (path: string, options?: { refresh?: boolean }) => void;
-  completeAuth: () => void;
+  completeAuth: (path?: string) => void;
 };
 
 const NavigationContext = createContext<AppNavigation | null>(null);
@@ -82,8 +82,8 @@ function createRouterFallback(
         router.refresh();
       }
     },
-    completeAuth: () => {
-      router.replace("/");
+    completeAuth: (path) => {
+      router.replace(path ?? "/");
       router.refresh();
     },
   };
@@ -356,11 +356,11 @@ export default function NavigationProvider({
     },
   );
 
-  const completeAuth = useStableCallback(() => {
+  const completeAuth = useStableCallback((path?: string) => {
     commitState(openHomeState());
     settingsBrowserDepthRef.current = 0;
     providerDetailPushedRef.current = false;
-    envRef.current.router.replace("/");
+    envRef.current.router.replace(path ?? "/");
     envRef.current.router.refresh();
   });
 

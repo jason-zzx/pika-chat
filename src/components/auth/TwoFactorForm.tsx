@@ -14,7 +14,7 @@ import { isTotpCode } from "@/lib/two-factor";
 /** better-auth error codes that mean "this exact code was rejected". */
 const INVALID_CODE_ERRORS = ["INVALID_CODE", "INVALID_BACKUP_CODE"];
 
-export default function TwoFactorForm() {
+export default function TwoFactorForm({ next }: { next?: string }) {
   const appNav = useAppNavigation();
   const t = useTranslations("Auth.twoFactor");
   const tErrors = useTranslations("Errors");
@@ -41,7 +41,7 @@ export default function TwoFactorForm() {
         );
         return;
       }
-      appNav.completeAuth();
+      appNav.completeAuth(next);
     } catch (caught) {
       setError(apiErrorMessage(caught, tErrors, "actions.verifyTwoFactor"));
     } finally {

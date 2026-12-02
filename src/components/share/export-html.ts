@@ -1,7 +1,7 @@
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 
 const SETTLE_QUIET_MS = 300;
-const SETTLE_CAP_MS = 3_000;
+const SETTLE_CAP_MS = 10_000;
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -38,13 +38,18 @@ export function inlineImages(
   );
 }
 
-function settle(container: HTMLElement): Promise<void> {
+/** Resolves once the render has been quiet for a moment and every Mermaid
+ * block holds its rendered SVG (`svg#mermaid-…`). Mermaid renders after a
+ * viewport check and a deferral with no DOM changes in between, so quiet
+ * alone resolves too early; the SVG insertion is a mutation that re-arms the
+ * check. A diagram that fails to render waits for the cap. */
+export function settle(container: HTMLElement): Promise<void> {
   return new Promise((resolve) => {
-    let quiet = window.setTimeout(done, SETTLE_QUIET_MS);
+    let quiet = window.setTimeout(check, SETTLE_QUIET_MS);
     const cap = window.setTimeout(done, SETTLE_CAP_MS);
     const observer = new MutationObserver(() => {
       window.clearTimeout(quiet);
-      quiet = window.setTimeout(done, SETTLE_QUIET_MS);
+      quiet = window.setTimeout(check, SETTLE_QUIET_MS);
     });
     observer.observe(container, {
       subtree: true,
@@ -52,6 +57,14 @@ function settle(container: HTMLElement): Promise<void> {
       attributes: true,
       characterData: true,
     });
+    function check() {
+      const pending = Array.from(
+        container.querySelectorAll("[data-streamdown='mermaid-block']"),
+      ).some((block) => !block.querySelector("svg[id^='mermaid-']"));
+      if (!pending) {
+        done();
+      }
+    }
     function done() {
       observer.disconnect();
       window.clearTimeout(quiet);
@@ -148,17 +161,6 @@ export async function serializeExportHtml(
     );
   }
   return `<!doctype html>\n${doc.documentElement.outerHTML}`;
-}
-
-export function downloadFile(filename: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  // Safari and Firefox read the blob after `click()` returns; revoking
-  // synchronously can cancel the download.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function exportFilename(title: string, extension: string): string {

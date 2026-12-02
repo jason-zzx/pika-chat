@@ -410,7 +410,27 @@
         "copy": "Copy link",
         "copied": "Copied",
         "open": "Open",
-        "snapshotNote": "The link shows a snapshot taken now. Later edits to the chat do not change it."
+        "snapshotNote": "The link shows a snapshot taken now. Later edits to the chat do not change it.",
+        "visibilityLabel": "Who can view",
+        "visibilityPublic": "Anyone with the link",
+        "visibilityInstance": "Signed-in users of this instance",
+        "share": "Share",
+        "qrLabel": "QR code for the share link"
+      },
+      "exportZip": "Download ZIP (Markdown + files)",
+      "cardFooter": "Pika Chat",
+      "exportImage": "Download image",
+      "imageTooLong": "Content is too long. Select fewer messages.",
+      "Result": {
+        "imageTitle": "Image ready",
+        "imageDescription": "Save the image, copy it, or share it with another app.",
+        "copy": "Copy",
+        "copied": "Copied",
+        "zipTitle": "ZIP ready",
+        "zipDescription": "Save the archive, or share it with another app.",
+        "save": "Save",
+        "share": "Share",
+        "close": "Close"
       }
     }
   },
@@ -581,7 +601,7 @@
     },
     "Shares": {
       "title": "Shared links",
-      "description": "Manage the public links you created from conversations.",
+      "description": "Manage the share links you created from conversations.",
       "loading": "Loading…",
       "emptyTitle": "No shared links",
       "emptyDescription": "Select messages in a chat and choose Create link to share a snapshot.",
@@ -596,7 +616,14 @@
       "revoking": "Revoking…",
       "cancel": "Cancel",
       "revokeTitle": "Revoke \"{title}\"?",
-      "revokeDescription": "The link stops working immediately. This cannot be undone."
+      "revokeDescription": "The link stops working immediately. This cannot be undone.",
+      "visibilityInstance": "Instance users only",
+      "makeInstance": "Limit to instance users",
+      "makePublic": "Make public",
+      "share": "Share",
+      "qr": "QR code",
+      "qrTitle": "QR code",
+      "qrDescription": "Scan to open this share link."
     }
   },
   "Assistant": {
@@ -865,7 +892,10 @@
     },
     "share": {
       "notFound": "Share link not found",
-      "empty": "Select at least one message that can be shared"
+      "empty": "Select at least one message that can be shared",
+      "localMode": "Link sharing is not available in local mode",
+      "visibilityLocked": "Visibility cannot be changed on this instance",
+      "signInRequired": "Sign in to view this share"
     },
     "topic": {
       "notFound": "Topic not found",
@@ -998,7 +1028,8 @@
       "compress": "Unable to compress the conversation",
       "createShare": "Unable to create the link",
       "loadShares": "Unable to load shared links",
-      "revokeShare": "Unable to revoke the link"
+      "revokeShare": "Unable to revoke the link",
+      "updateShareVisibility": "Unable to change visibility"
     }
   },
   "Validation": {
@@ -1014,6 +1045,9 @@
   "SharePage": {
     "footer": "Open Pika Chat",
     "notFoundTitle": "Link not found or no longer valid",
-    "notFoundDescription": "It may have been revoked or expired."
+    "notFoundDescription": "It may have been revoked or expired.",
+    "signInRequiredTitle": "This share is only visible to users of this instance",
+    "signInRequiredDescription": "Sign in to view this conversation.",
+    "signIn": "Sign in"
   }
 }

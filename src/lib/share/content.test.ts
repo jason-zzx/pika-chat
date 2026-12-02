@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 
-import { buildShareMessages, isShareable, sharesToMarkdown } from "./content";
+import {
+  absoluteFileHref,
+  buildShareMessages,
+  isShareable,
+  sharesToMarkdown,
+} from "./content";
 
 const searchPart = {
   type: "tool-searchWeb",
@@ -155,7 +160,7 @@ describe("sharesToMarkdown", () => {
       title: "T",
       assistantName: "Bot",
       messages,
-      origin: "https://x.test",
+      fileHref: absoluteFileHref("https://x.test"),
       labels: { you: "You", sources: "Sources", attachmentOmitted: "Omitted" },
     });
     expect(md).toBe(

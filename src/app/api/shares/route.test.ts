@@ -20,12 +20,14 @@ const SUMMARY = {
   messageCount: 2,
   createdAt: new Date("2026-11-30T00:00:00Z"),
   expiresAt: null,
+  visibility: "public",
 };
 const INPUT = {
   topicId: "tpc_1",
   groupIds: ["g1", "g2"],
   includeAttachments: false,
   expiresIn: "never",
+  visibility: "public",
 };
 
 function post(body: unknown) {
@@ -57,6 +59,8 @@ describe("POST /api/shares", () => {
   it.each([
     ["an empty selection", { ...INPUT, groupIds: [] }],
     ["an unknown expiry", { ...INPUT, expiresIn: "1y" }],
+    ["an unknown visibility", { ...INPUT, visibility: "friends" }],
+    ["a missing visibility", { ...INPUT, visibility: undefined }],
     ["a missing switch", { ...INPUT, includeAttachments: undefined }],
   ])("rejects %s with 400", async (_label, body) => {
     const response = await POST(post(body), undefined);

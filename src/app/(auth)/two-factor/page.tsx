@@ -4,13 +4,18 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import TwoFactorForm from "@/components/auth/TwoFactorForm";
+import { safeShareReturnPath } from "@/lib/share/return-path";
 import { isChallengeCookie } from "@/lib/two-factor";
 
 export const generateMetadata = async (): Promise<Metadata> => ({
   title: (await getTranslations("Auth"))("twoFactor.title"),
 });
 
-export default async function TwoFactorPage() {
+export default async function TwoFactorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
   // Presence here is only a routing decision — authorization still happens
   // server-side in `/two-factor/verify-totp`.
   const names = (await cookies()).getAll().map((cookie) => cookie.name);
@@ -29,7 +34,7 @@ export default async function TwoFactorPage() {
           {t("twoFactor.description")}
         </p>
       </div>
-      <TwoFactorForm />
+      <TwoFactorForm next={safeShareReturnPath((await searchParams).next)} />
     </main>
   );
 }

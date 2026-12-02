@@ -11,8 +11,9 @@ import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { users } from "./auth";
 import { timestampMs, timestampMsDefaultNow } from "./columns";
 
-/** Immutable public snapshot of selected messages. Deleting the owner (guest
- * purge, admin removal) cascades the share away even before `expires_at`. */
+/** Immutable snapshot of selected messages, public or readable by any
+ * signed-in user (`visibility`). Deleting the owner (guest purge, admin
+ * removal) cascades the share away even before `expires_at`. */
 export const shares = sqliteTable(
   "shares",
   {
@@ -27,6 +28,9 @@ export const shares = sqliteTable(
       .$type<ChatUIMessage[]>()
       .notNull(),
     messageCount: integer("message_count").notNull(),
+    visibility: text("visibility", { enum: ["public", "instance"] })
+      .notNull()
+      .default("public"),
     createdAt: timestampMsDefaultNow("created_at"),
     // null = never expires
     expiresAt: timestampMs("expires_at"),

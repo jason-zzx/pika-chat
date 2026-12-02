@@ -23,14 +23,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
+import { useInstanceMode } from "@/hooks/use-instance-mode";
 import { useIsGuest } from "@/hooks/use-is-guest";
 import { createShare } from "@/lib/api/share";
 import { apiErrorMessage } from "@/lib/api/error-message";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { canShareLink, shareLink } from "@/lib/share/delivery";
 import {
   SHARE_EXPIRY_OPTIONS,
+  SHARE_VISIBILITY,
   type CreateShareInput,
+  type ShareSummary,
 } from "@/lib/schemas/share";
+
+import ShareQrCode from "./ShareQrCode";
 
 type CreateShareLinkDialogProps = {
   open: boolean;
@@ -51,20 +57,27 @@ export default function CreateShareLinkDialog({
   const tCommon = useTranslations("Common");
   const tErrors = useTranslations("Errors");
   const isGuest = useIsGuest();
+  const { demo } = useInstanceMode();
   const [expiresIn, setExpiresIn] =
     useState<CreateShareInput["expiresIn"]>("never");
-  const [shareId, setShareId] = useState<string | null>(null);
+  const [visibility, setVisibility] =
+    useState<CreateShareInput["visibility"]>("public");
+  const [created, setCreated] = useState<ShareSummary | null>(null);
   const [copied, setCopied] = useState(false);
   const expiryLabels = {
     "7d": t("expiry7d"),
     "30d": t("expiry30d"),
     never: t("expiryNever"),
   };
-  const link = shareId ? `${window.location.origin}/s/${shareId}` : "";
+  const visibilityLabels = {
+    public: t("visibilityPublic"),
+    instance: t("visibilityInstance"),
+  };
+  const link = created ? `${window.location.origin}/s/${created.id}` : "";
 
   function handleOpenChange(next: boolean) {
     if (!next) {
-      setShareId(null);
+      setCreated(null);
       setCopied(false);
     }
     onOpenChange(next);
@@ -72,7 +85,7 @@ export default function CreateShareLinkDialog({
 
   const create = useMutation({
     mutationFn: createShare,
-    onSuccess: (share) => setShareId(share.id),
+    onSuccess: setCreated,
     onError: (error) => {
       toast.add({
         type: "error",
@@ -93,24 +106,55 @@ export default function CreateShareLinkDialog({
     }
   }
 
+  function handleVisibilityChange(value: string | null) {
+    const option = SHARE_VISIBILITY.find((candidate) => candidate === value);
+    if (option) {
+      setVisibility(option);
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
-            {shareId ? t("snapshotNote") : t("description")}
+            {created ? t("snapshotNote") : t("description")}
           </DialogDescription>
         </DialogHeader>
-        {shareId ? (
-          <Input
-            readOnly
-            value={link}
-            aria-label={t("linkLabel")}
-            onFocus={(event) => event.currentTarget.select()}
-          />
+        {created ? (
+          <div className="flex flex-col gap-3">
+            <Input
+              readOnly
+              value={link}
+              aria-label={t("linkLabel")}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <ShareQrCode url={link} label={t("qrLabel")} />
+          </div>
         ) : (
           <div className="flex flex-col gap-2">
+            {demo ? null : (
+              <>
+                <Label htmlFor="share-visibility">{t("visibilityLabel")}</Label>
+                <Select
+                  value={visibility}
+                  onValueChange={handleVisibilityChange}
+                  items={visibilityLabels}
+                >
+                  <SelectTrigger id="share-visibility" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SHARE_VISIBILITY.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {visibilityLabels[option]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
             {isGuest ? (
               <>
                 <p className="text-sm font-medium">{t("expiryLabel")}</p>
@@ -143,7 +187,7 @@ export default function CreateShareLinkDialog({
           </div>
         )}
         <DialogFooter>
-          {shareId ? (
+          {created ? (
             <>
               <Button
                 type="button"
@@ -152,6 +196,17 @@ export default function CreateShareLinkDialog({
               >
                 {copied ? t("copied") : t("copy")}
               </Button>
+              {canShareLink() ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    void shareLink({ title: created.title, url: link })
+                  }
+                >
+                  {t("share")}
+                </Button>
+              ) : null}
               <a
                 href={link}
                 target="_blank"
@@ -179,6 +234,7 @@ export default function CreateShareLinkDialog({
                     groupIds,
                     includeAttachments,
                     expiresIn,
+                    visibility,
                   })
                 }
               >

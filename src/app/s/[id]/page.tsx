@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { Button } from "@/components/ui/button";
 import SharedConversation from "@/components/share/SharedConversation";
-import { getPublicShare } from "@/server/services/share.service";
+import { canViewShare, getPublicShare } from "@/server/services/share.service";
 
 type SharePageProps = { params: Promise<{ id: string }> };
 
@@ -13,7 +15,10 @@ export async function generateMetadata({
 }: SharePageProps): Promise<Metadata> {
   const share = getPublicShare((await params).id);
   return {
-    title: share?.title,
+    title:
+      share && (await canViewShare(share.visibility, await headers()))
+        ? share.title
+        : undefined,
     robots: { index: false, follow: false },
     referrer: "no-referrer",
   };
@@ -25,6 +30,19 @@ export default async function SharePage({ params }: SharePageProps) {
     notFound();
   }
   const t = await getTranslations("SharePage");
+  if (!(await canViewShare(share.visibility, await headers()))) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-xl font-semibold">{t("signInRequiredTitle")}</h1>
+        <p className="text-sm text-muted-foreground">
+          {t("signInRequiredDescription")}
+        </p>
+        <Button render={<Link href={`/sign-in?next=${encodeURIComponent(`/s/${share.id}`)}`} />}>
+          {t("signIn")}
+        </Button>
+      </main>
+    );
+  }
   return (
     <main className="flex flex-1 flex-col">
       <SharedConversation
