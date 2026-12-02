@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.webkit.WebView
 import androidx.core.graphics.ColorUtils
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -46,6 +47,7 @@ class RemoteBridge(
         private set
     var webCanGoBack: Boolean = false
         private set
+    private var pendingFile: JSONObject? = null
 
     fun resetNavState() {
         webNavReady = false
@@ -60,8 +62,32 @@ class RemoteBridge(
         val rules = setOf(origin)
         WebViewCompat.addWebMessageListener(webView, NATIVE_HOST, rules) { _, message, sourceOrigin, isMainFrame, _ ->
             if (!isMainFrame || sourceOrigin.toString() != origin) return@addWebMessageListener
+            // The listener runs on the UI thread, so a file header and its ArrayBuffer are handled in post order.
+            if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+                val header = pendingFile ?: return@addWebMessageListener
+                pendingFile = null
+                if (activity.isCurrentRemoteBridge(this)) {
+                    activity.handleSharedFile(
+                        header.optString("action") == "share",
+                        header.optString("name"),
+                        header.optString("mimeType").ifEmpty { "application/octet-stream" },
+                        message.arrayBuffer,
+                    )
+                }
+                return@addWebMessageListener
+            }
             val raw = message.data ?: return@addWebMessageListener
             val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
+            pendingFile = null
+            if (json.optString("type") == "file") {
+                val action = json.optString("action")
+                val name = json.optString("name")
+                val mimeType = json.optString("mimeType")
+                if ((action == "share" || action == "save") && name.length in 1..255 && mimeType.length <= 100) {
+                    pendingFile = json
+                }
+                return@addWebMessageListener
+            }
             activity.runOnUiThread {
                 if (!activity.isCurrentRemoteBridge(this)) return@runOnUiThread
                 when (json.optString("type")) {
@@ -76,6 +102,13 @@ class RemoteBridge(
                     "download" -> {
                         val url = json.optString("url")
                         if (url.length <= 2048) activity.downloadAttachment(Uri.parse(url))
+                    }
+                    "shareLink" -> {
+                        val title = json.optString("title", "")
+                        val url = json.optString("url", "")
+                        if (title.length <= 500 && url.length <= 2048 && PikaHostPlugin.originOf(Uri.parse(url)) == origin) {
+                            activity.shareLink(title, url)
+                        }
                     }
                     "menu" -> activity.showServerMenuDialog()
                     "open" -> {
@@ -106,9 +139,18 @@ class RemoteBridge(
 
         val quotedName = JSONObject.quote(serverName)
         val quotedVersion = JSONObject.quote(BuildConfig.VERSION_NAME)
+        val fileMethods = if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) {
+            "shareFile: (f) => postFile(\"share\", f), saveFile: (f) => postFile(\"save\", f),"
+        } else {
+            ""
+        }
         val nativeJs = """
             if (window === top) {
               const post = (payload) => $NATIVE_HOST.postMessage(JSON.stringify(payload));
+              const postFile = (action, f) => {
+                post({ type: "file", action, name: f.name, mimeType: f.type });
+                $NATIVE_HOST.postMessage(f.data);
+              };
               const backListeners = new Set();
               Object.defineProperty(window, "__pikaDispatchBack", {
                 value: () => {
@@ -137,6 +179,8 @@ class RemoteBridge(
                 openServers: (screen) => post({ type: "open", screen }),
                 setTemporaryTopic: (topicId) => post({ type: "temporaryTopic", topicId: topicId ?? null }),
                 setGenerating: (active) => post({ type: "generating", active: Boolean(active) }),
+                shareLink: (i) => post({ type: "shareLink", ...i }),
+                $fileMethods
                 navigation,
               });
               // A `download` anchor on a 302-ing /api/files URL would follow the redirect to the storage host, which leaves the app.

@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld("pikaNative", {
   showServerMenu: (anchor: { x: number; y: number }) => ipcRenderer.send("native:showServerMenu", anchor),
   openServers: (screen: "list" | "add") => ipcRenderer.send("native:openServers", screen),
   setTemporaryTopic: (topicId: string | null) => ipcRenderer.send("native:temporaryTopic", topicId),
+  ...(process.platform === "darwin" && {
+    shareLink: (input: { title: string; url: string }) => ipcRenderer.send("native:shareLink", input),
+    shareFile: (file: { name: string; type: string; data: ArrayBuffer }) => ipcRenderer.send("native:shareFile", file),
+  }),
   navigation: {
     setCanGoBack: (canGoBack: boolean) => ipcRenderer.send("native:navState", { canGoBack }),
     onBack: (listener: () => void) => {
