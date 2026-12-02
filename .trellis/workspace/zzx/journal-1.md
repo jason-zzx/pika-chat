@@ -1496,3 +1496,28 @@ Planned and shipped phase 1 of chat sharing (P0 export + P1 public links) on fea
 ### Status
 
 [OK] **Completed**
+
+
+## Session 56: Chat share phase 2: visibility, QR, system share, ZIP and image-card exports
+<!-- trellis-session: v=2 fp=499262619106b48b -->
+
+**Date**: 2026-12-02
+**Task**: Chat share phase 2: visibility, QR, system share, ZIP and image-card exports
+**Branch**: `feat/chat-share`
+
+### Summary
+
+Brainstormed phase 2 of chat-share-epic: scope narrowed to QR, system share sheet, instance-only visibility, ZIP and image-card exports; JSON import/fork split into 12-01-chat-share-p3; view counts/password/OG/PDF/translated shares dropped. Implemented with Sonnet sub-agents (server visibility + migration 0006, sign-in next return, local/demo rules, delivery layer, ZIP, image card, Android/macOS share bridges), checked by Opus. Check found and fixed: Mermaid blank in image card and phase-1 HTML export (Streamdown lazy render off-screen -> in-viewport ExportStage + Mermaid-aware settle), clipped code/table blocks, shrink-to-fit text re-wrapping in captures (width floors via onCloneNode; height relaxation reverted after it broke KaTeX), Android crash on write failure, useless 64 MiB caps. Android saves now go straight to Pictures/Pika Chat and Download/Pika Chat on Android 10+. ponytail-review applied (merged result dialogs, canViewShare, summaryColumns); inline toggle rejected by i18next lint. Verified with Playwright E2E (Chromium/Firefox), Electron ArrayBuffer bridge test, gradle build; macOS ShareMenu untested on device.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `450c77c` | feat(share): link visibility, QR codes, ZIP and image-card exports |
+| `9bf0a22` | feat(native): system share sheet and direct save for exports |
+| `a97ef54` | docs(spec): document chat share phase-2 contracts and export capture gotchas |
+| `6b75b27` | chore(task): plan chat-share phase 2 and split out phase 3 |
+
+### Status
+
+[OK] **Completed**
