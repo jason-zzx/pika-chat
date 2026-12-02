@@ -296,9 +296,15 @@ Landed in `11-30-chat-share` (backend contract:
   `MessageItem` (`hideActions`), and `ShareSelectionBar` replaces the
   Composer. The row has no pointer cursor (it would break text-selection
   gestures) and ignores clicks that end a text selection.
-- `SharedConversation` is the one read-only renderer for both the public
-  page and the HTML export; it passes only `message`, `assistantName`,
-  `assistantIcon` (+ `hideActions`).
+- `SharedConversation` is the one read-only renderer for the public page, the
+  HTML export and the image card (`variant="card"`); it passes only `message`,
+  `assistantName`, `assistantIcon` (+ `hideActions`).
+- Export renders (HTML, image card) mount inside `ExportStage` and wait on
+  `settle()`, never at `-10000px`; system share of a generated file happens
+  from a button in the post-generation dialog (`navigator.share` needs fresh
+  user activation). Details and gotchas:
+  [../backend/chat-share.md](../backend/chat-share.md) "Export renders and
+  delivery".
 
 ---
 

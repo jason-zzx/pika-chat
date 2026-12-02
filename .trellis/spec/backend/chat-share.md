@@ -2,7 +2,9 @@
 
 > Landed in `11-30-chat-share`. P0 = client-side export (copy Markdown, `.md`,
 > `.html`); P1 = immutable public snapshot links `/s/<id>`. One content filter
-> feeds both.
+> feeds both. Phase 2 (`11-30-chat-share-p2`): link visibility
+> (`public` / `instance`), QR code, system share sheet + native save, ZIP and
+> image-card exports, no link sharing in desktop local mode.
 
 ---
 
@@ -41,7 +43,8 @@ initialShareSelection(messages, key): Set<string>      // message-menu entry pai
 ```ts
 shares(id PK "shr_…" = URL token, user_id → users ON DELETE CASCADE, title,
        assistant_name, assistant_icon, messages JSON ChatUIMessage[],
-       message_count, created_at, expires_at NULL = never)
+       message_count, visibility 'public'|'instance' DEFAULT 'public' (migration 0006),
+       created_at, expires_at NULL = never)
   index shares_user_created_idx(user_id, created_at)
 share_file_refs(share_id → shares ON DELETE CASCADE, file_id, PK(share_id, file_id))
   index share_file_refs_file_idx(file_id)          // no FK to files, like message_file_refs
@@ -53,8 +56,10 @@ share_file_refs(share_id → shares ON DELETE CASCADE, file_id, PK(share_id, fil
 createShare(input: CreateShareInput, actor): Promise<ShareSummary>
 listShares(actor): Promise<ShareSummary[]>             // owner, live only, newest first
 revokeShare(id, actor): Promise<void>
-getPublicShare(id)                                     // sync, no actor, live only
-getSharedFile(shareId, fileId)                         // sync, no actor, live + ref only
+setShareVisibility(id, visibility, actor): Promise<ShareSummary>   // owner, live only
+canViewShare(visibility, headers): Promise<boolean>   // public, or any session for instance
+getPublicShare(id)                                     // sync, no actor, live only; returns visibility
+getSharedFile(shareId, fileId): { file, visibility } | null        // sync, no actor, live + ref only
 purgeExpiredShares(): Promise<number>                  // generation-runner purge block
 ```
 
@@ -62,14 +67,15 @@ purgeExpiredShares(): Promise<number>                  // generation-runner purg
 
 | Route | Auth | Request | Response |
 |---|---|---|---|
-| `POST /api/shares` | actor | `createShareSchema`: `{ topicId, groupIds: string[1..2000], includeAttachments: boolean, expiresIn: "7d" \| "30d" \| "never" }` | 201 `{ share: ShareSummary }` |
+| `POST /api/shares` | actor | `createShareSchema`: `{ topicId, groupIds: string[1..2000], includeAttachments: boolean, expiresIn: "7d" \| "30d" \| "never", visibility: "public" \| "instance" }` | 201 `{ share: ShareSummary }` |
 | `GET /api/shares` | actor | — | `{ shares: ShareSummary[] }` |
+| `PATCH /api/shares/[id]` | actor (owner) | `updateShareVisibilitySchema`: `{ visibility }` | 200 `{ share: ShareSummary }` |
 | `DELETE /api/shares/[id]` | actor (owner) | — | 204 |
-| `GET /api/shares/[id]` | public | — | `{ share: { id, title, assistantName, assistantIcon, messages, createdAt, expiresAt } }` + `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` |
-| `GET /api/shares/[id]/files/[fileId]` | public | — | same body/headers as `/api/files/[id]` (inline vs attachment, S3 direct → 302) + `X-Robots-Tag: noindex` |
+| `GET /api/shares/[id]` | public; `instance` → any session | — | `{ share: { id, title, assistantName, assistantIcon, messages, createdAt, expiresAt, visibility } }` + `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` |
+| `GET /api/shares/[id]/files/[fileId]` | public; `instance` → any session | — | same body/headers as `/api/files/[id]` (inline vs attachment, S3 direct → 302) + `X-Robots-Tag: noindex` |
 | `GET /api/files/[id]?relay=1` | actor | — | always streams through the app, even under S3 direct access (HTML export needs a same-origin `fetch`; bucket CORS allows POST only) |
 
-`ShareSummary = { id, title, messageCount, createdAt, expiresAt | null }`.
+`ShareSummary = { id, title, messageCount, createdAt, expiresAt | null, visibility }`.
 File-response helpers shared by both file routes live in
 `src/app/api/_lib/file-response.ts`.
 
@@ -93,12 +99,29 @@ selected-version view (`listTopicMessages`) filtered by `groupIds`
 ignored) → `buildShareMessages` → file URLs rewritten to
 `/api/shares/{shareId}/files/{fileId}` and `share_file_refs` inserted in the
 same `immediate` transaction. Expiry: `actor.isGuest` → now + 7 d regardless
-of input; else 7 d / 30 d / null.
+of input; else 7 d / 30 d / null. `isLocalMode()` → 403 `share.localMode`
+before anything else; visibility = `isDemoMode() ? "public" : input.visibility`
+(same override pattern as the guest expiry).
+
+**Visibility gate** — one rule, `canViewShare(visibility, headers)` in
+`share.service.ts`, called by each public boundary (page body and metadata,
+`GET /api/shares/[id]`, shared-file route); the read functions themselves stay
+actor-free. `instance` requires `resolveActor(headers) !== null`. Any signed-in session counts (no guest special case: guests exist only
+in demo mode, where every share is public). Rows written before migration 0006
+default to `public`, so phase-1 links keep working.
 
 **Public page** `src/app/s/[id]/page.tsx` (outside `(app)` / `(auth)`): RSC
 reads `getPublicShare`, renders `SharedConversation`; `notFound()` →
 sibling `not-found.tsx`. Metadata `robots: { index: false, follow: false }`,
-`referrer: "no-referrer"`. Never renders owner identity.
+`referrer: "no-referrer"`. Never renders owner identity. An `instance` share
+without a session renders only a sign-in prompt (no title in the page or the
+metadata) linking to `/sign-in?next=/s/<id>`.
+
+**Sign-in return** — `safeShareReturnPath(value)` (`src/lib/share/return-path.ts`)
+accepts only `^/s/[A-Za-z0-9_-]+$`; `sign-in` and `two-factor` pages pass it to
+their forms, the 2FA hop carries it as `/two-factor?next=…`, and
+`appNav.completeAuth(next)` replaces to it (default `/`). Restricting `next` to
+share paths avoids a general open-redirect parser.
 
 ### 4. Validation & Error Matrix
 
@@ -109,6 +132,11 @@ sibling `not-found.tsx`. Metadata `robots: { index: false, follow: false }`,
 | topic missing, foreign, or temporary | 404 `topic.notFound` |
 | nothing left after group resolution + filter | 400 `share.empty` |
 | revoke missing / foreign share | 404 `share.notFound` |
+| create or PATCH in `LOCAL_MODE` | 403 `share.localMode` |
+| PATCH in `DEMO_MODE` | 403 `share.visibilityLocked` |
+| PATCH missing / foreign / expired share | 404 `share.notFound` |
+| `instance` share, no session: API / shared file | 401 `share.signInRequired`, storage never touched |
+| `instance` share, no session: page | sign-in prompt, no title / messages |
 | public read of missing / revoked / expired share | 404 `share.notFound` (page: not-found view) |
 | shared-file read where share not live **or** `(shareId, fileId)` not in refs | 404, storage never touched |
 | `deleteFile` on a file held by a live share | 409 `file.inUse` |
@@ -137,7 +165,17 @@ sibling `not-found.tsx`. Metadata `robots: { index: false, follow: false }`,
   + refs; revoke releases only unreferenced files; public read never returns
   `userId`; shared file `referenced: true` and `deleteFile` → 409.
 - Route tests (`src/app/api/shares/**/route.test.ts`): status codes, auth,
-  `noindex` header, foreign file 404 without storage access, S3 direct 302.
+  `noindex` header, foreign file 404 without storage access, S3 direct 302;
+  `instance` share → 401 without session (file route: storage untouched), 200
+  with one; PATCH owner-only.
+- Phase 2 service tests: visibility stored and reported by list / public read
+  / shared file; rows inserted without it read back `public`; demo forces
+  `public` and PATCH → `share.visibilityLocked`; local mode refuses create and
+  PATCH (`isLocalMode` / `isDemoMode` are mocked in that file because `getEnv()`
+  caches the environment).
+- `src/lib/share/return-path.test.ts` (`//evil`, `/s/a/b`, absolute URLs,
+  `/settings`, query strings rejected); `export-zip.test.ts` (naming +
+  real archive contents); `image-card.test.ts` (scale bounds).
 
 ### 7. Wrong vs Correct
 
@@ -169,6 +207,61 @@ message/topic/assistant delete, `sweepOrphanFiles`. Release paths
 `deleteFilesIfUnreferenced(fileIds, { userId: owner })`. Held files stay in the
 owner's quota.
 
+## Export renders and delivery (phase 2)
+
+All client exports start from `buildShareMessages(messages, { includeAttachments })`.
+
+| Output | Module | Notes |
+|---|---|---|
+| Copy / `.md` | `sharesToMarkdown({ …, fileHref })` | `fileHref = absoluteFileHref(origin)` → `${origin}/api/files/<id>` |
+| `.html` | `HtmlExportHost` → `serializeExportHtml` | width 960, live components, buttons stripped |
+| ZIP | `export-zip.ts` `buildShareZip` | `<title>.md` + `files/`; `assignZipNames` sanitizes and dedupes case-insensitively (`a.png`, `a (2).png`); Markdown links `files/<encodeURI(name)>`; bytes via `${url}?relay=1`; `jszip` imported dynamically |
+| Image card | `ImageCardHost` → `ExportResultDialog` (with `previewUrl`) | 480 CSS px, `SharedConversation variant="card"` (no date, "Pika Chat" footer, no link / QR), `modern-screenshot` `domToBlob` with explicit `width` / `height`; `imageCardScale(h) = min(2, √(16 777 216 / (480·h)), 32 767 / h)`, `< 1` → "too long" toast |
+
+- **Export stage** (`ExportStage.tsx`): both hosts render inside a fixed,
+  `opacity-0`, `scale-[0.01]` wrapper **inside the viewport**. Streamdown renders
+  Mermaid only after an IntersectionObserver (`rootMargin: 300px`) sees the
+  block, and code blocks carry `content-visibility: auto`; the old
+  `-left-[10000px]` stage exported empty diagrams (HTML export included).
+  The transform does not change layout, which is why the capture passes
+  explicit width / height (modern-screenshot otherwise reads the shrunken
+  `getBoundingClientRect`). modern-screenshot drops `position` / `margin` on
+  the cloned root, so the stage's own positioning never leaks into the PNG.
+- **Card capture width floors** (`ImageCardHost` `onCloneNode`):
+  modern-screenshot writes every element's live box size inline, and some
+  real browsers set text slightly wider inside the SVG image than on the page
+  (not reproducible in headless Chromium / Firefox), so shrink-to-fit boxes —
+  the user bubble, the assistant-name row — re-wrapped at their copied width.
+  Every cloned HTML element's `width` becomes `min-width` (boxes may grow,
+  never shrink), except inside `.katex` (glyphs are positioned with exact box
+  sizes), `table`, `svg` (Mermaid labels included), `img`, `video`, `canvas`.
+  Do **not** relax heights: turning `height` into `min-height` scrambled KaTeX
+  (its struts / vlists rely on fixed heights) and inflated Firefox layouts.
+- **`settle(container)`** (`export-html.ts`): resolves after 300 ms without
+  mutations **and** when every `[data-streamdown='mermaid-block']` contains
+  `svg[id^='mermaid-']`; cap 10 s (a broken diagram waits for the cap).
+- **Under `PlainLinksContext`** (`Markdown.tsx`), Streamdown gets plain links
+  and `controls={false}`: no copy / download / fullscreen buttons in either
+  export.
+- **Card-only CSS** (classes on the card node, `!` where Streamdown sets inline
+  styles): code body `max-height: none` + visible overflow + `pre-wrap` +
+  `overflow-wrap: anywhere`, line-number `::before` hidden, code block
+  `content-visibility: visible`, table container `max-height: none`, table
+  `table-fixed` with wrapping headers (`th` is `whitespace-nowrap` upstream),
+  Mermaid `svg` `max-width: 100%`. The HTML export keeps Streamdown's default
+  heights.
+- **Delivery** (`src/lib/share/delivery.ts`): `saveBlob(name, blob)` (native
+  `saveFile` when present, else `<a download>`), `canShareLink` / `shareLink`,
+  `canShareFile` / `shareFile`. Inside a native shell only `pikaNative` methods
+  count (see `guides/native-shell.md`); in browsers `navigator.share` /
+  `navigator.canShare({ files })`. `AbortError` (sheet dismissed) is swallowed.
+  `navigator.share` needs a fresh user activation, so file sharing is offered
+  only from a dialog shown **after** generation (`ExportResultDialog`: image
+  card with preview + copy, ZIP with the file name); when file sharing is
+  unavailable the ZIP downloads directly.
+- **QR** (`ShareQrCode.tsx`): `import("qrcode")` → SVG data URI, always dark on
+  white (scanners need contrast in dark mode), no server route.
+
 ## Design decisions
 
 - **Snapshot, not live view** — later edits/regenerations/deletes must not
@@ -186,6 +279,17 @@ owner's quota.
   `foreign_keys = ON` (`src/server/db/client.ts`).
 
 ## Common Mistakes
+
+- Rendering an export off-screen (`left: -10000px`) or waiting only for a quiet
+  DOM: Streamdown's lazy Mermaid never renders or is captured mid-render, and
+  the export silently contains an empty diagram box. Use `ExportStage` +
+  `settle`.
+- Overriding Streamdown block heights with plain utility classes: `max-height`
+  (code 400 px, table 300 px) and `content-visibility` are inline styles, so
+  the override needs `!important`.
+- Calling `navigator.share` at the end of an async job started by a menu click:
+  the activation has expired (`NotAllowedError`). Show a dialog and share from
+  its button.
 
 - Adding a new part type or metadata field without deciding its share rule.
   `buildShareMessages` is an **allowlist**: unknown part types and every

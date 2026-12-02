@@ -39,11 +39,14 @@ the file lives and switches product behaviour.
     `users` is empty, sets `app_settings.file_storage_quota_bytes = null`
     (unlimited) first, then creates `local` / `local@pika.local`
     (`role: "super_admin"`).
-- UI gating (server-to-client props, no client context):
-  - `(app)/layout.tsx` passes `local={isLocalMode()}` to `AppShell` →
-    `AppSidebar` → `AssistantTree` / `SettingsNav` and `SidebarUserMenu`.
-  - `/settings/account` and `/settings/users` redirect to `/settings/general`
-    when `isLocalMode()` is true.
+- UI gating:
+  - `(app)/layout.tsx` passes `local={isLocalMode()}` (and `demo={isDemoMode()}`)
+    to `AppShell` → `AppSidebar` → `AssistantTree` / `SettingsNav` and
+    `SidebarUserMenu`. `AppShell` also provides both flags through
+    `InstanceModeProvider` (`useInstanceMode()`, `src/hooks/use-instance-mode.tsx`)
+    for client components deep in the chat tree (share UI).
+  - `/settings/account`, `/settings/users` and `/settings/shares` redirect to
+    `/settings/general` when `isLocalMode()` is true.
 - Desktop (`native/desktop/src/local-server.ts`): `localPaths()` returns
   `root = <userData>/local`, `dbFile = <root>/pika-chat.db`, `filesDir`,
   `logFile`, `secretsFile`. The child env is the `INHERITED_ENV` whitelist plus
@@ -59,8 +62,9 @@ the file lives and switches product behaviour.
 | Shutdown | Electron sends `"shutdown"` via `utilityProcess.postMessage`; the server calls `closeDb()` then `process.exit(0)`. On Windows `kill()` would give SQLite no chance to close cleanly |
 | Data location | `<userData>/local/pika-chat.db` (+ `-wal` / `-shm`), created with its parent on first boot. The rc.1 PGlite directory `<userData>/local/db/` is neither read, migrated nor deleted, so a downgrade to rc.1 still finds its data |
 | Storage quota | Global `app_settings.file_storage_quota_bytes` is cleared to `null` at provisioning; the local user has unlimited storage |
-| Hidden UI | `showUsers` is `false`, `SettingsNav` omits `Account` and `Users`, `SidebarUserMenu` omits sign-out and shows `native.serverName` without `host:port` |
+| Hidden UI | `showUsers` is `false`, `SettingsNav` omits `Account`, `Users` and `Shared links` (`remoteOnly`), `SidebarUserMenu` omits sign-out and shows `native.serverName` without `host:port`, the share selection bar omits "Create link" (exports stay) |
 | No API blocks | Account/user endpoints are not blocked server-side in local mode because the server binds `127.0.0.1` and only the local user has the session |
+| Share links refused | Exception to the above: `createShare` / `setShareVisibility` throw 403 `share.localMode` — a `127.0.0.1` link is useless to anyone else, and the server is the source of truth, not the hidden button. Exports (copy, `.md`, `.html`, ZIP, image) are unaffected. Only `LOCAL_MODE` is checked; no host / domain detection |
 | Native module | Nothing is compiled. better-sqlite3 13 is an N-API addon whose package ships prebuilds (`prebuilds/<linux\|linuxmusl\|darwin\|win32>-<x64\|arm64>.node`), and its loader uses them whenever no `build/Release` binary exists. `pnpm-workspace.yaml` sets `allowBuilds: better-sqlite3: false`, so installs never run its `node-gyp` script (the Docker image needs no compiler). `build-server.mjs` runs `ELECTRON_RUN_AS_NODE=1 electron -e`, which requires every bundled copy (top-level and `.next/node_modules/better-sqlite3-<hash>` alias), opens `:memory:` and queries `sqlite_version()`; any failure fails the build. `pnpm -C native install` must run first (it provides `electron`) |
 
 The smoke check is the packaging guarantee and must never be skipped: it is
@@ -73,7 +77,8 @@ what catches a better-sqlite3 upgrade that drops N-API or a prebuild target.
 | `DATABASE_PATH` unset or empty | `getEnv()` throws `Invalid environment` |
 | `LOCAL_MODE=1` without `LOCAL_ADMIN_PASSWORD` | `register()` boot error |
 | Non-`nodejs` `NEXT_RUNTIME` | `register()` skips Node-only boot checks, migration and runner |
-| `/settings/account` or `/settings/users` in `LOCAL_MODE=1` | Server redirect to `/settings/general` |
+| `/settings/account`, `/settings/users` or `/settings/shares` in `LOCAL_MODE=1` | Server redirect to `/settings/general` |
+| `POST /api/shares` or `PATCH /api/shares/[id]` in `LOCAL_MODE=1` | 403 `share.localMode` |
 | Bundled `better-sqlite3` fails to load in Electron | `build-server.mjs` exits non-zero before packaging |
 
 ### 5. Good/Base/Bad Cases
