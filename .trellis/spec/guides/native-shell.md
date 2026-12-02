@@ -31,9 +31,15 @@ interface PikaNative {
   openServers(screen: "list" | "add"): void;
   setTemporaryTopic?(topicId: string | null): void; // active temporary chat id for shell teardown (optional for older shells)
   setGenerating?(active: boolean): void; // whether a non-temporary local stream is active (optional for older shells)
+  shareLink?(input: { title: string; url: string }): void; // system share sheet (Android, macOS desktop)
+  shareFile?(file: PikaNativeFile): void; // system share sheet for a generated file (Android*, macOS desktop)
+  saveFile?(file: PikaNativeFile): void; // "Save as" for a generated file (Android* only)
   navigation?: PikaNativeNavigation; // logical Back bridge (optional for older shells/servers)
   desktop?: PikaNativeDesktop; // desktop-only settings, storage, updates, diagnostics
 }
+
+interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
+// * Android defines shareFile / saveFile only when WebView supports WEB_MESSAGE_ARRAY_BUFFER.
 ```
 
 - Declared once, in `src/global.d.ts`. UI code reads it through
@@ -92,6 +98,44 @@ interface PikaNative {
   the active server origin (payloads zod-validated); clicking a notification focuses the window,
   re-attaches `remote.view` if hidden behind `shellView`, and navigates to `origin + path`.
   Temporary chats skip desktop reply notifications (clicking one would reload the page and delete the chat).
+- **Share & save (`shareLink` / `shareFile` / `saveFile`)** — landed in `11-30-chat-share-p2`;
+  web caller is `src/lib/share/delivery.ts` (contract in [chat-share](../backend/chat-share.md)).
+  Inside a native shell the web app shows a Share / Save button **only when the method exists**
+  and never falls back to `navigator.share` (Electron cannot rely on it; Android WebView has
+  none). `url` is always `${origin}/s/<id>` of the page's own origin.
+  - **Android**: `shareLink` → `{type:"shareLink", title, url}`; native checks
+    `originOf(url) == connected origin`, `title ≤ 500`, `url ≤ 2048`, then an `ACTION_SEND
+    text/plain` chooser (`EXTRA_TEXT`, `EXTRA_SUBJECT`). Files use a **two-message protocol**
+    on the same `pikaNativeHost` listener: a JSON header `{type:"file", action:"save"|"share",
+    name, mimeType}` (validated: action enum, name 1..255, mimeType ≤ 100), immediately followed
+    by the raw `ArrayBuffer` (`postMessage(f.data)`, no base64). `RemoteBridge` keeps one
+    `pendingFile`; the next `TYPE_ARRAY_BUFFER` message consumes it, any string message clears it.
+    **Check `message.type` before `message.data`**: androidx.webkit 1.14 `getData()` throws
+    `IllegalStateException` for array-buffer messages. The name is sanitized like
+    `PikaHostPlugin.open` (+ leading dots stripped); all file I/O runs off the main thread and a
+    failure toasts "Save failed". `save` on Android 10+ (`MainActivity.saveToMediaStore`, no picker, no permission) inserts
+    straight into MediaStore — `image/*` → `MediaStore.Images` with `RELATIVE_PATH
+    Pictures/Pika Chat`, everything else → `MediaStore.Downloads` with `Download/Pika Chat` —
+    using `IS_PENDING` 1 → write → 0 (row deleted on failure) and toasts the destination. The
+    MIME type is derived from the file extension (`MimeTypeMap`, fallback
+    `application/octet-stream`), never the web-sent type: a mismatching type makes MediaStore
+    append its own extension. Android 7–9 (writing shared folders needs
+    `WRITE_EXTERNAL_STORAGE`, not declared) save through `ActivityResultContracts.CreateDocument("*/*")`
+    (SAF; launcher registered as an activity field) from a copy in `cacheDir/share/` (cleared in
+    `onCreate`). `share` writes the same cache copy → `FileProvider` Uri (existing
+    `cache-path`) + `ACTION_SEND` with `EXTRA_STREAM` and `FLAG_GRANT_READ_URI_PERMISSION`.
+    `shareFile` / `saveFile` are injected only when `WEB_MESSAGE_ARRAY_BUFFER` is supported
+    (boolean embedded into the script). Before this, Blob `<a download>` exports did nothing in
+    the app (`DownloadListener` only accepts `/api/files/<id>`), so web exports must go
+    through `saveFile`.
+  - **Electron**: `preload-remote.ts` exposes `shareLink` / `shareFile` only on `darwin`;
+    `main.ts` `native:shareLink` / `native:shareFile` are guarded by `fromRemote(event)` and zod (`z.url()` on the active server origin; file name without path separators / control
+    characters and not `.` / `..`, `data: z.instanceof(ArrayBuffer)`). Files go to
+    `tmpdir()/pika-share/sh-XXXX/<name>` (cleared at startup, not on quit: a share target may
+    still be reading the file), then
+    `new ShareMenu({ urls | filePaths }).popup({ window })`. An `ArrayBuffer` crosses
+    `contextBridge` + IPC intact (verified on Electron 45.5.0). No `saveFile`: Blob downloads
+    already go through `will-download`. Windows / Linux have no share API, so no methods.
 - **Temporary chat teardown (`setTemporaryTopic`)**: `TemporaryTopicGuard` mirrors the active temporary
   topic id (`string | null`) to `window.pikaNative?.setTemporaryTopic?.(...)`. Both shells send
   `DELETE <origin>/api/topics/<encodeURIComponent(id)>` using the page's session cookies (404 counts as
