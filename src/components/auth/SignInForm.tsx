@@ -15,6 +15,7 @@ import { SIGN_IN_FAILED_KEY, authClient } from "@/lib/auth-client";
 
 type SignInFormProps = {
   allowRegistration: boolean;
+  next?: string;
 };
 
 function looksLikeEmail(value: string): boolean {
@@ -35,7 +36,7 @@ function needsSecondStep(data: unknown): boolean {
   );
 }
 
-export default function SignInForm({ allowRegistration }: SignInFormProps) {
+export default function SignInForm({ allowRegistration, next }: SignInFormProps) {
   const appNav = useAppNavigation();
   const isNative = usePikaNative() !== null;
   const t = useTranslations("Auth");
@@ -62,10 +63,13 @@ export default function SignInForm({ allowRegistration }: SignInFormProps) {
       // issued a signed challenge cookie and the second step lives on its own
       // page so it survives a reload.
       if (needsSecondStep(result.data)) {
-        appNav.openAuthPage("/two-factor", { refresh: true });
+        appNav.openAuthPage(
+          next ? `/two-factor?next=${encodeURIComponent(next)}` : "/two-factor",
+          { refresh: true },
+        );
         return;
       }
-      appNav.completeAuth();
+      appNav.completeAuth(next);
     } catch (caught) {
       setError(apiErrorMessage(caught, tErrors, SIGN_IN_FAILED_KEY));
     } finally {

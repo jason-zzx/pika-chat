@@ -49,6 +49,12 @@ declare global {
     onBack(listener: () => void): () => void;
   }
 
+  interface PikaNativeFile {
+    name: string;
+    type: string;
+    data: ArrayBuffer;
+  }
+
   interface PikaNative {
     serverName: string;
     appVersion?: string;
@@ -63,6 +69,12 @@ declare global {
     setTemporaryTopic?(topicId: string | null): void;
     /** Whether this page is currently following a non-temporary generation stream. Optional: older shells lack it. */
     setGenerating?(active: boolean): void;
+    /** Open the system share sheet for a link on this server. Optional: older shells and Windows/Linux lack it. */
+    shareLink?(input: { title: string; url: string }): void;
+    /** Open the system share sheet for a generated file. Optional, same as `shareLink`. */
+    shareFile?(file: PikaNativeFile): void;
+    /** Save a generated file through the shell's save dialog. Optional: without it blob downloads are used. */
+    saveFile?(file: PikaNativeFile): void;
     navigation?: PikaNativeNavigation;
     desktop?: PikaNativeDesktop;
   }

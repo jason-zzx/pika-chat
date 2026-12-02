@@ -5,6 +5,7 @@ import AppSidebar from "@/components/layout/AppSidebar";
 import AppSidebarProvider from "@/components/layout/AppSidebarProvider";
 import DemoBanner from "@/components/layout/DemoBanner";
 import { SidebarInset } from "@/components/ui/sidebar";
+import { InstanceModeProvider } from "@/hooks/use-instance-mode";
 import { IsGuestProvider } from "@/hooks/use-is-guest";
 import type { ActorRole } from "@/lib/auth-hierarchy";
 import type { ThemePreference } from "@/lib/theme";
@@ -18,6 +19,7 @@ type AppShellProps = {
     isGuest: boolean;
   };
   local?: boolean;
+  demo?: boolean;
   themePreference: ThemePreference;
 };
 
@@ -26,32 +28,35 @@ export default function AppShell({
   defaultSidebarOpen,
   user,
   local = false,
+  demo = false,
   themePreference,
 }: AppShellProps) {
   return (
     <IsGuestProvider value={user.isGuest}>
-      <AppSidebarProvider
-        defaultOpen={defaultSidebarOpen}
-        className="h-svh overflow-hidden"
-      >
-        <AppSidebar
-          name={user.name}
-          role={user.role}
-          local={local}
-          themePreference={themePreference}
-        />
-        {/* The desktop sidebar is always visible (collapsible="icon") and pads
+      <InstanceModeProvider value={{ local, demo }}>
+        <AppSidebarProvider
+          defaultOpen={defaultSidebarOpen}
+          className="h-svh overflow-hidden"
+        >
+          <AppSidebar
+            name={user.name}
+            role={user.role}
+            local={local}
+            themePreference={themePreference}
+          />
+          {/* The desktop sidebar is always visible (collapsible="icon") and pads
             the left inset itself; only the mobile layout pads it here. */}
-        <SidebarInset className="min-h-0 overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pl-0 md:group-data-[chrome=desktop]/sidebar-wrapper:mt-0! md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0">
-          {user.isGuest ? <DemoBanner /> : null}
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {children}
-          </div>
-        </SidebarInset>
-        {/* Globally mounted so Ctrl/Cmd+K works on every page, including
+          <SidebarInset className="min-h-0 overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pl-0 md:group-data-[chrome=desktop]/sidebar-wrapper:mt-0! md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0">
+            {user.isGuest ? <DemoBanner /> : null}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {children}
+            </div>
+          </SidebarInset>
+          {/* Globally mounted so Ctrl/Cmd+K works on every page, including
             routes where the sidebar tree is not rendered. */}
-        <SearchDialog />
-      </AppSidebarProvider>
+          <SearchDialog />
+        </AppSidebarProvider>
+      </InstanceModeProvider>
     </IsGuestProvider>
   );
 }

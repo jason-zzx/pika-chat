@@ -10,6 +10,7 @@ type SharedConversationProps = {
   assistantName: string;
   assistantIcon: string;
   sharedAt: Date;
+  variant?: "page" | "card";
   messages: ChatUIMessage[];
 };
 
@@ -21,6 +22,7 @@ export default function SharedConversation({
   assistantName,
   assistantIcon,
   sharedAt,
+  variant = "page",
   messages,
 }: SharedConversationProps) {
   const t = useTranslations("Chat.Share");
@@ -30,10 +32,12 @@ export default function SharedConversation({
       <header className="flex flex-col gap-1 border-b border-border pb-4">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <p className="text-sm text-muted-foreground">
-          {assistantIcon} {assistantName} ·{" "}
-          {t("sharedOn", {
-            date: format.dateTime(sharedAt, { dateStyle: "medium" }),
-          })}
+          {assistantIcon} {assistantName}
+          {variant === "card"
+            ? null
+            : ` · ${t("sharedOn", {
+                date: format.dateTime(sharedAt, { dateStyle: "medium" }),
+              })}`}
         </p>
       </header>
       <div className="flex flex-col gap-5 md:gap-4">
@@ -47,6 +51,11 @@ export default function SharedConversation({
           />
         ))}
       </div>
+      {variant === "card" ? (
+        <footer className="border-t border-border pt-3 text-center text-xs text-muted-foreground">
+          {t("cardFooter")}
+        </footer>
+      ) : null}
     </div>
   );
 }

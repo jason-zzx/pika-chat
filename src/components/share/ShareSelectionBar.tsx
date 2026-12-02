@@ -14,13 +14,22 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { useInstanceMode } from "@/hooks/use-instance-mode";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
-import { buildShareMessages, sharesToMarkdown } from "@/lib/share/content";
+import {
+  absoluteFileHref,
+  buildShareMessages,
+  sharesToMarkdown,
+} from "@/lib/share/content";
+import { canShareFile, saveBlob } from "@/lib/share/delivery";
 import { shareKeyOf } from "@/lib/share/selection";
 
 import CreateShareLinkDialog from "./CreateShareLinkDialog";
-import { downloadFile, exportFilename, inlineImages } from "./export-html";
+import { exportFilename, inlineImages } from "./export-html";
+import { buildShareZip } from "./export-zip";
+import ExportResultDialog from "./ExportResultDialog";
+import ImageCardHost from "./ImageCardHost";
 import HtmlExportHost, { type HtmlExportJob } from "./HtmlExportHost";
 
 type ShareSelectionBarProps = {
@@ -49,24 +58,30 @@ export default function ShareSelectionBar({
   onCancel,
 }: ShareSelectionBarProps) {
   const t = useTranslations("Chat.Share");
+  const { local } = useInstanceMode();
   const [copied, setCopied] = useState<"idle" | "success" | "failed">("idle");
   const [htmlJob, setHtmlJob] = useState<HtmlExportJob | null>(null);
   // Covers the image fetches before the job exists as well as the render.
   const [exporting, setExporting] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [zipFile, setZipFile] = useState<File | null>(null);
+  const [cardJob, setCardJob] = useState<HtmlExportJob | null>(null);
+  const [card, setCard] = useState<{ file: File; url: string } | null>(null);
   const empty = messages.length === 0;
+
+  const labels = {
+    you: t("you"),
+    sources: t("sources"),
+    attachmentOmitted: t("attachmentOmitted"),
+  };
 
   function markdown() {
     return sharesToMarkdown({
       title,
       assistantName,
       messages: buildShareMessages(messages, { includeAttachments }),
-      origin: window.location.origin,
-      labels: {
-        you: t("you"),
-        sources: t("sources"),
-        attachmentOmitted: t("attachmentOmitted"),
-      },
+      fileHref: absoluteFileHref(window.location.origin),
+      labels,
     });
   }
 
@@ -77,18 +92,16 @@ export default function ShareSelectionBar({
   }
 
   function handleMarkdown() {
-    downloadFile(
+    void saveBlob(
       exportFilename(title, "md"),
-      markdown(),
-      "text/markdown;charset=utf-8",
+      new Blob([markdown()], { type: "text/markdown;charset=utf-8" }),
     );
   }
 
   function handleHtmlReady(html: string) {
-    downloadFile(
+    void saveBlob(
       exportFilename(title, "html"),
-      html,
-      "text/html;charset=utf-8",
+      new Blob([html], { type: "text/html;charset=utf-8" }),
     );
     setHtmlJob(null);
     setExporting(false);
@@ -113,6 +126,67 @@ export default function ShareSelectionBar({
       });
     } catch {
       handleExportError();
+    }
+  }
+
+  function handleCardBlob(blob: Blob) {
+    const file = new File([blob], exportFilename(title, "png"), {
+      type: "image/png",
+    });
+    setCard({ file, url: URL.createObjectURL(file) });
+    setCardJob(null);
+    setExporting(false);
+  }
+
+  function handleCardTooLong() {
+    setCardJob(null);
+    setExporting(false);
+    toast.add({ type: "error", title: t("imageTooLong") });
+  }
+
+  function handleCardError() {
+    setCardJob(null);
+    handleExportError();
+  }
+
+  async function handleImage() {
+    setExporting(true);
+    try {
+      setCardJob({
+        title,
+        assistantName,
+        assistantIcon,
+        messages: await inlineImages(
+          buildShareMessages(messages, { includeAttachments }),
+        ),
+      });
+    } catch {
+      handleExportError();
+    }
+  }
+
+  async function handleZip() {
+    setExporting(true);
+    try {
+      const blob = await buildShareZip({
+        title,
+        assistantName,
+        messages,
+        includeAttachments,
+        labels,
+      });
+      const file = new File([blob], exportFilename(title, "zip"), {
+        type: "application/zip",
+      });
+      if (canShareFile(file)) {
+        setZipFile(file);
+      } else {
+        await saveBlob(file.name, file);
+      }
+    } catch {
+      toast.add({ type: "error", title: t("exportFailed") });
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -174,15 +248,29 @@ export default function ShareSelectionBar({
               >
                 {t("exportHtml")}
               </DropdownMenuItem>
+              <DropdownMenuItem
+                className="whitespace-nowrap"
+                onClick={() => void handleZip()}
+              >
+                {t("exportZip")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="whitespace-nowrap"
+                onClick={() => void handleImage()}
+              >
+                {t("exportImage")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
-            type="button"
-            disabled={empty}
-            onClick={() => setLinkOpen(true)}
-          >
-            {t("createLink")}
-          </Button>
+          {local ? null : (
+            <Button
+              type="button"
+              disabled={empty}
+              onClick={() => setLinkOpen(true)}
+            >
+              {t("createLink")}
+            </Button>
+          )}
           <Button type="button" variant="ghost" onClick={onCancel}>
             {t("cancel")}
           </Button>
@@ -195,6 +283,27 @@ export default function ShareSelectionBar({
         groupIds={messages.map((message) => shareKeyOf(message))}
         includeAttachments={includeAttachments}
       />
+      {zipFile ? (
+        <ExportResultDialog file={zipFile} onClose={() => setZipFile(null)} />
+      ) : null}
+      {card ? (
+        <ExportResultDialog
+          file={card.file}
+          previewUrl={card.url}
+          onClose={() => {
+            URL.revokeObjectURL(card.url);
+            setCard(null);
+          }}
+        />
+      ) : null}
+      {cardJob ? (
+        <ImageCardHost
+          job={cardJob}
+          onBlob={handleCardBlob}
+          onTooLong={handleCardTooLong}
+          onError={handleCardError}
+        />
+      ) : null}
       {htmlJob ? (
         <HtmlExportHost
           job={htmlJob}

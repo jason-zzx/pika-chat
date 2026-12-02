@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 
 import DemoEntry from "@/components/auth/DemoEntry";
 import SignInForm from "@/components/auth/SignInForm";
+import { safeShareReturnPath } from "@/lib/share/return-path";
 import { getInstanceState } from "@/server/services/instance-settings.service";
 
 export const generateMetadata = async (): Promise<Metadata> => ({
@@ -13,7 +14,7 @@ export const generateMetadata = async (): Promise<Metadata> => ({
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string }>;
+  searchParams: Promise<{ admin?: string; next?: string }>;
 }) {
   const state = await getInstanceState();
   if (state.needsSetup) {
@@ -31,7 +32,10 @@ export default async function SignInPage({
       {showDemoEntry ? (
         <DemoEntry />
       ) : (
-        <SignInForm allowRegistration={state.allowRegistration} />
+        <SignInForm
+          allowRegistration={state.allowRegistration}
+          next={safeShareReturnPath(params.next)}
+        />
       )}
     </main>
   );

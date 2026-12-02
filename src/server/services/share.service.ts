@@ -4,10 +4,14 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-
 
 import { FILE_URL_PREFIX } from "@/lib/files/media-types";
 import { newShortId } from "@/lib/id";
-import type { CreateShareInput, ShareSummary } from "@/lib/schemas/share";
+import type {
+  CreateShareInput,
+  ShareSummary,
+  ShareVisibility,
+} from "@/lib/schemas/share";
 import { buildShareMessages } from "@/lib/share/content";
 import { shareKeyOf } from "@/lib/share/selection";
-import type { Actor } from "@/server/auth/actor";
+import { type Actor, resolveActor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
 import {
   assistants,
@@ -17,6 +21,7 @@ import {
   topics,
 } from "@/server/db/schema";
 import { insertWithShortId } from "@/server/db/short-id-insert";
+import { isDemoMode, isLocalMode } from "@/server/env";
 import { AppError } from "@/server/errors";
 import { deleteFilesIfUnreferenced } from "@/server/files/file.service";
 import { logger } from "@/server/logger";
@@ -28,10 +33,22 @@ const EXPIRY_DAYS = { "7d": 7, "30d": 30 } as const;
 const liveShare = (now: Date) =>
   or(isNull(shares.expiresAt), gt(shares.expiresAt, now));
 
+const summaryColumns = {
+  id: shares.id,
+  title: shares.title,
+  messageCount: shares.messageCount,
+  createdAt: shares.createdAt,
+  expiresAt: shares.expiresAt,
+  visibility: shares.visibility,
+};
+
 export async function createShare(
   input: CreateShareInput,
   actor: Actor,
 ): Promise<ShareSummary> {
+  if (isLocalMode()) {
+    throw new AppError("FORBIDDEN", 403, "share.localMode");
+  }
   const db = getDb();
   const topic = db
     .select({
@@ -70,6 +87,7 @@ export async function createShare(
       ),
     ),
   ];
+  const visibility = isDemoMode() ? "public" : input.visibility;
   const now = new Date();
   const expiresIn = actor.isGuest ? "7d" : input.expiresIn;
   const expiresAt =
@@ -102,6 +120,7 @@ export async function createShare(
                 ),
               })),
               messageCount: built.length,
+              visibility,
               createdAt: now,
               expiresAt,
             })
@@ -118,6 +137,7 @@ export async function createShare(
         messageCount: built.length,
         createdAt: now,
         expiresAt,
+        visibility,
       };
     },
     { behavior: "immediate" },
@@ -126,16 +146,39 @@ export async function createShare(
 
 export async function listShares(actor: Actor): Promise<ShareSummary[]> {
   return getDb()
-    .select({
-      id: shares.id,
-      title: shares.title,
-      messageCount: shares.messageCount,
-      createdAt: shares.createdAt,
-      expiresAt: shares.expiresAt,
-    })
+    .select(summaryColumns)
     .from(shares)
     .where(and(eq(shares.userId, actor.userId), liveShare(new Date())))
     .orderBy(desc(shares.createdAt), desc(shares.id));
+}
+
+export async function setShareVisibility(
+  id: string,
+  visibility: ShareVisibility,
+  actor: Actor,
+): Promise<ShareSummary> {
+  if (isLocalMode()) {
+    throw new AppError("FORBIDDEN", 403, "share.localMode");
+  }
+  if (isDemoMode()) {
+    throw new AppError("FORBIDDEN", 403, "share.visibilityLocked");
+  }
+  const row = getDb()
+    .update(shares)
+    .set({ visibility })
+    .where(
+      and(
+        eq(shares.id, id),
+        eq(shares.userId, actor.userId),
+        liveShare(new Date()),
+      ),
+    )
+    .returning(summaryColumns)
+    .get();
+  if (!row) {
+    throw new AppError("NOT_FOUND", 404, "share.notFound");
+  }
+  return row;
 }
 
 export async function revokeShare(id: string, actor: Actor): Promise<void> {
@@ -166,7 +209,17 @@ export async function revokeShare(id: string, actor: Actor): Promise<void> {
   await deleteFilesIfUnreferenced(fileIds, actor);
 }
 
-/** No actor: the link itself is the capability. */
+/** The single visibility rule for every public boundary (page, API, shared
+ * file): `instance` shares need a signed-in session, any session. */
+export async function canViewShare(
+  visibility: ShareVisibility,
+  headers: Headers,
+): Promise<boolean> {
+  return visibility === "public" || (await resolveActor(headers)) !== null;
+}
+
+/** No actor: the link is the capability for public shares; callers gate
+ * `instance` shares with `canViewShare`. */
 export function getPublicShare(id: string) {
   return (
     getDb()
@@ -178,6 +231,7 @@ export function getPublicShare(id: string) {
         messages: shares.messages,
         createdAt: shares.createdAt,
         expiresAt: shares.expiresAt,
+        visibility: shares.visibility,
       })
       .from(shares)
       .where(and(eq(shares.id, id), liveShare(new Date())))
@@ -189,7 +243,7 @@ export function getPublicShare(id: string) {
 export function getSharedFile(shareId: string, fileId: string) {
   return (
     getDb()
-      .select({ file: files })
+      .select({ file: files, visibility: shares.visibility })
       .from(shareFileRefs)
       .innerJoin(shares, eq(shares.id, shareFileRefs.shareId))
       .innerJoin(files, eq(files.id, shareFileRefs.fileId))
@@ -200,7 +254,7 @@ export function getSharedFile(shareId: string, fileId: string) {
           liveShare(new Date()),
         ),
       )
-      .get()?.file ?? null
+      .get() ?? null
   );
 }
 

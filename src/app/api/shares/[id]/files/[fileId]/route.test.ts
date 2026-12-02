@@ -1,14 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSharedFile, isS3DirectAccessEnabled, getFileStorage } = vi.hoisted(
-  () => ({
+const { getSharedFile, isS3DirectAccessEnabled, getFileStorage, resolveActor } =
+  vi.hoisted(() => ({
     getSharedFile: vi.fn(),
     isS3DirectAccessEnabled: vi.fn(),
     getFileStorage: vi.fn(),
-  }),
-);
+    resolveActor: vi.fn(),
+  }));
 
-vi.mock("@/server/services/share.service", () => ({ getSharedFile }));
+vi.mock("@/server/auth/actor", () => ({ resolveActor }));
+// The real visibility rule, running against the mocked `resolveActor`.
+vi.mock("@/server/services/share.service", async (importOriginal) => ({
+  canViewShare: (
+    await importOriginal<typeof import("@/server/services/share.service")>()
+  ).canViewShare,
+  getSharedFile,
+}));
 vi.mock("@/server/files/limits", () => ({
   isS3DirectAccessEnabled,
   maxFileBytes: vi.fn(),
@@ -35,7 +42,8 @@ const createPresignedGet = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getSharedFile.mockReturnValue(FILE);
+  getSharedFile.mockReturnValue({ file: FILE, visibility: "public" });
+  resolveActor.mockResolvedValue(null);
   isS3DirectAccessEnabled.mockReturnValue(false);
   storageGet.mockResolvedValue(Buffer.from("png"));
   createPresignedGet.mockResolvedValue("https://s3.test/signed-get");
@@ -70,6 +78,31 @@ describe("GET /api/shares/[id]/files/[fileId]", () => {
     });
     expect(storageGet).not.toHaveBeenCalled();
     expect(createPresignedGet).not.toHaveBeenCalled();
+  });
+
+  it("answers 401 for an instance share without a session, storage untouched", async () => {
+    getSharedFile.mockReturnValue({ file: FILE, visibility: "instance" });
+
+    const response = await GET(
+      new Request("http://test/api/shares/shr_1/files/file-1"),
+      context("shr_1", "file-1"),
+    );
+
+    expect(response.status).toBe(401);
+    expect(storageGet).not.toHaveBeenCalled();
+    expect(createPresignedGet).not.toHaveBeenCalled();
+  });
+
+  it("serves an instance share file to a signed-in session", async () => {
+    getSharedFile.mockReturnValue({ file: FILE, visibility: "instance" });
+    resolveActor.mockResolvedValue({ userId: "user-2", role: "user" });
+
+    const response = await GET(
+      new Request("http://test/api/shares/shr_1/files/file-1"),
+      context("shr_1", "file-1"),
+    );
+
+    expect(response.status).toBe(200);
   });
 
   it("redirects to a presigned GET under direct access", async () => {

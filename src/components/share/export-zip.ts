@@ -1,0 +1,73 @@
+import type { ChatFilePart, ChatUIMessage } from "@/lib/schemas/chat";
+import { buildShareMessages, sharesToMarkdown } from "@/lib/share/content";
+
+import { exportFilename } from "./export-html";
+
+/** One archive name per distinct file URL: original name with illegal
+ * characters replaced, numbered case-insensitively on collisions
+ * (`a.png`, `a (2).png`). */
+export function assignZipNames(
+  files: { url: string; filename?: string }[],
+): Map<string, string> {
+  const names = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const file of files) {
+    if (names.has(file.url)) {
+      continue;
+    }
+    const clean =
+      (file.filename ?? "")
+        .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+        .trim()
+        .replace(/^\.+/, "")
+        .slice(0, 120) || "file";
+    const dot = clean.lastIndexOf(".");
+    const stem = dot > 0 ? clean.slice(0, dot) : clean;
+    const extension = dot > 0 ? clean.slice(dot) : "";
+    let name = clean;
+    for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
+      name = `${stem} (${n})${extension}`;
+    }
+    taken.add(name.toLowerCase());
+    names.set(file.url, name);
+  }
+  return names;
+}
+
+export async function buildShareZip(input: {
+  title: string;
+  assistantName: string;
+  messages: ChatUIMessage[];
+  includeAttachments: boolean;
+  labels: { you: string; sources: string; attachmentOmitted: string };
+}): Promise<Blob> {
+  const messages = buildShareMessages(input.messages, {
+    includeAttachments: input.includeAttachments,
+  });
+  const fileParts = messages.flatMap((message) =>
+    message.parts.filter((part): part is ChatFilePart => part.type === "file"),
+  );
+  const names = assignZipNames(fileParts);
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  zip.file(
+    exportFilename(input.title, "md"),
+    sharesToMarkdown({
+      title: input.title,
+      assistantName: input.assistantName,
+      messages,
+      fileHref: (part) => `files/${encodeURI(names.get(part.url) ?? "")}`,
+      labels: input.labels,
+    }),
+  );
+  await Promise.all(
+    [...names].map(async ([url, name]) => {
+      const response = await fetch(`${url}?relay=1`);
+      if (!response.ok) {
+        throw new Error(`file fetch failed: ${response.status}`);
+      }
+      zip.file(`files/${name}`, await response.blob());
+    }),
+  );
+  return zip.generateAsync({ type: "blob" });
+}

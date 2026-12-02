@@ -410,7 +410,27 @@
         "copy": "复制链接",
         "copied": "已复制",
         "open": "打开",
-        "snapshotNote": "链接内容为创建时的快照，之后对话的修改不会影响它。"
+        "snapshotNote": "链接内容为创建时的快照，之后对话的修改不会影响它。",
+        "visibilityLabel": "谁可以查看",
+        "visibilityPublic": "任何拿到链接的人",
+        "visibilityInstance": "仅本实例的登录用户",
+        "share": "分享",
+        "qrLabel": "分享链接二维码"
+      },
+      "exportZip": "下载 ZIP（Markdown + 附件）",
+      "cardFooter": "Pika Chat",
+      "exportImage": "下载图片",
+      "imageTooLong": "内容太长，请减少选择的消息",
+      "Result": {
+        "imageTitle": "图片已生成",
+        "imageDescription": "保存图片、复制，或分享给其他应用。",
+        "copy": "复制",
+        "copied": "已复制",
+        "zipTitle": "ZIP 已生成",
+        "zipDescription": "保存压缩包，或分享给其他应用。",
+        "save": "保存",
+        "share": "分享",
+        "close": "关闭"
       }
     }
   },
@@ -581,7 +601,7 @@
     },
     "Shares": {
       "title": "我的分享",
-      "description": "管理你从对话创建的公开链接。",
+      "description": "管理你从对话创建的分享链接。",
       "loading": "加载中…",
       "emptyTitle": "还没有分享链接",
       "emptyDescription": "在对话中选择消息并点击“创建链接”即可分享快照。",
@@ -596,7 +616,14 @@
       "revoking": "撤销中…",
       "cancel": "取消",
       "revokeTitle": "撤销“{title}”？",
-      "revokeDescription": "链接将立即失效，且无法恢复。"
+      "revokeDescription": "链接将立即失效，且无法恢复。",
+      "visibilityInstance": "仅本实例用户",
+      "makeInstance": "改为仅本实例可见",
+      "makePublic": "改为公开",
+      "share": "分享",
+      "qr": "二维码",
+      "qrTitle": "二维码",
+      "qrDescription": "扫码打开此分享链接。"
     }
   },
   "Assistant": {
@@ -865,7 +892,10 @@
     },
     "share": {
       "notFound": "链接不存在或已失效",
-      "empty": "请至少选择一条可分享的消息"
+      "empty": "请至少选择一条可分享的消息",
+      "localMode": "本地使用时不支持链接分享",
+      "visibilityLocked": "此实例不支持修改可见范围",
+      "signInRequired": "请登录后查看此分享"
     },
     "topic": {
       "notFound": "话题不存在",
@@ -998,7 +1028,8 @@
       "compress": "无法压缩上下文",
       "createShare": "无法创建链接",
       "loadShares": "无法加载分享链接",
-      "revokeShare": "无法撤销链接"
+      "revokeShare": "无法撤销链接",
+      "updateShareVisibility": "无法修改可见范围"
     }
   },
   "Validation": {
@@ -1014,6 +1045,9 @@
   "SharePage": {
     "footer": "打开 Pika Chat",
     "notFoundTitle": "链接不存在或已失效",
-    "notFoundDescription": "它可能已被撤销或已过期。"
+    "notFoundDescription": "它可能已被撤销或已过期。",
+    "signInRequiredTitle": "此分享仅本实例用户可见",
+    "signInRequiredDescription": "登录后即可查看此对话。",
+    "signIn": "登录"
   }
 }

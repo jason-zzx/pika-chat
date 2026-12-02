@@ -40,7 +40,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   { href: "/settings/models", labelKey: "settingsNav.models", icon: SparklesIcon },
   { href: "/settings/account", labelKey: "settingsNav.account", icon: ShieldCheckIcon, memberOnly: true, remoteOnly: true },
   { href: "/settings/files", labelKey: "settingsNav.files", icon: FolderOpenIcon },
-  { href: "/settings/shares", labelKey: "settingsNav.shares", icon: Share2Icon },
+  { href: "/settings/shares", labelKey: "settingsNav.shares", icon: Share2Icon, remoteOnly: true },
   { href: "/settings/providers", labelKey: "settingsNav.providers", icon: BlocksIcon, memberOnly: true },
   { href: "/settings/search", labelKey: "settingsNav.search", icon: GlobeIcon, memberOnly: true },
   { href: "/settings/users", labelKey: "settingsNav.users", icon: UsersIcon, staffOnly: true },
