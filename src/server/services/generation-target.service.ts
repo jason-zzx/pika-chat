@@ -134,13 +134,10 @@ export function lockTopicAndAssertDeletable(
   messageId: string,
 ): void {
   const active = lockTopicAndFindActive(tx, topicId);
-  if (!active) {
-    return;
-  }
-  if (active.assistantMessageId === messageId) {
+  if (active?.assistantMessageId === messageId) {
     throw new AppError("CONFLICT", 409, "generation.messageGenerating");
   }
-  if (!getLiveGeneration(active.id)?.contextSent) {
+  if (active && !getLiveGeneration(active.id)?.contextSent) {
     throw new AppError("CONFLICT", 409, "generation.contextPending");
   }
 }

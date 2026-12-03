@@ -856,9 +856,7 @@ export default function MessageList({
                 onRegenerate={selection ? undefined : onRegenerate}
                 // The version being generated cannot be deleted while it runs.
                 onDelete={selection || rowStreaming ? undefined : onDelete}
-                onDeleteRegenerate={
-                  selection || rowStreaming ? undefined : onDeleteRegenerate
-                }
+                onDeleteRegenerate={selection ? undefined : onDeleteRegenerate}
                 onSelectVersion={selection ? undefined : onSelectVersion}
                 onTranslate={selection ? undefined : onTranslate}
                 onEditImage={selection ? undefined : onEditImage}
