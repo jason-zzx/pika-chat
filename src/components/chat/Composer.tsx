@@ -75,6 +75,7 @@ type ComposerProps = {
   onAssistantChange?: (assistantId: string) => void;
   showAssistantPicker: boolean;
   inFlight: boolean;
+  locked: boolean;
   modelPickerDisabled?: boolean;
   canSend: boolean;
   onSend: () => void;
@@ -113,6 +114,7 @@ export default function Composer({
   onAssistantChange,
   showAssistantPicker,
   inFlight,
+  locked,
   modelPickerDisabled = false,
   canSend,
   onSend,
@@ -199,7 +201,7 @@ export default function Composer({
   }
 
   function addFiles(files: FileList | null) {
-    if (inFlight || !files || files.length === 0 || !onAddFiles) {
+    if (locked || !files || files.length === 0 || !onAddFiles) {
       return;
     }
     onAddFiles(Array.from(files));
@@ -233,7 +235,7 @@ export default function Composer({
                 <AttachmentChip
                   key={attachment.id}
                   attachment={attachment}
-                  disabled={inFlight}
+                  disabled={locked}
                   onRemove={() => onRemoveAttachment?.(attachment.id)}
                   onRetry={() => onRetryAttachment?.(attachment.id)}
                 />
@@ -245,7 +247,7 @@ export default function Composer({
               text={quote.text}
               onJump={() => onQuoteJump?.(quote)}
               onRemove={onRemoveQuote}
-              disabled={inFlight}
+              disabled={locked}
               className="mx-3 mt-2"
             />
           ) : null}
@@ -258,7 +260,7 @@ export default function Composer({
               onChange={(event) => handleDraftChange(event.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              disabled={inFlight}
+              disabled={locked}
               rows={MIN_ROWS}
               className={cn(
                 "field-sizing-content flex-1 resize-none overflow-y-auto border-0 bg-transparent leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent",
@@ -299,7 +301,7 @@ export default function Composer({
               type="button"
               tabIndex={-1}
               aria-hidden="true"
-              disabled={inFlight}
+              disabled={locked}
               className="absolute inset-0 cursor-text rounded-b-2xl focus:outline-none disabled:cursor-default"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => textareaRef.current?.focus()}
@@ -309,13 +311,13 @@ export default function Composer({
                 <AssistantPicker
                   value={assistantId}
                   onChange={onAssistantChange}
-                  disabled={inFlight}
+                  disabled={locked}
                 />
               ) : null}
               <ModelPicker
                 value={model}
                 onChange={onModelChange}
-                disabled={inFlight || modelPickerDisabled}
+                disabled={locked || modelPickerDisabled}
                 iconOnly
               />
               {onAddFiles && attachmentsEnabled ? (
@@ -334,7 +336,7 @@ export default function Composer({
                         // bg-background).
                         className={cn(TOOLBAR_ICON_BUTTON_CLASS, "bg-transparent")}
                         aria-label={tFiles("attach")}
-                        disabled={inFlight || attachmentCapReached}
+                        disabled={locked || attachmentCapReached}
                         onClick={() => fileInputRef.current?.click()}
                       />
                     }
@@ -355,13 +357,13 @@ export default function Composer({
                   />
                 </>
               ) : null}
-              {imageMode ? null : <SearchModePicker disabled={inFlight} />}
+              {imageMode ? null : <SearchModePicker disabled={locked} />}
               {!imageMode && selected?.reasoning ? (
                 <ReasoningEffortSelect
                   options={selected.reasoningOptions}
                   value={reasoningEffort}
                   onChange={onReasoningEffortChange}
-                  disabled={inFlight}
+                  disabled={locked}
                 />
               ) : null}
             </div>
@@ -371,7 +373,7 @@ export default function Composer({
                   capability={imageCapabilityFor(selected.modelId)}
                   value={imageParams}
                   onChange={onImageParamsChange}
-                  disabled={inFlight}
+                  disabled={locked}
                 />
               ) : null}
               {onCompress ? (

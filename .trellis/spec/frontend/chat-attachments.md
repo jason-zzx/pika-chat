@@ -98,11 +98,16 @@ a referenced attachment staged via `stageReference` has no local `File`),
   revoked right after mount and the preview renders broken).
 - **Links open `/api/files/<id>` in a new tab**, authenticated by the session
   cookie. Do not use `next/image` (it would proxy and resize).
-- **Drop zone is inert while a turn streams**: the composer refuses input in
-  flight (paperclip, textarea, drop handler), so the overlay must not appear
-  either — never invite a drop that would be silently ignored. The overlay is
-  decorative and `aria-hidden`; the labelled attach button is the accessible
-  path.
+- **The composer stays usable while a turn streams**: text, attachments,
+  quote and settings pickers can prepare the next message during a reply;
+  only sending waits (`inFlight` keeps Stop and blocks Enter/submit). The one
+  exception is a new topic's first send before `data-topic`
+  (`composerLocked = inFlight && activeTopicId === undefined`): the draft key
+  retires when the topic id arrives, so everything keyed by it — paperclip,
+  textarea, chips, pickers, and the drop handler — stays locked and the
+  overlay must not appear either; never invite a drop that would be silently
+  ignored. The overlay is decorative and `aria-hidden`; the labelled attach
+  button is the accessible path.
 
 ### 4. Validation & Error Matrix
 

@@ -728,7 +728,8 @@ describe("ChatView attachment drop zone", () => {
     expect(attachmentMocks.addFiles).not.toHaveBeenCalled();
   });
 
-  it("does not invite a drop while a turn is in flight", () => {
+  it("refuses a drop during a new topic's first send until the topic exists", () => {
+    vi.mocked(listTopicMessages).mockResolvedValue({ messages: [] });
     captured.status = "streaming";
     try {
       const { container } = renderChatView({ assistantId: "a1" });
@@ -742,6 +743,19 @@ describe("ChatView attachment drop zone", () => {
         dataTransfer: { types: ["Files"], files: [file] },
       });
       expect(attachmentMocks.addFiles).not.toHaveBeenCalled();
+
+      act(() => {
+        captured.onData?.({
+          type: "data-topic",
+          data: { topicId: "t1", streamId: "s1" },
+        });
+      });
+      fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"] } });
+      expect(screen.getByText("Release to attach files")).toBeInTheDocument();
+      fireEvent.drop(root, {
+        dataTransfer: { types: ["Files"], files: [file] },
+      });
+      expect(attachmentMocks.addFiles).toHaveBeenCalledWith([file]);
     } finally {
       captured.status = "ready";
     }

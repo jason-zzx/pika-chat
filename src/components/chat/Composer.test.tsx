@@ -30,8 +30,18 @@ vi.mock("@/lib/api/search-provider", () => ({
   reorderSearchProviders: vi.fn(),
 }));
 
+const llama: AvailableModel = {
+  configId: "cfg",
+  configName: "my-keys",
+  modelId: "local-llama",
+  provenance: "own",
+  ownerName: null,
+  ...defaultModelMetadata(),
+};
+
 function renderComposer(options?: {
   inFlight?: boolean;
+  locked?: boolean;
   canSend?: boolean;
   draft?: string;
   models?: AvailableModel[];
@@ -67,6 +77,7 @@ function renderComposer(options?: {
           onAssistantChange={() => undefined}
           showAssistantPicker={options?.showAssistantPicker ?? false}
           inFlight={options?.inFlight ?? false}
+          locked={options?.locked ?? false}
           canSend={options?.canSend ?? true}
           onSend={onSend}
           onStop={onStop}
@@ -207,6 +218,46 @@ describe("Composer", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the composer editable while a turn is in flight but not locked", async () => {
+    const { onSend } = renderComposer({
+      inFlight: true,
+      canSend: true,
+      models: [llama],
+    });
+
+    const textarea = screen.getByRole("textbox", { name: "Message" });
+    expect(textarea).toBeEnabled();
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "local-llama" })).toBeEnabled(),
+    );
+    expect(screen.getByRole("button", { name: "Attach files" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Web search mode: Off" }),
+    ).toBeEnabled();
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("disables the composer controls while it is locked", async () => {
+    renderComposer({
+      inFlight: true,
+      locked: true,
+      canSend: false,
+      models: [llama],
+    });
+
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Attach files" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Web search mode: Off" }),
+    ).toBeDisabled();
+    // The trigger is named after the model only once the list has loaded, so
+    // this is the lock, not the pending model query, keeping it disabled.
+    expect(
+      await screen.findByRole("button", { name: "local-llama" }),
+    ).toBeDisabled();
+  });
+
   it("keeps the model picker on the send row inside the composer box", () => {
     renderComposer();
 
@@ -222,7 +273,7 @@ describe("Composer", () => {
   });
 
   it("matches the composer shell fill while a turn is in flight", () => {
-    renderComposer({ inFlight: true, canSend: false });
+    renderComposer({ inFlight: true, locked: true, canSend: false });
 
     const textarea = screen.getByRole("textbox", { name: "Message" });
     expect(textarea).toHaveClass("disabled:bg-transparent");
@@ -996,8 +1047,8 @@ describe("Composer attachments", () => {
     expect(textarea).toHaveFocus();
   });
 
-  it("does not focus the message input when clicking blank toolbar space while in flight", () => {
-    renderComposer({ inFlight: true });
+  it("does not focus the message input when clicking blank toolbar space while locked", () => {
+    renderComposer({ inFlight: true, locked: true });
 
     const textarea = screen.getByRole("textbox", { name: "Message" });
     const stopButton = screen.getByRole("button", { name: "Stop" });

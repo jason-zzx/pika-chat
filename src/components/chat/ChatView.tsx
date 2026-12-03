@@ -1003,6 +1003,8 @@ export default function ChatView({
     status === "streaming" ||
     manualRegen ||
     serverActive;
+  // The first send of a new topic: its draft key retires on `data-topic`.
+  const composerLocked = inFlight && activeTopicId === undefined;
   // Only `ready` attachments are sent; while anything is uploading (or failed)
   // sending is held back so the user never silently drops an attachment.
   const readyAttachments = attachments.filter(
@@ -1044,7 +1046,7 @@ export default function ChatView({
     seededModel.current = key;
     setPickedModel(pick);
     setDefaultModelError(null);
-    if (!pick || !resolvedAssistantId || inFlight) {
+    if (!pick || !resolvedAssistantId) {
       return;
     }
     const stored = pairFromIds(
@@ -1673,11 +1675,11 @@ export default function ChatView({
       return;
     }
     event.preventDefault();
-    // The composer is inert while a turn streams (paperclip, textarea and the
-    // drop handler itself all refuse input), so do not invite a drop that
-    // would be silently ignored. Image models without imageInput take no
-    // attachments either.
-    if (inFlight || !sendsAttachments) {
+    // The composer is inert only during a new topic's first send (its draft
+    // key retires on `data-topic`), so do not invite a drop that would be
+    // silently ignored. Image models without imageInput take no attachments
+    // either.
+    if (composerLocked || !sendsAttachments) {
       return;
     }
     dragDepthRef.current += 1;
@@ -1709,7 +1711,7 @@ export default function ChatView({
     event.preventDefault();
     dragDepthRef.current = 0;
     setDragActive(false);
-    if (inFlight || !sendsAttachments) {
+    if (composerLocked || !sendsAttachments) {
       return;
     }
     const files = event.dataTransfer.files;
@@ -2107,6 +2109,7 @@ export default function ChatView({
           onAssistantChange={setRecentAssistantId}
           showAssistantPicker={showAssistantPicker}
           inFlight={inFlight}
+          locked={composerLocked}
           modelPickerDisabled={
             setAssistantDefault.isPending ||
             (!resolvedAssistantId && tree.isPending)
