@@ -89,7 +89,7 @@ describe("generation admission", () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 
-  it("allows one active turn per topic but not per account, and refuses context changes while active", async () => {
+  it("allows one active turn per topic but not per account, and guards its context while active", async () => {
     const { actor, assistantId, topicId } = await seedChat(unreachableProvider);
     const topicB = await createTopicForChat(
       { assistantId },
@@ -97,21 +97,31 @@ describe("generation admission", () => {
       "New topic",
     );
 
-    await admitPrepared(preparedTurn({ assistantId, topicId, userMessageId: "u-a1" }), actor);
+    const admitted = await admitPrepared(
+      preparedTurn({ assistantId, topicId, userMessageId: "u-a1" }),
+      actor,
+    );
     await expect(
       admitPrepared(preparedTurn({ assistantId, topicId, userMessageId: "u-a2" }), actor),
     ).rejects.toMatchObject({ status: 409, messageKey: "generation.topicBusy" });
     expect(
       await db.select().from(chatMessages).where(eq(chatMessages.topicId, topicId)),
     ).toHaveLength(2);
-    // Deleting, switching versions or manually compressing would change the
-    // context the active turn was planned against.
+    // A queued turn has not read its frozen history yet: deleting from it
+    // would silently change the context. The version being generated is
+    // never deletable while it runs.
     await expect(
       deleteMessage({ topicId, messageId: "u-a1" }, actor),
-    ).rejects.toMatchObject({ status: 409 });
+    ).rejects.toMatchObject({ status: 409, messageKey: "generation.contextPending" });
     await expect(
-      selectMessageVersion({ topicId, messageId: "u-a1" }, actor),
-    ).rejects.toMatchObject({ status: 409 });
+      deleteMessage(
+        { topicId, messageId: admitted.generation.assistantMessageId ?? "" },
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 409, messageKey: "generation.messageGenerating" });
+    // Version selection never touches a turn's context (it loads its frozen
+    // history by id), so it stays available.
+    await selectMessageVersion({ topicId, messageId: "u-a1" }, actor);
     const { handle } = await requireModelForActor(
       { providerConfigId: "cfg-local", modelId: "gpt-4o" },
       actor,

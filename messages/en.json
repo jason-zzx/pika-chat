@@ -967,6 +967,8 @@
       "requestClockAhead": "This request's timestamp is ahead of the server (server time {serverTime})",
       "invalidRequestId": "Invalid request id",
       "topicBusy": "This conversation is still generating a reply",
+      "contextPending": "The reply is still being prepared; try again in a moment",
+      "messageGenerating": "This version is still being generated; stop it first",
       "contextChanged": "This conversation changed while the reply was starting; try again",
       "interrupted": "Generation was interrupted by a server restart",
       "notRunning": "The reply is not running on this server; retry in a moment"

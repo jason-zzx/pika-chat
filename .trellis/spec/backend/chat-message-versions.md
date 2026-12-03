@@ -96,8 +96,11 @@ getting the invariants wrong corrupts what the model sees as context.
   (even when the clicked target was an older version). An accepted edit is
   **not rolled back** on inference failure; the assistant version becomes
   failed. See [Chat Generation Lifecycle](./chat-generation-lifecycle.md).
-- Active topics reject generate/edit/delete-message/select/manual-compress
-  across tabs and API callers with 409; different topics remain independent.
+- Active topics reject generate/edit/manual-compress across tabs and API
+  callers with 409; different topics remain independent. Select stays
+  available during a turn (including the generating group); delete is refused
+  only for the generating version and until the turn has sent its context —
+  see [Chat Generation Lifecycle](./chat-generation-lifecycle.md).
 - The regenerate stream carries no `data-topic` chunk: the client reads
   the stream id from the `x-pika-stream-id` response header instead.
   Stop reuses `POST /api/chat/stop`.
@@ -176,7 +179,22 @@ getting the invariants wrong corrupts what the model sees as context.
   client composition of DELETE then regenerate, and a failed regenerate
   never rolls back the delete.
 - `inFlight` covers both the chat stream and a regen stream so the
-  composer locks during either.
+  composer locks during either. Regenerate/edit/delete-and-regenerate still
+  gate on `canActOnMessages` (idle); delete/select gate on
+  `canMutateMessages`, which during a turn only waits until the chat holds
+  the generating version under its server id (`serverGeneration.
+  assistantMessageId`, not the regen placeholder). The streaming row has no
+  delete entries.
+- **Mid-turn resync** (`resyncAfterMutation`, `live-history.ts`): while a
+  stream writes into the chat (`hasLiveChat`) the seed guard blocks reseeds,
+  so delete/select fetch the history and `mergeLiveHistory` takes every row
+  from the server except the live version, whose local copy wins. When the
+  generating group now shows another version, the live copy is still kept
+  (appended): both writers find it by id — the SDK would append a missing
+  message and the regen loop would write over its target row.
+  `visibleLiveHistory` hides a live version whose group has another row and
+  otherwise overrides its stream-captured `versionIds` with the server
+  history's. The turn's teardown reseed restores the canonical view.
 
 ### 5. Validation & Error Matrix
 
@@ -193,6 +211,9 @@ getting the invariants wrong corrupts what the model sees as context.
 - Two consecutive user messages (answer deleted): regenerating the
   earlier one creates a **new** slot rather than hijacking the next
   user message's answer — the "immediately following" rule.
+- Delete while the topic's turn has not sent its context → 409
+  `generation.contextPending`; delete the generating version → 409
+  `generation.messageGenerating`.
 - Regenerate with an `edit` payload on a non-user target →
   `VALIDATION_FAILED` `message.editTargetNotUser`, nothing written.
 - `edit` with a foreign/forged file id → `resolveOwnedFileParts` 4xx

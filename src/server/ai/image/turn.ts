@@ -237,6 +237,7 @@ export async function runImageTurn(
       // The start chunk carries the assistant row id, so a reconnecting
       // client replays into that same message (B6 + chat task §6).
       writer.write({ type: "start", messageId });
+      hooks.onContextSent();
       const result = await generateImageForEndpoint(
         handle.endpoint,
         modelId,

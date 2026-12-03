@@ -31,6 +31,12 @@ export type LiveGeneration = {
   /** Set once the target was deleted: late output is dropped, not applied. */
   discarded: boolean;
   /**
+   * The turn's context is in memory and its model request is being issued:
+   * deleting a history message can no longer change this answer, so the
+   * topic accepts deletes again (except the version being generated).
+   */
+  contextSent: boolean;
+  /**
    * The terminal chunk (finish/abort/error) held back until the final content is
    * committed, so a client never sees a turn finish before it is saved.
    */
@@ -64,6 +70,7 @@ export function createLiveGeneration(input: {
     subscribers: new Set(),
     status: "running",
     discarded: false,
+    contextSent: false,
     pendingTerminal: null,
     settled,
     markSettled,

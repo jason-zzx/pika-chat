@@ -49,6 +49,7 @@ import { usePikaNative } from "@/hooks/use-pika-native";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import {
   deleteTopicMessage,
+  listTopicMessages,
   regenerateTopicMessage,
   selectMessageVersion,
   stopChatStream,
@@ -123,6 +124,7 @@ import {
   type RegenPlaceholderPlan,
   type RegenerateTargetRef,
 } from "./regenerate-stream";
+import { mergeLiveHistory, visibleLiveHistory } from "./live-history";
 import {
   findAvailableModel,
   pairFromIds,
@@ -710,7 +712,9 @@ export default function ChatView({
     }
     if (
       isFollowingGeneration(chatId, serverGenerationId) &&
-      (status === "submitted" || status === "streaming")
+      // Also a regenerate loop that outlived the view that started it: it
+      // still consumes the turn into this chat.
+      hasLiveChat(chatId)
     ) {
       // Already attached. A local error — a dropped connection, not a failed
       // turn — falls through and re-attempts: the generation target survived
@@ -1025,6 +1029,14 @@ export default function ChatView({
   // themselves (a user without providers must still be able to delete).
   const canActOnMessages =
     !inFlight && Boolean(activeTopicId) && (!topicId || history.isSuccess);
+  // The version the server is generating. Delete/select stay available during
+  // a turn (the server locks only this version, and deletes until the context
+  // is sent), once this view holds the version under its server id.
+  const liveMessageId = serverGeneration?.assistantMessageId ?? undefined;
+  const canMutateMessages =
+    Boolean(activeTopicId) &&
+    (!topicId || history.isSuccess) &&
+    (!inFlight || messages.some((message) => message.id === liveMessageId));
 
   function handleModelChange(pick: ComposerModelPick | null) {
     const previous = pickedModel;
@@ -1122,6 +1134,29 @@ export default function ChatView({
     void queryClient.invalidateQueries({
       queryKey: chatKeys.history(userId, topic),
     });
+  }
+
+  /**
+   * Shows a delete/select. While a turn streams into this chat the seed guard
+   * blocks the reseed, so the server history is merged in around the live
+   * version instead.
+   */
+  async function resyncAfterMutation(topic: string) {
+    if (!hasLiveChat(chatId)) {
+      reseedHistory(topic);
+      return;
+    }
+    const liveId = liveMessageId;
+    const fresh = await queryClient.fetchQuery({
+      queryKey: chatKeys.history(userId, topic),
+      queryFn: () => listTopicMessages(topic),
+    });
+    setMessages((current) =>
+      mergeLiveHistory(
+        fresh.messages,
+        current.find((message) => message.id === liveId),
+      ),
+    );
   }
 
   async function runRegeneration(
@@ -1380,7 +1415,7 @@ export default function ChatView({
   }
 
   async function handleDelete(message: ChatUIMessage) {
-    if (!canActOnMessages || !activeTopicId) {
+    if (!canMutateMessages || !activeTopicId) {
       return;
     }
     setActionError(null);
@@ -1404,7 +1439,7 @@ export default function ChatView({
         current.filter((entry) => entry.id !== message.id),
       );
     }
-    reseedHistory(activeTopicId);
+    await resyncAfterMutation(activeTopicId);
   }
 
   /**
@@ -1488,7 +1523,7 @@ export default function ChatView({
     message: ChatUIMessage,
     versionId: string,
   ) {
-    if (!canActOnMessages || !activeTopicId || versionId === message.id) {
+    if (!canMutateMessages || !activeTopicId || versionId === message.id) {
       return;
     }
     setActionError(null);
@@ -1498,8 +1533,8 @@ export default function ChatView({
       setActionError(apiErrorMessage(caught, tErrors, "actions.switchVersions"));
       return;
     }
-    // No optimistic switch: the reseeded history shows the new selection.
-    reseedHistory(activeTopicId);
+    // No optimistic switch: the resynced history shows the new selection.
+    await resyncAfterMutation(activeTopicId);
   }
 
   async function handleDeleteRegenerate(message: ChatUIMessage) {
@@ -1803,9 +1838,12 @@ export default function ChatView({
     // message the server named, which for a mid-list regeneration is NOT the
     // tail — that keeps the shimmer and the auto-scroll contract on the right
     // row (chat task R3/R7).
-    regen && regen.streamingId.length > 0
-      ? regen.streamingId
-      : (serverGeneration?.assistantMessageId ?? undefined);
+    regen && regen.streamingId.length > 0 ? regen.streamingId : liveMessageId;
+  const visibleMessages = visibleLiveHistory(
+    messages,
+    listStreamingMessageId,
+    history.data?.messages,
+  );
   const shareSelectableKeys = new Set<string>();
   if (shareSelection) {
     messages.forEach((message, index) => {
@@ -1967,7 +2005,7 @@ export default function ChatView({
         <div className="relative flex min-h-0 flex-1 flex-col">
           <MessageList
             ref={messageListRef}
-            messages={messages}
+            messages={visibleMessages}
             streaming={listStreaming}
             streamingMessageId={listStreamingMessageId}
             sendSignal={sendSignal}
@@ -2093,7 +2131,7 @@ export default function ChatView({
       <ChatMapDialog
         open={chatMapOpen}
         onOpenChange={setChatMapOpen}
-        messages={messages}
+        messages={visibleMessages}
         onSelect={handleSelectMessage}
       />
       <AlertDialog

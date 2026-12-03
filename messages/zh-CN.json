@@ -967,6 +967,8 @@
       "requestClockAhead": "该请求的时间戳晚于服务器时间（服务器时间 {serverTime}）",
       "invalidRequestId": "请求 ID 无效",
       "topicBusy": "该对话仍在生成回复",
+      "contextPending": "回复正在准备中，请稍后再试",
+      "messageGenerating": "该版本仍在生成中，请先停止生成",
       "contextChanged": "对话内容在回复开始前发生了变化，请重试",
       "interrupted": "生成因服务器重启而中断",
       "notRunning": "该回复尚未在本服务器上运行，请稍后重试"

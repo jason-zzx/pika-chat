@@ -22,8 +22,10 @@ import type { GenerationRow } from "@/server/services/generation.service";
 import {
   appendUserMessage,
   appendUserMessageVersion,
+  deleteMessage,
   insertAssistantPlaceholder,
   listTopicMessages,
+  selectMessageVersion,
   writeAssistantTurnRow,
 } from "@/server/services/message.service";
 import { createTopicForChat, deleteTopic } from "@/server/services/topic.service";
@@ -955,6 +957,66 @@ describe("generation execution: answer metadata", () => {
       }
     }
     expect(finishes).toBe(1);
+  });
+});
+
+describe("generation execution: message actions during a turn", () => {
+  it("deletes history and switches the generating group once the context is sent", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: "first" },
+      { role: "assistant", text: "answer" },
+      { role: "user", text: "second" },
+      { role: "assistant", text: "old reply" },
+    ]);
+    const messages = await listTopicMessages({ topicId }, seed.actor);
+    provider.holdOpen = true;
+    const prepared = await prepareRegenerateTurn(
+      {
+        topicId,
+        messageId: messages[3]!.id,
+        request: { providerConfigId: "cfg-local", modelId: "gpt-4o" },
+        defaultTopicTitle: "New topic",
+        actorRole: "user",
+      },
+      seed.actor,
+    );
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    const live = await ensureGenerationRunning(generation.id);
+    if (!live) throw new Error("missing live turn");
+    const generatingId = generation.assistantMessageId ?? "";
+
+    // The model request is out: the context is in memory.
+    await waitFor(() => provider.holds.length > 0);
+    expect(live.contextSent).toBe(true);
+    await expect(
+      deleteMessage({ topicId, messageId: generatingId }, seed.actor),
+    ).rejects.toMatchObject({ status: 409, messageKey: "generation.messageGenerating" });
+    await deleteMessage({ topicId, messageId: messages[0]!.id }, seed.actor);
+    // Back to the old version of the group being generated.
+    await selectMessageVersion({ topicId, messageId: messages[3]!.id }, seed.actor);
+
+    provider.release();
+    await waitFor(async () => (await generationRow(generation.id))?.status === "completed");
+    // The deleted message was part of the context the model already received.
+    expect(JSON.stringify(provider.calls[0]?.messages)).toContain("first");
+    // The finished version keeps its answer and stays unselected.
+    const [row] = await db
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.id, generatingId));
+    expect(row?.isSelected).toBe(false);
+    expect(JSON.stringify(row?.parts)).toContain("Hello");
+    const after = await listTopicMessages({ topicId }, seed.actor);
+    expect(after.map((message) => message.id)).toEqual([
+      messages[1]!.id,
+      messages[2]!.id,
+      messages[3]!.id,
+    ]);
+    expect(after[2]?.metadata).toMatchObject({
+      versionCount: 2,
+      versionIds: [messages[3]!.id, generatingId],
+    });
   });
 });
 

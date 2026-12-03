@@ -636,6 +636,9 @@ async function executeTurn(
         }
         publishChunk(entry, chunk);
       },
+      onContextSent: () => {
+        entry.contextSent = true;
+      },
       finalize: (final) => finish(final),
       t,
     };
