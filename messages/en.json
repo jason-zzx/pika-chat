@@ -74,7 +74,9 @@
         "mo": "{n}mo"
       },
       "loadMoreFailed": "Couldn't load more topics",
-      "retry": "Retry"
+      "retry": "Retry",
+      "importTopic": "Import conversation",
+      "importing": "Importing…"
     }
   },
   "Common": {
@@ -417,7 +419,7 @@
         "share": "Share",
         "qrLabel": "QR code for the share link"
       },
-      "exportZip": "Download ZIP (Markdown + files)",
+      "exportZip": "Download ZIP (Markdown + files, importable)",
       "cardFooter": "Pika Chat",
       "exportImage": "Download image",
       "imageTooLong": "Content is too long. Select fewer messages.",
@@ -1029,7 +1031,14 @@
       "createShare": "Unable to create the link",
       "loadShares": "Unable to load shared links",
       "revokeShare": "Unable to revoke the link",
-      "updateShareVisibility": "Unable to change visibility"
+      "updateShareVisibility": "Unable to change visibility",
+      "importTopic": "Unable to import the conversation",
+      "forkShare": "Unable to copy the conversation"
+    },
+    "import": {
+      "invalidFile": "This is not an importable conversation file",
+      "fileUnsupported": "The file \"{filename}\" has an unsupported type",
+      "fileTooLarge": "The file \"{filename}\" exceeds the {limit} size limit"
     }
   },
   "Validation": {
@@ -1048,6 +1057,13 @@
     "notFoundDescription": "It may have been revoked or expired.",
     "signInRequiredTitle": "This share is only visible to users of this instance",
     "signInRequiredDescription": "Sign in to view this conversation.",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "fork": "Continue this conversation",
+    "forkTitle": "Continue in your assistant",
+    "forkDescription": "Copy this conversation and its files into a new topic under the assistant you choose.",
+    "forkAssistant": "Assistant",
+    "forkConfirm": "Copy and continue",
+    "forking": "Copying…",
+    "forkSignIn": "Sign in to continue"
   }
 }

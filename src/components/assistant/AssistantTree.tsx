@@ -9,10 +9,12 @@ import {
   PlusIcon,
   StarIcon,
   Trash2Icon,
+  UploadIcon,
   UserRoundIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   useEffect,
@@ -26,7 +28,9 @@ import { z } from "zod";
 import AssistantEditorDialog from "@/components/assistant/AssistantEditorDialog";
 import DeleteAssistantDialog from "@/components/assistant/DeleteAssistantDialog";
 import SidebarSearch from "@/components/assistant/SidebarSearch";
+import { readConversationZip } from "@/components/share/import-zip";
 import {
+  assistantKeys,
   useAssistantTree,
   useFavoriteTopics,
   useSetTopicFavorite,
@@ -39,8 +43,11 @@ import SettingsNav from "@/components/layout/SettingsNav";
 import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import DeleteTopicDialog from "@/components/topic/DeleteTopicDialog";
 import RenameTopicDialog from "@/components/topic/RenameTopicDialog";
+import { toast } from "@/components/ui/toast";
 import { useMinuteClock } from "@/hooks/use-minute-clock";
 import { usePikaNative } from "@/hooks/use-pika-native";
+import { apiErrorMessage } from "@/lib/api/error-message";
+import { importConversation } from "@/lib/api/share";
 import { useStreamingTopics } from "@/lib/streaming-topics";
 import { Button } from "@/components/ui/button";
 import {
@@ -468,6 +475,66 @@ function collapseContainer(open: boolean): string {
   );
 }
 
+function ImportTopicItem({ assistantId }: { assistantId: string }) {
+  const t = useTranslations("Layout");
+  const tErrors = useTranslations("Errors");
+  const appNav = useAppNavigation();
+  const queryClient = useQueryClient();
+  const { setOpenMobile } = useSidebar();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const importZip = useMutation({
+    mutationFn: async (file: File) => {
+      const unpacked = await readConversationZip(file);
+      return unpacked
+        ? importConversation({ assistantId, ...unpacked })
+        : null;
+    },
+    onSuccess: (topic) => {
+      if (!topic) {
+        toast.add({ type: "error", title: tErrors("import.invalidFile") });
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.all });
+      setOpenMobile(false);
+      appNav.openTopic(topic.assistantId, topic.id);
+    },
+    onError: (error) =>
+      toast.add({
+        type: "error",
+        title: apiErrorMessage(error, tErrors, "actions.importTopic"),
+      }),
+  });
+
+  return (
+    <SidebarMenuItem className="min-w-0 overflow-hidden">
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".zip,application/zip"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            importZip.mutate(file);
+          }
+        }}
+      />
+      <SidebarMenuButton
+        disabled={importZip.isPending}
+        tooltip={t("tree.importTopic")}
+        aria-label={t("tree.importTopic")}
+        onClick={() => inputRef.current?.click()}
+      >
+        {importZip.isPending ? <Loader2Icon className="animate-spin" /> : <UploadIcon />}
+        <span className="group-data-[collapsible=icon]:hidden">
+          {importZip.isPending ? t("tree.importing") : t("tree.importTopic")}
+        </span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
 function AssistantPane({
   assistant,
   activeTopicId,
@@ -574,6 +641,7 @@ function AssistantPane({
                 ) : null}
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <ImportTopicItem assistantId={assistant.id} />
             <SidebarMenuItem className="min-w-0 overflow-hidden">
               <SidebarMenuButton
                 onClick={onEdit}

@@ -30,7 +30,7 @@ export default async function SignInPage({
         {showDemoEntry ? t("demo.title") : t("signIn.title")}
       </h1>
       {showDemoEntry ? (
-        <DemoEntry />
+        <DemoEntry next={safeShareReturnPath(params.next)} />
       ) : (
         <SignInForm
           allowRegistration={state.allowRegistration}

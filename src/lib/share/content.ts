@@ -4,6 +4,11 @@ import { fetchPageToolOutputSchema } from "@/lib/schemas/search-provider";
 
 type Part = ChatUIMessage["parts"][number];
 
+/** Version-group key, the same key the message list uses for React keys. */
+export function shareKeyOf(message: ChatUIMessage): string {
+  return message.metadata?.groupId ?? message.id;
+}
+
 function filterMessage(
   message: ChatUIMessage,
   includeAttachments: boolean,
@@ -14,7 +19,11 @@ function filterMessage(
       if (part.text.length > 0) {
         parts.push(part);
       }
-    } else if (part.type === "data-quote" || part.type === "tool-searchWeb") {
+    } else if (
+      part.type === "data-quote" ||
+      part.type === "data-attachment-omitted" ||
+      part.type === "tool-searchWeb"
+    ) {
       parts.push(part);
     } else if (part.type === "tool-fetchPage") {
       if (part.state !== "output-available") {
@@ -44,7 +53,7 @@ function filterMessage(
     return null;
   }
   return {
-    id: message.id,
+    id: shareKeyOf(message),
     role: message.role,
     parts,
     metadata:

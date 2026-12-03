@@ -124,6 +124,24 @@ describe("buildShareMessages", () => {
     });
   });
 
+  it("uses the version-group key as the snapshot id and keeps stored omitted parts", () => {
+    const regenerated: ChatUIMessage = {
+      ...assistant,
+      id: "a1-v2",
+      metadata: { ...assistant.metadata, groupId: "a1" },
+    };
+    const omitted: ChatUIMessage = {
+      id: "u3",
+      role: "user",
+      parts: [{ type: "data-attachment-omitted", data: {} }],
+    };
+    const out = buildShareMessages([regenerated, omitted], {
+      includeAttachments: true,
+    });
+    expect(out.map((m) => m.id)).toEqual(["a1", "u3"]);
+    expect(out[1]?.parts).toEqual([{ type: "data-attachment-omitted", data: {} }]);
+  });
+
   it("keeps assistant images regardless of the attachments switch", () => {
     const [out] = buildShareMessages([assistant], { includeAttachments: false });
     expect(out?.parts.some((part) => part.type === "file")).toBe(true);

@@ -22,9 +22,17 @@ export function replayModelMessages(
 ): Promise<ModelMessage[]> {
   return convertToModelMessages<ChatUIMessage>(messages, {
     ignoreIncompleteToolCalls: true,
-    convertDataPart: (part) =>
-      part.type === "data-quote"
-        ? { type: "text", text: `<quote>\n${part.data.text}\n</quote>` }
-        : undefined,
+    convertDataPart: (part) => {
+      if (part.type === "data-quote") {
+        return { type: "text", text: `<quote>\n${part.data.text}\n</quote>` };
+      }
+      if (part.type === "data-attachment-omitted") {
+        return {
+          type: "text",
+          text: "[An attachment from the original conversation is not included.]",
+        };
+      }
+      return undefined;
+    },
   });
 }

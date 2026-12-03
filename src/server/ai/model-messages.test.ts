@@ -175,4 +175,16 @@ describe("replayModelMessages", () => {
       },
     ]);
   });
+
+  it("tells the model an omitted attachment was there", async () => {
+    const converted = await replayModelMessages([
+      {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "data-attachment-omitted", data: {} }],
+      },
+    ]);
+
+    expect(JSON.stringify(converted)).toContain("An attachment from the original");
+  });
 });

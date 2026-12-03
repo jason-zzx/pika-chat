@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatUIMessage } from "@/lib/schemas/chat";
+import { conversationFileSchema } from "@/lib/schemas/conversation-file";
 
 import { assignZipNames, buildShareZip } from "./export-zip";
 
@@ -84,6 +85,7 @@ describe("buildShareZip", () => {
 
     expect(Object.keys(zip.files).sort()).toEqual([
       "T.md",
+      "conversation.json",
       "files/",
       "files/pic one (2).png",
       "files/pic one.png",
@@ -95,6 +97,15 @@ describe("buildShareZip", () => {
     const md = await zip.file("T.md")?.async("string");
     expect(md).toContain("![pic one.png](files/pic%20one.png)");
     expect(md).toContain("![pic one.png](files/pic%20one%20(2).png)");
+
+    const conversation = conversationFileSchema.parse(
+      JSON.parse((await zip.file("conversation.json")?.async("string")) ?? ""),
+    );
+    const paths = conversation.messages.flatMap((message) =>
+      message.parts.flatMap((part) => (part.type === "file" ? [part.url] : [])),
+    );
+    expect(paths).toEqual(["files/pic one.png", "files/pic one (2).png"]);
+    expect(paths.every((path) => zip.file(path) !== null)).toBe(true);
   });
 
   it("leaves user attachments out when the switch is off", async () => {
@@ -103,6 +114,7 @@ describe("buildShareZip", () => {
     expect(fetched).toEqual(["/api/files/gen?relay=1"]);
     expect(Object.keys(zip.files).sort()).toEqual([
       "T.md",
+      "conversation.json",
       "files/",
       "files/pic one.png",
     ]);

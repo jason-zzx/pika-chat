@@ -180,6 +180,8 @@ export function transcriptForSummary(messages: ChatUIMessage[]): string {
         chunks.push(`[Quoting: ${part.data.text}]`);
       } else if (part.type === "file") {
         chunks.push(`[Attachment: ${part.filename ?? "file"}]`);
+      } else if (part.type === "data-attachment-omitted") {
+        chunks.push("[Attachment not included]");
       }
     }
     if (chunks.length > 0) {
