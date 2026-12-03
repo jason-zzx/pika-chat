@@ -2027,7 +2027,7 @@ export default function ChatView({
             onDeleteRegenerate={listOnDeleteRegenerate}
             onSelectVersion={listOnSelectVersion}
             onTranslate={pickedModel ? listOnTranslate : undefined}
-            onEditImage={listOnEditImage}
+            onEditImage={composerLocked ? undefined : listOnEditImage}
             onEditSubmit={
               // Gating on canActOnMessages hides the edit entry while a turn
               // is in flight (PRD R8); MessageItem additionally withholds it
@@ -2036,7 +2036,7 @@ export default function ChatView({
             }
             translating={translating}
             highlightKey={highlightKey}
-            onQuote={shareSelection ? undefined : listOnQuote}
+            onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
             onQuoteJump={listOnQuoteJump}
             onShare={canShare ? listOnShare : undefined}
             selection={

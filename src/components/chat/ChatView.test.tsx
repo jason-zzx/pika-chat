@@ -760,6 +760,42 @@ describe("ChatView attachment drop zone", () => {
       captured.status = "ready";
     }
   });
+
+  it("withholds edit-this-image during a new topic's first send until the topic exists", () => {
+    vi.mocked(listTopicMessages).mockResolvedValue({ messages: [] });
+    captured.status = "streaming";
+    captured.initialMessages = [
+      {
+        id: "u1",
+        role: "user",
+        parts: [
+          {
+            type: "file",
+            url: "/api/files/f1",
+            mediaType: "image/png",
+            filename: "cat.png",
+          },
+        ],
+      },
+    ];
+    try {
+      renderChatView({ assistantId: "a1" });
+      expect(screen.queryByRole("button", { name: "Edit this image" })).toBeNull();
+
+      act(() => {
+        captured.onData?.({
+          type: "data-topic",
+          data: { topicId: "t1", streamId: "s1" },
+        });
+      });
+      expect(
+        screen.getByRole("button", { name: "Edit this image" }),
+      ).toBeInTheDocument();
+    } finally {
+      captured.status = "ready";
+      captured.initialMessages = undefined;
+    }
+  });
 });
 
 describe("ChatView send file parts", () => {

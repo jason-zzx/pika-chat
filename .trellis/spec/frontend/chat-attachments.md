@@ -106,7 +106,8 @@ a referenced attachment staged via `stageReference` has no local `File`),
   retires when the topic id arrives, so everything keyed by it — paperclip,
   textarea, chips, pickers, and the drop handler — stays locked and the
   overlay must not appear either; never invite a drop that would be silently
-  ignored. The overlay is decorative and `aria-hidden`; the labelled attach
+  ignored. The message list's quote and edit-this-image entries also write
+  under `draftKey`, so ChatView withholds them for the same window. The overlay is decorative and `aria-hidden`; the labelled attach
   button is the accessible path.
 
 ### 4. Validation & Error Matrix
