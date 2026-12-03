@@ -124,7 +124,7 @@ import {
   type RegenPlaceholderPlan,
   type RegenerateTargetRef,
 } from "./regenerate-stream";
-import { mergeLiveHistory, visibleLiveHistory } from "./live-history";
+import { visibleLiveHistory } from "./live-history";
 import {
   findAvailableModel,
   pairFromIds,
@@ -1138,25 +1138,31 @@ export default function ChatView({
 
   /**
    * Shows a delete/select. While a turn streams into this chat the seed guard
-   * blocks the reseed, so the server history is merged in around the live
-   * version instead.
+   * blocks the reseed, so every row is taken from the server except the
+   * version being generated, whose local copy is newer than any checkpoint.
+   * When its group now shows another version the live copy is still kept
+   * (appended; `visibleLiveHistory` hides it): both stream writers locate it
+   * by id, and a missing one would be appended by the SDK or written over the
+   * regenerate target row by the regenerate loop.
    */
   async function resyncAfterMutation(topic: string) {
     if (!hasLiveChat(chatId)) {
       reseedHistory(topic);
       return;
     }
-    const liveId = liveMessageId;
     const fresh = await queryClient.fetchQuery({
       queryKey: chatKeys.history(userId, topic),
       queryFn: () => listTopicMessages(topic),
     });
-    setMessages((current) =>
-      mergeLiveHistory(
-        fresh.messages,
-        current.find((message) => message.id === liveId),
-      ),
-    );
+    setMessages((current) => {
+      const live = current.find((message) => message.id === liveMessageId);
+      if (!live) {
+        return fresh.messages;
+      }
+      return fresh.messages.some((message) => message.id === live.id)
+        ? fresh.messages.map((message) => (message.id === live.id ? live : message))
+        : [...fresh.messages, live];
+    });
   }
 
   async function runRegeneration(

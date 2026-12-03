@@ -184,11 +184,11 @@ getting the invariants wrong corrupts what the model sees as context.
   `canMutateMessages`, which during a turn only waits until the chat holds
   the generating version under its server id (`serverGeneration.
   assistantMessageId`, not the regen placeholder). The streaming row has no
-  delete entries.
+  delete entry.
 - **Mid-turn resync** (`resyncAfterMutation`, `live-history.ts`): while a
   stream writes into the chat (`hasLiveChat`) the seed guard blocks reseeds,
-  so delete/select fetch the history and `mergeLiveHistory` takes every row
-  from the server except the live version, whose local copy wins. When the
+  so delete/select fetch the history and take every row from the server
+  except the live version, whose local copy wins. When the
   generating group now shows another version, the live copy is still kept
   (appended): both writers find it by id — the SDK would append a missing
   message and the regen loop would write over its target row.
