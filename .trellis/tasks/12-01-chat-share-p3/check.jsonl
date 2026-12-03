@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Content rules still single-sourced; snapshot id = group key; omitted part stored; spec updated with fork/import contracts"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Copied/imported files actor-owned, quota checked once, objects cleaned up on failure"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend lint/type/test bar and forbidden patterns"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "Guest quota applies; request paths use actor.isGuest, not isDemoMode"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "New error keys mapped and localized"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend lint, tests, accessibility"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "All new strings present in en and zh-CN"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Export → import round trip and fork verified end to end"}

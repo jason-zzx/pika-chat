@@ -1,0 +1,16 @@
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Content filter, snapshot shape, share file refs and public routes that fork/import build on"}
+{"file": ".trellis/spec/backend/index.md", "reason": "Route Handler per capability, ownership filters, Zod at the boundary"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "files table, FileStorage put/get/delete, quota, type whitelist, extraction cache for copied/imported files"}
+{"file": ".trellis/spec/backend/chat-message-versions.md", "reason": "group_id / is_selected / groupCreatedAt ordering for inserted messages"}
+{"file": ".trellis/spec/backend/chat-message-quote.md", "reason": "data-quote messageKey semantics and convertDataPart replay (new omitted-part conversion)"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Synchronous immediate transactions, short-id insert, no migration needed"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "AppError + withErrorHandling + new import.* error keys"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "Guest storage quota applies, upload counter not consumed, DemoEntry next return"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "Where the new service, routes and lib schema go"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Share selection mode, dialogs and sidebar entry conventions"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "TanStack Query invalidation of topic lists after import/fork"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "en + zh-CN catalogs for all new strings and error keys"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Shared Zod contract for conversation.json used by export and import"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Stored part schema change crosses export, snapshot, history read and model replay"}
+{"file": ".trellis/tasks/12-01-chat-share-p3/research/export-import-a.md", "reason": "Comparable projects: LobeChat / Open WebUI / LibreChat export, import and fork behaviour"}
+{"file": ".trellis/tasks/12-01-chat-share-p3/research/export-import-b.md", "reason": "Comparable projects: Chatbox / Cherry Studio / NextChat / big-AGI / ChatGPT archive formats"}
