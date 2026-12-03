@@ -74,7 +74,9 @@
         "mo": "{n}个月前"
       },
       "loadMoreFailed": "无法加载更多话题",
-      "retry": "重试"
+      "retry": "重试",
+      "importTopic": "导入对话",
+      "importing": "导入中…"
     }
   },
   "Common": {
@@ -417,7 +419,7 @@
         "share": "分享",
         "qrLabel": "分享链接二维码"
       },
-      "exportZip": "下载 ZIP（Markdown + 附件）",
+      "exportZip": "下载 ZIP（Markdown + 附件，可导入）",
       "cardFooter": "Pika Chat",
       "exportImage": "下载图片",
       "imageTooLong": "内容太长，请减少选择的消息",
@@ -1029,7 +1031,14 @@
       "createShare": "无法创建链接",
       "loadShares": "无法加载分享链接",
       "revokeShare": "无法撤销链接",
-      "updateShareVisibility": "无法修改可见范围"
+      "updateShareVisibility": "无法修改可见范围",
+      "importTopic": "无法导入对话",
+      "forkShare": "无法复制对话"
+    },
+    "import": {
+      "invalidFile": "不是可导入的文件",
+      "fileUnsupported": "文件“{filename}”的类型不受支持",
+      "fileTooLarge": "文件“{filename}”超过了 {limit} 的大小限制"
     }
   },
   "Validation": {
@@ -1048,6 +1057,13 @@
     "notFoundDescription": "它可能已被撤销或已过期。",
     "signInRequiredTitle": "此分享仅本实例用户可见",
     "signInRequiredDescription": "登录后即可查看此对话。",
-    "signIn": "登录"
+    "signIn": "登录",
+    "fork": "继续这段对话",
+    "forkTitle": "在你的助手中继续",
+    "forkDescription": "把这段对话及其文件复制为所选助手下的新话题。",
+    "forkAssistant": "助手",
+    "forkConfirm": "复制并继续",
+    "forking": "复制中…",
+    "forkSignIn": "登录后继续"
   }
 }

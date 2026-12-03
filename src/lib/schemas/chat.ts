@@ -70,8 +70,8 @@ export type ChatQuote = z.infer<typeof chatQuoteSchema>;
 export type ChatDataParts = {
   topic: { topicId: string; streamId: string };
   quote: ChatQuote;
-  // Share output only: stands in for a user attachment the sharer withheld.
-  // Never persisted, so `chatStoredPartSchema` does not list it.
+  // Stands in for a user attachment the sharer withheld. Persisted in topics
+  // forked or imported from a share.
   "attachment-omitted": Record<string, never>;
 };
 
@@ -99,9 +99,14 @@ export const chatFilePartSchema = z.object({
 });
 export type ChatFilePart = z.infer<typeof chatFilePartSchema>;
 
-const chatQuotePartSchema = z.object({
+export const chatQuotePartSchema = z.object({
   type: z.literal("data-quote"),
   data: chatQuoteSchema,
+});
+
+export const chatAttachmentOmittedPartSchema = z.object({
+  type: z.literal("data-attachment-omitted"),
+  data: z.object({}),
 });
 
 export const chatRequestPartSchema = z.union([
@@ -241,13 +246,13 @@ function toolPartSchema<
   ]);
 }
 
-const chatToolSearchWebPartSchema = toolPartSchema(
+export const chatToolSearchWebPartSchema = toolPartSchema(
   "tool-searchWeb",
   searchWebToolInputPartSchema,
   searchWebToolOutputSchema,
 );
 const fetchPageToolInputPartSchema = z.object({ url: z.string().optional() });
-const chatToolFetchPagePartSchema = toolPartSchema(
+export const chatToolFetchPagePartSchema = toolPartSchema(
   "tool-fetchPage",
   fetchPageToolInputPartSchema,
   fetchPageToolOutputSchema,
@@ -257,6 +262,7 @@ export const chatStoredPartSchema = z.union([
   chatTextPartSchema,
   chatFilePartSchema,
   chatQuotePartSchema,
+  chatAttachmentOmittedPartSchema,
   z.object({
     type: z.literal("reasoning"),
     text: z.string(),

@@ -1,11 +1,6 @@
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 
-import { isShareable } from "./content";
-
-/** Version-group key, the same key the message list uses for React keys. */
-export function shareKeyOf(message: ChatUIMessage): string {
-  return message.metadata?.groupId ?? message.id;
-}
+import { isShareable, shareKeyOf } from "./content";
 
 /**
  * Preselection when sharing from one message's menu: the row itself plus its

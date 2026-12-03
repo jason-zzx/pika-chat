@@ -113,7 +113,7 @@ const GENERIC_BINARY_MEDIA_TYPE = "application/octet-stream";
  * still classify by extension — this gives those a truthful stored type so the
  * download response and the native-transmission path are not octet-stream.
  */
-function storedMediaType(declared: string, filename: string): string {
+export function storedMediaType(declared: string, filename: string): string {
   const normalized = normalizeMediaType(declared);
   // Audio/video first, for an empty *or* generic declared type: several mobile
   // pickers report `application/octet-stream` for media. `classifyFile` still
@@ -155,7 +155,7 @@ function storedMediaType(declared: string, filename: string): string {
 
 /** Deletes a stored object, logging rather than throwing — callers are
  * best-effort cleanup paths where a failure must not mask the real outcome. */
-async function removeObjectQuietly(
+export async function removeObjectQuietly(
   storageKey: string,
   context: Record<string, unknown>,
 ): Promise<void> {
@@ -210,7 +210,7 @@ async function discardRejectedDirectUpload(
  * file is recorded as `failed` instead of failing the upload — the send path
  * turns that into a user-visible `file.unreadable`.
  */
-async function extractAndCache(
+export async function extractAndCache(
   fileId: string,
   category: FileCategory,
   mediaType: string,

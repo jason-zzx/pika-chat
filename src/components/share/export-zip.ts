@@ -1,4 +1,10 @@
 import type { ChatFilePart, ChatUIMessage } from "@/lib/schemas/chat";
+import {
+  CONVERSATION_FILE_FORMAT,
+  CONVERSATION_FILE_NAME,
+  CONVERSATION_FILE_PREFIX,
+  conversationFileSchema,
+} from "@/lib/schemas/conversation-file";
 import { buildShareMessages, sharesToMarkdown } from "@/lib/share/content";
 
 import { exportFilename } from "./export-html";
@@ -60,6 +66,25 @@ export async function buildShareZip(input: {
       labels: input.labels,
     }),
   );
+  const conversation = conversationFileSchema.parse({
+    format: CONVERSATION_FILE_FORMAT,
+    version: 1,
+    title: input.title,
+    messages: messages.map((message) => ({
+      ...message,
+      parts: message.parts.map((part) =>
+        part.type === "file"
+          ? {
+              type: "file",
+              url: `${CONVERSATION_FILE_PREFIX}${names.get(part.url)}`,
+              mediaType: part.mediaType,
+              filename: part.filename,
+            }
+          : part,
+      ),
+    })),
+  });
+  zip.file(CONVERSATION_FILE_NAME, JSON.stringify(conversation));
   await Promise.all(
     [...names].map(async ([url, name]) => {
       const response = await fetch(`${url}?relay=1`);

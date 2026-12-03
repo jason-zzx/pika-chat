@@ -9,8 +9,7 @@ import type {
   ShareSummary,
   ShareVisibility,
 } from "@/lib/schemas/share";
-import { buildShareMessages } from "@/lib/share/content";
-import { shareKeyOf } from "@/lib/share/selection";
+import { buildShareMessages, shareKeyOf } from "@/lib/share/content";
 import { type Actor, resolveActor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
 import {

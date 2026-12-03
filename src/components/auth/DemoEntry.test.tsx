@@ -37,6 +37,15 @@ describe("DemoEntry", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("returns to the share page it was opened from", async () => {
+    signInAnonymous.mockResolvedValue({ data: { user: { id: "g1" } }, error: null });
+    renderWithIntl(<DemoEntry next="/s/shr_abc" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Enter demo" }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/s/shr_abc"));
+  });
+
   it("shows localized IP limit error when rate-limited", async () => {
     signInAnonymous.mockResolvedValue({
       data: null,

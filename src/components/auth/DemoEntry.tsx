@@ -7,7 +7,7 @@ import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
-export default function DemoEntry() {
+export default function DemoEntry({ next }: { next?: string }) {
   const appNav = useAppNavigation();
   const t = useTranslations("Auth");
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export default function DemoEntry() {
         );
         return;
       }
-      appNav.completeAuth();
+      appNav.completeAuth(next);
     } catch {
       setError(t("demo.enterFailed"));
     } finally {

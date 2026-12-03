@@ -20,10 +20,10 @@ import type { ChatUIMessage } from "@/lib/schemas/chat";
 import {
   absoluteFileHref,
   buildShareMessages,
+  shareKeyOf,
   sharesToMarkdown,
 } from "@/lib/share/content";
 import { canShareFile, saveBlob } from "@/lib/share/delivery";
-import { shareKeyOf } from "@/lib/share/selection";
 
 import CreateShareLinkDialog from "./CreateShareLinkDialog";
 import { exportFilename, inlineImages } from "./export-html";

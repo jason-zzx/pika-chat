@@ -36,3 +36,10 @@ export const shareListSchema = z.object({
 export const updateShareVisibilitySchema = z.object({
   visibility: z.enum(SHARE_VISIBILITY),
 });
+
+export const forkShareSchema = z.object({ assistantId: z.string().min(1) });
+
+/** Response of fork and import: the new topic. */
+export const writtenTopicResponseSchema = z.object({
+  topic: z.object({ id: z.string(), assistantId: z.string() }),
+});

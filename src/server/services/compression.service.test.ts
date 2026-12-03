@@ -163,6 +163,18 @@ describe("transcriptForSummary", () => {
     );
   });
 
+  it("marks an attachment withheld from a forked or imported share", () => {
+    expect(
+      transcriptForSummary([
+        {
+          id: "m1",
+          role: "user",
+          parts: [{ type: "data-attachment-omitted", data: {} }],
+        },
+      ]),
+    ).toBe("User: [Attachment not included]");
+  });
+
   it("skips messages with no textual content", () => {
     const reasoningOnly: ChatUIMessage = {
       id: "m1",
