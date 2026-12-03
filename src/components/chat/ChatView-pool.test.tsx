@@ -10,7 +10,7 @@
  */
 import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AccountUserIdContext } from "@/hooks/use-account-user";
@@ -131,7 +131,9 @@ vi.mock("@/hooks/use-model-preferences", () => ({
   useModelPreferences: () => ({ data: undefined }),
 }));
 
-vi.mock("@/lib/api/chat", () => ({
+vi.mock("@/lib/api/chat", async (importOriginal) => ({
+  // Regenerate stays real: its POST goes through the stubbed fetch.
+  ...(await importOriginal<typeof import("@/lib/api/chat")>()),
   listTopicMessages: vi.fn(),
   deleteTopicMessage: vi.fn(),
   selectMessageVersion: vi.fn(),
@@ -517,6 +519,99 @@ describe("ChatView pool resume (real AI SDK)", () => {
     view.rerender(app("t1"));
     expect(await screen.findByText("partial")).toBeInTheDocument();
     expect(screen.getByText("A answer")).toBeInTheDocument();
+  });
+
+  it("regenerates in the background while away: returning shows the new version", async () => {
+    // Same regression for the regenerate loop, which ends outside the Chat
+    // stream and so used to skip the bridge's eager history refresh: the
+    // first return showed the pre-regeneration answer.
+    let regenerated = false;
+    vi.mocked(listTopicMessages).mockImplementation(async (topicId) => ({
+      messages:
+        topicId === "t1"
+          ? [
+              storedMessage("u1", "user", "A question"),
+              regenerated
+                ? storedMessage("srv-a1b", "assistant", "A regenerated")
+                : storedMessage("a1", "assistant", "A answer"),
+            ]
+          : [
+              storedMessage("u2", "user", "B question"),
+              storedMessage("a2", "assistant", "B answer"),
+            ],
+    }));
+    const regen = controllableStream();
+    let active: GenerationSummary[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/regenerate")) {
+          active = [
+            generationSummary({
+              id: "gen-r",
+              kind: "regenerate",
+              assistantMessageId: "srv-a1b",
+            }),
+          ];
+          return new Response(regen.stream.pipeThrough(new TextEncoderStream()), {
+            status: 200,
+            headers: {
+              "content-type": "text/event-stream",
+              "x-pika-stream-id": "gen-r",
+            },
+          });
+        }
+        if (url.endsWith("/stream")) {
+          return new Response(null, { status: 204 });
+        }
+        return new Response(JSON.stringify({ generations: active }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+
+    const view = renderWithIntl(app("t1"));
+    const article = await screen.findByRole("article", { name: "Assistant" });
+    fireEvent.click(within(article).getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Regenerate" }));
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/topics/t1/messages/a1/regenerate",
+        expect.anything(),
+      );
+    });
+    act(() => {
+      regen.push({ type: "start", messageId: "srv-a1b" });
+      regen.push({ type: "text-start", id: "txt-r" });
+      regen.push({ type: "text-delta", id: "txt-r", delta: "A regen" });
+    });
+    expect(await screen.findByText("A regen")).toBeInTheDocument();
+
+    // Leave mid-regeneration; it finishes while topic B is viewed.
+    view.rerender(app("t2"));
+    expect(await screen.findByText("B answer")).toBeInTheDocument();
+    regenerated = true;
+    active = [];
+    await act(async () => {
+      regen.push({ type: "text-end", id: "txt-r" });
+      regen.push({ type: "finish" });
+      regen.close();
+    });
+    // The bridge eagerly refreshes the now-inactive history query.
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData<{ messages: { id: string }[] }>(
+          chatKeys.history("account-a", "t1"),
+        )?.messages[1]?.id,
+      ).toBe("srv-a1b");
+    });
+
+    // Back to A: the new version is there on the FIRST return.
+    view.rerender(app("t1"));
+    expect(await screen.findByText("A regenerated")).toBeInTheDocument();
+    expect(screen.queryByText("A answer")).toBeNull();
   });
 });
 

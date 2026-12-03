@@ -406,6 +406,10 @@ export function noteRegenFinished(
   if (entry.topicId) {
     unmarkTopicStreaming(entry.topicId);
   }
+  // Same refresh as a send's finish: the history is fetched even when no view
+  // shows the topic, or the next visit seeds the pre-regeneration cache and
+  // the seed guard then blocks the refetch carrying the new version.
+  bridge?.invalidateAfterFinish(entry.topicId);
   if (
     entry.topicId &&
     !entry.temporary &&
