@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/frontend/chat-attachments.md", "reason": "Composer staging/upload state machine and drop zone that now stay usable during a turn"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Composer UI conventions and cursor affordance for controls that are no longer disabled in flight"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "useChat / chat streaming rules around inFlight and the model-default mutation"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Lint, testing and accessibility rules for the updated composer tests"}
