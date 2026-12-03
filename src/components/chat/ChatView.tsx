@@ -1150,6 +1150,9 @@ export default function ChatView({
       reseedHistory(topic);
       return;
     }
+    // fetchQuery would join a fetch already in flight, which may predate the
+    // mutation; cancel it so the history read happens after the write.
+    await queryClient.cancelQueries({ queryKey: chatKeys.history(userId, topic) });
     const fresh = await queryClient.fetchQuery({
       queryKey: chatKeys.history(userId, topic),
       queryFn: () => listTopicMessages(topic),

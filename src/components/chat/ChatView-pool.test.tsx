@@ -1051,6 +1051,42 @@ describe("message actions while a regeneration streams (real AI SDK)", () => {
     });
   });
 
+  it("ignores a history fetch that started before a mid-stream delete", async () => {
+    const { regen } = setupRegeneration();
+    await startRegeneration(regen);
+    // A refetch (window focus, say) is still in flight when the user deletes:
+    // it answers with the pre-delete history.
+    const preDelete = await listTopicMessages("t1");
+    let answerStale: () => void = () => undefined;
+    vi.mocked(listTopicMessages).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerStale = () => resolve(preDelete);
+        }),
+    );
+    void queryClient.refetchQueries({
+      queryKey: chatKeys.history("account-a", "t1"),
+    });
+
+    fireEvent.click(
+      within(rowOf("Earlier answer")).getByRole("button", { name: "More actions" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    await waitFor(() => {
+      expect(deleteTopicMessage).toHaveBeenCalledWith("t1", "a0");
+    });
+    await act(async () => {
+      answerStale();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByText("Earlier answer")).toBeNull();
+    expect(screen.getByText("A regen")).toBeInTheDocument();
+
+    await act(async () => {
+      regen.close();
+    });
+  });
+
   it("drops a deleted sibling from the generating version's switcher", async () => {
     const { regen } = setupRegeneration();
     await startRegeneration(regen);
