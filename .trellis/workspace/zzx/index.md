@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 56
+- **Total Sessions**: 57
 - **Last Active**: 2026-12-02
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1523 | Active |
+| `journal-1.md` | ~1547 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 57 | 2026-12-02 | Chat share phase 3: importable ZIP, import and fork | `69885ec`, `c8bc245`, `e18a928` | `feat/chat-share` |
 | 56 | 2026-12-02 | Chat share phase 2: visibility, QR, system share, ZIP and image-card exports | `450c77c`, `9bf0a22`, `a97ef54`, `6b75b27` | `feat/chat-share` |
 | 55 | 2026-11-30 | Chat share phase 1: export and public snapshot links | `a8481d7`, `c33445b` | `feat/chat-share` |
 | 54 | 2026-11-28 | 聊天通道出图：落盘、交错显示与 OpenRouter images 解析 | `93b7a23`, `14a173a` | `fix/image-generation` |

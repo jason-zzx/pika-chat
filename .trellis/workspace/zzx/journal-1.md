@@ -1521,3 +1521,27 @@ Brainstormed phase 2 of chat-share-epic: scope narrowed to QR, system share shee
 ### Status
 
 [OK] **Completed**
+
+
+## Session 57: Chat share phase 3: importable ZIP, import and fork
+<!-- trellis-session: v=2 fp=fe2d9c09462d7bf3 -->
+
+**Date**: 2026-12-02
+**Task**: Chat share phase 3: importable ZIP, import and fork
+**Branch**: `feat/chat-share`
+
+### Summary
+
+Brainstormed phase 3 (researched 9 comparable apps; decisions D1-D6: conversation.json inside the phase-2 ZIP, user-chosen target assistant, signed-in fork with sign-in return, stored attachment-omitted placeholder, own-format single-conversation import only, all-or-nothing file handling). Implemented with Sonnet (fork/import routes, one all-or-nothing write service copying files under the actor, snapshot id = group key, DemoEntry next), checked with Opus (8 fixes incl. post-commit cleanup scope and long-title ZIP regression), ponytail simplification (-35 lines). lint/typecheck/test (1869)/build green. Browser manual checks still pending.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `69885ec` | feat(share): importable ZIP export, conversation import and share fork |
+| `c8bc245` | docs(spec): document chat share phase-3 import and fork contracts |
+| `e18a928` | chore(task): plan and implement chat-share phase 3 |
+
+### Status
+
+[OK] **Completed**
