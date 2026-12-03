@@ -10,7 +10,7 @@
 |---|---|---|
 | `11-30-chat-share`（第一期） | P0 导出（复制 Markdown、下载 `.md` / `.html`）+ P1 公开快照链接（`/s/<id>`、分享占住文件、有效期、「我的分享」） | 已完成并归档；提交在 `feat/chat-share`（`a8481d7` feat、`c33445b` docs） |
 | `11-30-chat-share-p2`（第二期） | 分发形态与可见范围：二维码、系统分享面板（含 Android 直接保存、macOS ShareMenu）、仅本实例登录用户可见、ZIP 导出、图片长卡片 | 已完成并归档；提交在 `feat/chat-share`（`450c77c` feat(share)、`9bf0a22` feat(native)、`a97ef54` docs）。遗留：macOS 桌面分享未真机验证 |
-| `12-01-chat-share-p3`（第三期） | JSON 导出与重新导入、复刻后继续对话 | 规划中，可以开始（第二期已完成） |
+| `12-01-chat-share-p3`（第三期） | 可导入 ZIP（第二期 ZIP 内加 `conversation.json`）+ 导入到当前助手、分享链接复刻到自选助手后继续对话 | 已完成并归档；提交在 `feat/chat-share`（`69885ec` feat(share)、`c8bc245` docs、`e18a928` task）。遗留：开发服务器上的浏览器手动验证（导入往返、复刻登录回跳、Demo 配额、Safari 导入）在实现会话中未执行 |
 
 明确不做（2026-11-30 确认）：浏览次数、密码访问、OG 链接预览、PDF 导出、按翻译语言分享。
 
