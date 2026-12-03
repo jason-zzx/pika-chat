@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 57
-- **Last Active**: 2026-12-02
+- **Total Sessions**: 58
+- **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1547 | Active |
+| `journal-1.md` | ~1569 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 58 | 2026-12-03 | Keep the composer usable while a reply generates | `5f279eb` | `main` |
 | 57 | 2026-12-02 | Chat share phase 3: importable ZIP, import and fork | `69885ec`, `c8bc245`, `e18a928` | `feat/chat-share` |
 | 56 | 2026-12-02 | Chat share phase 2: visibility, QR, system share, ZIP and image-card exports | `450c77c`, `9bf0a22`, `a97ef54`, `6b75b27` | `feat/chat-share` |
 | 55 | 2026-11-30 | Chat share phase 1: export and public snapshot links | `a8481d7`, `c33445b` | `feat/chat-share` |

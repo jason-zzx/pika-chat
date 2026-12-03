@@ -1545,3 +1545,25 @@ Brainstormed phase 3 (researched 9 comparable apps; decisions D1-D6: conversatio
 ### Status
 
 [OK] **Completed**
+
+
+## Session 58: Keep the composer usable while a reply generates
+<!-- trellis-session: v=2 fp=cf0d1ca770644d72 -->
+
+**Date**: 2026-12-03
+**Task**: Keep the composer usable while a reply generates
+**Branch**: `main`
+
+### Summary
+
+Planned a one-message queue for sends during generation, then narrowed scope at the user's request to typing only. The composer's text, attachments, quote and settings pickers stay usable during a turn; sending still waits (Stop stays, Enter does not send). A model picked mid-turn is saved as the assistant default. A new topic's first send keeps the composer locked until data-topic, because its draft key retires then. Implemented by a Sonnet sub-agent and checked by an Opus sub-agent, which strengthened the tests. A ponytail review then trimmed 33 redundant test lines. Updated spec frontend/chat-attachments.md. Known gaps, not fixed: quoting or 'edit this image' during the roughly 1s new-topic lock still writes under the retiring draft key (behavior that existed before this change); restored attachments after a failed send can exceed the 5-file cap; no test covers saving the model default during a turn.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5f279eb` | feat(chat): keep the composer usable while a reply generates |
+
+### Status
+
+[OK] **Completed**
