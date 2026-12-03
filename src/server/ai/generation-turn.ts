@@ -513,6 +513,8 @@ export type TurnHooks = {
   signal: AbortSignal;
   /** Every produced UI chunk, in production order. */
   onChunk: (chunk: ChatChunk) => void;
+  /** The context is fully built and the model request is about to be issued. */
+  onContextSent: () => void;
   /** Persists the finished turn and closes the generation. */
   finalize: (input: TurnFinalizeInput) => Promise<void>;
   /** Locale-captured error translator (no request scope in the background). */
@@ -769,6 +771,7 @@ async function runTextTurn(
   const googleImages = handle.imageOutput && handle.apiFormat === "google";
   const turnSignal = AbortSignal.any([hooks.signal, imageAbort.signal]);
 
+  hooks.onContextSent();
   const result = streamText({
     model: handle.model,
     messages: modelMessages,

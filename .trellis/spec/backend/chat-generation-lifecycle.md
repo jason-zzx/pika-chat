@@ -88,8 +88,16 @@ index for queued/running/stopping). `chat_messages` gains nullable
   resolutions; this is not a cache or a bypass of model access checks.
 - An edited user message appears once in model context, replacing its prior
   selected version; the assistant placeholder is never context.
-- While a topic is active, new generation, delete-message, version selection,
-  and manual compression return 409. Title/favorite updates remain available.
+- While a topic is active, new generation and manual compression return 409
+  `generation.topicBusy`. Version selection stays available (the turn loads its
+  frozen history by id and finalization never touches `is_selected`, so even
+  the generating group may switch; its finished version then stays
+  unselected). Message deletion is refused only for the version being
+  generated (`generation.messageGenerating`) and until the live entry reports
+  `contextSent` (`generation.contextPending`): the runner sets it right before
+  the model call — after auto-compression and attachment resolution, which
+  read history rows and their files — so queued turns and turns this process
+  does not run stay locked. Title/favorite updates remain available.
   Automatic compression uses the task's frozen prefix, not the manual
   compression entry point that would reject its own active task.
 
@@ -158,6 +166,9 @@ index for queued/running/stopping). `chat_messages` gains nullable
   drafts mark on `data-topic`. Do not restore dead `sendContext`/model-pick state
   for title generation, which is owned by the server.
   A network error is not a failed server generation and must not trigger POST.
+  A regenerate loop that outlived its view (topic switched away and back) still
+  follows the turn: the returning view must not open an SDK reconnect beside
+  it (`isFollowingGeneration` + `hasLiveChat`).
 - Account-scope history/detail/generation query keys. Clear document-owned
   pools, composer state and pending receipts only on confirmed logout/identity
   change, not transient auth loading/network errors. Both successful sign-out
@@ -205,6 +216,7 @@ index for queued/running/stopping). `chat_messages` gains nullable
 | Same request ID, different payload | 409 `generation.requestConflict` |
 | New malformed/expired/future request key | 400 `generation.invalidRequestId` / `requestExpired` / `requestClockAhead`; time errors include `serverTime` |
 | Topic active / prepared context changed | 409 `generation.topicBusy` / `generation.contextChanged` |
+| Delete before the active turn sent its context / delete the generating version | 409 `generation.contextPending` / `generation.messageGenerating` |
 | Active row cannot obtain producer during shutdown | 503 `generation.notRunning`, not an empty success |
 | Terminal resume GET | 204, canonical history refresh |
 | Provider failure after acceptance | Persist failed outcome + sanitized error before error chunk |

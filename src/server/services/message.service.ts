@@ -15,7 +15,7 @@ import { getDb, type DbExecutor, type DbTransaction } from "@/server/db/client";
 import { chatMessages, messageFileRefs, topics } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
 import { deleteFilesIfUnreferenced } from "@/server/files/file.service";
-import { lockTopicAndAssertIdle } from "@/server/services/generation-target.service";
+import { lockTopicAndAssertDeletable } from "@/server/services/generation-target.service";
 import { findTopicContextForActor } from "@/server/services/topic.service";
 
 type ChatMessageRow = typeof chatMessages.$inferSelect;
@@ -721,9 +721,7 @@ export async function deleteMessage(
   const db = getDb();
   const { releasedFileIds, ...result } = db.transaction(
     (tx) => {
-      // A running turn owns the topic's context: deleting a message under it
-      // would generate against a history that no longer exists (chat task §8).
-      lockTopicAndAssertIdle(tx, input.topicId);
+      lockTopicAndAssertDeletable(tx, input.topicId, input.messageId);
       const target = tx
         .select({
           id: chatMessages.id,
@@ -791,7 +789,10 @@ export async function selectMessageVersion(
   const db = getDb();
   db.transaction(
     (tx) => {
-      lockTopicAndAssertIdle(tx, input.topicId);
+      // No active-turn check: a running turn loads its frozen history by id,
+      // whatever version is selected, and finalization never touches the
+      // selection — switching (even the generating group) changes only what
+      // the next turn sees.
       const target = tx
         .select({ id: chatMessages.id, groupId: chatMessages.groupId })
         .from(chatMessages)

@@ -837,16 +837,16 @@ export default function MessageList({
             // User messages carry no groupId metadata and never change id, so
             // they fall back to id.
             const itemKey = message.metadata?.groupId ?? message.id;
+            const rowStreaming =
+              streaming &&
+              (streamingMessageId !== undefined
+                ? message.id === streamingMessageId
+                : index === messages.length - 1 &&
+                  message.role === "assistant");
             const item = (
               <MessageItem
                 message={message}
-                streaming={
-                  streaming &&
-                  (streamingMessageId !== undefined
-                    ? message.id === streamingMessageId
-                    : index === messages.length - 1 &&
-                      message.role === "assistant")
-                }
+                streaming={rowStreaming}
                 revealed={revealedKey === itemKey}
                 // setRevealedKey is referentially stable and its
                 // SetStateAction parameter accepts the itemKey string.
@@ -854,8 +854,11 @@ export default function MessageList({
                 assistantName={assistantName}
                 assistantIcon={assistantIcon}
                 onRegenerate={selection ? undefined : onRegenerate}
-                onDelete={selection ? undefined : onDelete}
-                onDeleteRegenerate={selection ? undefined : onDeleteRegenerate}
+                // The version being generated cannot be deleted while it runs.
+                onDelete={selection || rowStreaming ? undefined : onDelete}
+                onDeleteRegenerate={
+                  selection || rowStreaming ? undefined : onDeleteRegenerate
+                }
                 onSelectVersion={selection ? undefined : onSelectVersion}
                 onTranslate={selection ? undefined : onTranslate}
                 onEditImage={selection ? undefined : onEditImage}

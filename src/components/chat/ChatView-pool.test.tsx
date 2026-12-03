@@ -19,7 +19,11 @@ import {
   listPendingGenerationRequests,
   rememberPendingGenerationRequest,
 } from "@/lib/pending-generation-requests";
-import { listTopicMessages } from "@/lib/api/chat";
+import {
+  deleteTopicMessage,
+  listTopicMessages,
+  selectMessageVersion,
+} from "@/lib/api/chat";
 import { generationKeys } from "@/lib/api/generation";
 import { chatKeys } from "./use-chat-history";
 import { useComposerStore } from "@/stores/composer-store";
@@ -850,6 +854,245 @@ describe("lost confirmation recovery (reload looks the receipt up)", () => {
 
     await waitFor(() => {
       expect(listPendingGenerationRequests("account-a")).toEqual([]);
+    });
+  });
+});
+
+describe("message actions while a regeneration streams (real AI SDK)", () => {
+  /**
+   * Topic t1: an earlier turn plus the turn whose answer `a1` is regenerated
+   * into `srv-a1b`. The history mock follows the server: once admitted the
+   * group lists both versions, and `selected` names the one it shows.
+   */
+  function setupRegeneration() {
+    const server = {
+      admitted: false,
+      selected: "srv-a1b" as "a1" | "srv-a1b",
+      deleted: new Set<string>(),
+      finished: false,
+    };
+    const version = (id: string) => {
+      const versionIds = (server.admitted ? ["a1", "srv-a1b"] : ["a1"]).filter(
+        (versionId) => !server.deleted.has(versionId),
+      );
+      return {
+        groupId: "a1",
+        versionIds,
+        versionCount: versionIds.length,
+        versionIndex: versionIds.indexOf(id) + 1,
+      };
+    };
+    const answer = () => {
+      if (!server.admitted || server.selected === "a1") {
+        const stored = storedMessage("a1", "assistant", "A answer");
+        return { ...stored, metadata: { ...stored.metadata, ...version("a1") } };
+      }
+      const stored = storedMessage(
+        "srv-a1b",
+        "assistant",
+        server.finished ? "A regenerated" : "CHECKPOINT",
+      );
+      return { ...stored, metadata: { ...stored.metadata, ...version("srv-a1b") } };
+    };
+    vi.mocked(listTopicMessages).mockImplementation(async () => ({
+      messages: [
+        storedMessage("u0", "user", "Earlier question"),
+        ...(server.deleted.has("a0")
+          ? []
+          : [storedMessage("a0", "assistant", "Earlier answer")]),
+        storedMessage("u1", "user", "A question"),
+        answer(),
+      ],
+    }));
+    vi.mocked(selectMessageVersion).mockImplementation(async (_topic, id) => {
+      server.selected = id === "a1" ? "a1" : "srv-a1b";
+    });
+    vi.mocked(deleteTopicMessage).mockImplementation(async (_topic, id) => {
+      server.deleted.add(id);
+      // Deleting the selected version selects the newest remaining one.
+      if (id === "a1") {
+        server.selected = "srv-a1b";
+      }
+    });
+    const regen = controllableStream();
+    let active: GenerationSummary[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/regenerate")) {
+          server.admitted = true;
+          active = [
+            generationSummary({
+              id: "gen-r",
+              kind: "regenerate",
+              assistantMessageId: "srv-a1b",
+            }),
+          ];
+          return new Response(regen.stream.pipeThrough(new TextEncoderStream()), {
+            status: 200,
+            headers: {
+              "content-type": "text/event-stream",
+              "x-pika-stream-id": "gen-r",
+            },
+          });
+        }
+        return new Response(
+          JSON.stringify({ generations: server.finished ? [] : active }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+    return { server, regen };
+  }
+
+  /** Regenerates `a1` and streams its first token into `srv-a1b`. */
+  async function startRegeneration(regen: ReturnType<typeof controllableStream>) {
+    const view = renderWithIntl(app("t1"));
+    const article = (await screen.findByText("A answer")).closest("article");
+    if (!article) throw new Error("missing answer row");
+    fireEvent.click(within(article).getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Regenerate" }));
+    act(() => {
+      regen.push({
+        type: "start",
+        messageId: "srv-a1b",
+        messageMetadata: {
+          groupId: "a1",
+          versionIds: ["a1", "srv-a1b"],
+          versionCount: 2,
+          versionIndex: 2,
+        },
+      });
+      regen.push({ type: "text-start", id: "txt-r" });
+      regen.push({ type: "text-delta", id: "txt-r", delta: "A regen" });
+    });
+    expect(await screen.findByText("A regen")).toBeInTheDocument();
+    // The view acts on the version once discovery names it.
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData<{ generations: GenerationSummary[] }>(
+          generationKeys.active("account-a"),
+        )?.generations[0]?.id,
+      ).toBe("gen-r");
+    });
+    return view;
+  }
+
+  function rowOf(text: string | RegExp): HTMLElement {
+    const article = screen.getByText(text).closest("article");
+    if (!article) throw new Error(`missing row for ${String(text)}`);
+    return article;
+  }
+
+  it("switches the generating group away and back while it streams", async () => {
+    const { server, regen } = setupRegeneration();
+    await startRegeneration(regen);
+
+    fireEvent.click(
+      within(rowOf("A regen")).getByRole("button", { name: "Previous version" }),
+    );
+    // The old version shows; the live one keeps streaming out of sight.
+    expect(await screen.findByText("A answer")).toBeInTheDocument();
+    expect(selectMessageVersion).toHaveBeenCalledWith("t1", "a1");
+    expect(screen.queryByText(/A regen/)).toBeNull();
+    act(() => {
+      regen.push({ type: "text-delta", id: "txt-r", delta: " more" });
+    });
+    await drainStreamJobs();
+    expect(screen.queryByText(/A regen/)).toBeNull();
+    expect(composerProps.latest?.inFlight).toBe(true);
+
+    // Back to it: the live text, not the server's older checkpoint.
+    fireEvent.click(
+      within(rowOf("A answer")).getByRole("button", { name: "Next version" }),
+    );
+    expect(await screen.findByText("A regen more")).toBeInTheDocument();
+    expect(selectMessageVersion).toHaveBeenLastCalledWith("t1", "srv-a1b");
+    expect(screen.queryByText("CHECKPOINT")).toBeNull();
+    expect(screen.queryByText("A answer")).toBeNull();
+
+    server.finished = true;
+    await act(async () => {
+      regen.push({ type: "text-end", id: "txt-r" });
+      regen.push({ type: "finish" });
+      regen.close();
+    });
+    expect(await screen.findByText("A regenerated")).toBeInTheDocument();
+  });
+
+  it("deletes another message while the reply streams, but not the reply", async () => {
+    const { regen } = setupRegeneration();
+    await startRegeneration(regen);
+
+    fireEvent.click(
+      within(rowOf("Earlier answer")).getByRole("button", { name: "More actions" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Earlier answer")).toBeNull();
+    });
+    expect(deleteTopicMessage).toHaveBeenCalledWith("t1", "a0");
+    expect(screen.getByText("Earlier question")).toBeInTheDocument();
+    // The live answer survived the resync and keeps streaming.
+    act(() => {
+      regen.push({ type: "text-delta", id: "txt-r", delta: " more" });
+    });
+    expect(await screen.findByText("A regen more")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(rowOf("A regen more")).getByRole("button", { name: "More actions" }),
+    );
+    expect(await screen.findByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+
+    await act(async () => {
+      regen.close();
+    });
+  });
+
+  it("drops a deleted sibling from the generating version's switcher", async () => {
+    const { regen } = setupRegeneration();
+    await startRegeneration(regen);
+    fireEvent.click(
+      within(rowOf("A regen")).getByRole("button", { name: "Previous version" }),
+    );
+    const oldRow = (await screen.findByText("A answer")).closest("article");
+    if (!oldRow) throw new Error("missing old version row");
+
+    // Deleting the shown old version falls back to the live one, whose
+    // stream metadata still lists the deleted sibling.
+    fireEvent.click(within(oldRow).getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText("A regen")).toBeInTheDocument();
+    expect(deleteTopicMessage).toHaveBeenCalledWith("t1", "a1");
+    expect(
+      within(rowOf("A regen")).queryByRole("button", { name: "Previous version" }),
+    ).toBeNull();
+
+    await act(async () => {
+      regen.close();
+    });
+  });
+
+  it("returns to a still-running regeneration without opening a second consumer", async () => {
+    const { regen } = setupRegeneration();
+    const view = await startRegeneration(regen);
+
+    // Leaving remounts the view; the regenerate loop keeps consuming the turn.
+    view.unmount();
+    renderWithIntl(app("t1"));
+    act(() => {
+      regen.push({ type: "text-delta", id: "txt-r", delta: " more" });
+    });
+    expect(await screen.findByText("A regen more")).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalledWith(
+      "/api/chat/generations/gen-r/stream",
+      expect.anything(),
+    );
+
+    await act(async () => {
+      regen.close();
     });
   });
 });
