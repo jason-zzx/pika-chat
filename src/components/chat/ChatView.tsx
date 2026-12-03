@@ -19,7 +19,6 @@ import {
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import {
-  assistantKeys,
   useAssistantTree,
   useSetAssistantDefaultModel,
 } from "@/components/assistant/use-assistants";
@@ -1284,7 +1283,6 @@ export default function ChatView({
       setRegen(null);
       regenStopRequestedRef.current = false;
       noteRegenFinished(topic, terminal);
-      void queryClient.invalidateQueries({ queryKey: assistantKeys.all });
       void queryClient.invalidateQueries({ queryKey: demoUsageKeys.all });
       reseedHistory(topic);
     }
