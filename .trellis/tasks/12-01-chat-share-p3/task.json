@@ -3,7 +3,7 @@
   "name": "chat-share-p3",
   "title": "对话分享第三期（JSON 导入导出与复刻）",
   "description": "Phase 3 of chat share: JSON export + re-import, fork a shared link into the viewer's own topic",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
