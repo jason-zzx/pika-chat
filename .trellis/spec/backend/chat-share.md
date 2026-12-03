@@ -4,7 +4,9 @@
 > `.html`); P1 = immutable public snapshot links `/s/<id>`. One content filter
 > feeds both. Phase 2 (`11-30-chat-share-p2`): link visibility
 > (`public` / `instance`), QR code, system share sheet + native save, ZIP and
-> image-card exports, no link sharing in desktop local mode.
+> image-card exports, no link sharing in desktop local mode. Phase 3
+> (`12-01-chat-share-p3`): importable ZIP (`conversation.json` v1), import into
+> an assistant, fork a share link into the viewer's own topic.
 
 ---
 
@@ -28,13 +30,13 @@ such as `components/chat/citations.ts`). Markdown source lists reuse
 ```ts
 buildShareMessages(messages: ChatUIMessage[], options: { includeAttachments: boolean }): ChatUIMessage[]
 isShareable(message: ChatUIMessage): boolean          // "buildShareMessages would keep this row"
+shareKeyOf(message): string                            // metadata.groupId ?? id (also the snapshot message id)
 sharesToMarkdown(input: { title, assistantName, messages, origin, labels }): string
 ```
 
 **Selection — `src/lib/share/selection.ts`**:
 
 ```ts
-shareKeyOf(message): string                            // metadata.groupId ?? id
 initialShareSelection(messages, key): Set<string>      // message-menu entry pairing
 ```
 
@@ -88,10 +90,12 @@ File-response helpers shared by both file routes live in
 | `tool-fetchPage` success | kept with `output.content = ""` (url / title / `num` stay so `[n]` citations resolve) |
 | `tool-fetchPage` whose output fails schema parse | **dropped** (would otherwise leak page bodies) |
 | `reasoning`, `step-start` | dropped |
+| `data-attachment-omitted` already on a row | kept (re-share / re-export of a forked or imported topic keeps the placeholder; it is a storable part since phase 3) |
 | `file` on assistant row | kept (generated images) |
 | `file` on user row | kept iff `includeAttachments`, else `{ type: "data-attachment-omitted", data: {} }` (no filename/size/ref) |
 | metadata | assistant → `{ modelId }`; user → `undefined` |
 | row with nothing displayable left | dropped (`isShareable` false) |
+| snapshot message `id` | the version-group key (`shareKeyOf`), not the row id, so `data-quote.messageKey` resolves inside the snapshot even when the quoted answer was regenerated |
 
 **Snapshot write (`createShare`)**: owner + non-temporary topic check →
 selected-version view (`listTopicMessages`) filtered by `groupIds`
@@ -261,6 +265,103 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
   unavailable the ZIP downloads directly.
 - **QR** (`ShareQrCode.tsx`): `import("qrcode")` → SVG data URI, always dark on
   white (scanners need contrast in dark mode), no server route.
+
+## Fork and import (phase 3)
+
+Both turn share-format messages plus file bytes into a new topic under one of
+the actor's assistants through one function,
+`writeConversationTopic` (`conversation-import.service.ts`); only the byte
+source differs (fork: storage via `share_file_refs`; import: uploaded `File`s).
+
+| Route | Auth | Request | Response |
+|---|---|---|---|
+| `POST /api/shares/[id]/fork` | actor; share must pass `canViewShare` | `forkShareSchema`: `{ assistantId }` | 201 `{ topic: { id, assistantId } }` |
+| `POST /api/assistants/[id]/topics/import` | actor | multipart: `conversation` (text of `conversation.json`) + `files` (each `File.name` = archive path `files/<name>`) | 201 `{ topic: { id, assistantId } }` |
+
+`writeConversationTopic` (all-or-nothing): owned assistant (404
+`assistant.notFound`) -> pre-validate every file (`classifyFile` accepts it;
+assistant-role files must be images; import only: user-role files <=
+`maxFileBytes()`, <= `MAX_ATTACHMENTS_PER_MESSAGE` file parts per user
+message; every file part resolves to exactly one incoming file) -> message
+rows built -> `assertUploadQuota` once for the total -> `storage.put` each
+file under a new id owned by the actor -> one `immediate` transaction (files
+rows, topic via `insertWithShortId`, messages) -> on any throw delete the
+objects already put. Document extraction for imported files runs after
+commit (`extractAndCache`), **outside** the cleanup scope: once the rows are
+durable nothing may delete their objects. Fork copies the source row's
+extraction columns.
+
+- Every message gets a new id and is a single-version group (`groupId = id`);
+  `createdAt = groupCreatedAt = now - count + index` ms keeps the order and
+  ends at now, so the next message sent in the topic sorts last.
+  `data-quote.messageKey` is remapped through snapshot-id -> new id (unmapped
+  keys stay as-is: the quote text renders, the jump finds nothing).
+- Assistant rows: `outcome = completed`, `modelId` from metadata,
+  `providerConfigId = null`.
+- Fork copies the sharer's files even when the forker is the sharer; the
+  forked topic is independent of the share (revoke / expiry / source delete).
+- No upload counter is consumed (same as generated images); guests are bound
+  by their storage quota. Not blocked by `LOCAL_MODE` or `DEMO_MODE`.
+- A fork of an `instance` share without a session is 401 `share.signInRequired`
+  (a session is required anyway: 401 `auth.required`).
+- `data-attachment-omitted` is a stored part: persisted as written, rendered by
+  `MessageItem`, replayed to the model as the text
+  `[An attachment from the original conversation is not included.]`, and
+  written as `[Attachment not included]` in the compression transcript.
+
+| Condition | Result |
+|---|---|
+| no session | 401 `auth.required` |
+| assistant missing / foreign | 404 `assistant.notFound` |
+| share missing / revoked / expired | 404 `share.notFound` |
+| import: bad JSON, schema fail, unknown format / version, duplicate message ids, a file part without a matching upload, > 5 attachments on a user message | 400 `import.invalidFile` (unreferenced uploads are ignored) |
+| file type not allowed / assistant-role file not an image | 400 `import.fileUnsupported` `{ filename }` |
+| import: user file over `maxFileBytes()` | 400 `import.fileTooLarge` `{ filename, limit }` |
+| total over quota | 413 `file.quotaExceeded` `{ used, quota }` |
+
+Nothing is written in any error row.
+
+### `conversation.json` v1 (`src/lib/schemas/conversation-file.ts`)
+
+ZIP root, next to `<title>.md` and `files/`. Written by `buildShareZip` from the
+same `buildShareMessages` output and name map as the Markdown, validated through
+`conversationFileSchema` on export and at the import route. The browser
+(`readConversationZip`) only finds `conversation.json` and sends it with every
+`files/*` entry; it does not validate.
+
+```ts
+{ format: "pika-chat.conversation", version: 1, title: string /*trimmed, non-empty; no cap, like topic titles*/,
+  messages: [{ id, role: "user" | "assistant",
+               parts: (text | data-quote | data-attachment-omitted |
+                       tool-searchWeb | tool-fetchPage |
+                       { type: "file", url: "files/<name>", mediaType, filename? })[],
+               metadata?: { modelId? } }] /*1..2000, unique ids*/ }
+```
+
+No `reasoning`, `step-start`, timestamps or usage (share format). The export
+parses through the schema too (it is also the allowlist that strips live-stream
+fields such as `providerMetadata`), so a ZIP of more than 2000 messages fails
+like a link of more than 2000 groups. The browser
+unzips (`jszip`); the server never parses an archive, so a zip bomb only costs
+the importer's own tab. Unknown `format` / `version` is `import.invalidFile`
+(no migration layer until a v2 exists).
+
+Tests: `conversation-import.service.integration.test.ts` (fork copy + survival
+after revoke / source delete, owner fork, placeholder kept, quote remap, quota /
+unsupported / too-large writing nothing, generated image over the per-file limit
+accepted, imported document extracted, object cleanup after a post-put
+failure, guest counter untouched),
+route tests for both routes, `conversation-file.test.ts` (incl. duplicate ids),
+`import-zip.test.ts` (export -> import round trip), `DemoEntry.test.tsx`
+(`next`), `compression.service.test.ts` (omitted marker).
+
+UI: on `/s/[id]`, signed-in viewers get `ForkShareButton` (assistant dialog,
+default same name else first; it is the only thing that loads
+`GET /api/assistants` there); signed-out viewers get a server-rendered link to
+`/sign-in?next=/s/<id>`, which `SignInForm` and `DemoEntry` honour. The button
+row sits outside `SharedConversation`, which also renders the card / HTML
+exports. `ImportTopicItem` in the assistant view of `AssistantTree`
+(invalidates `assistantKeys.all`: the tree carries `topicCount`).
 
 ## Design decisions
 
