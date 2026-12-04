@@ -64,6 +64,12 @@ Better Auth's `createUser` applies `body.role ?? body.data.role`. The hook
 must read the same pair; checking only the top-level `role` lets a crafted
 `data.role: "super_admin"` through.
 
+The hook sees the **raw** body; the endpoint validates afterwards with
+`userId: z.coerce.string()`, which turns `["<id>"]` into `"<id>"`. So the hook
+reads `userId` only as a string and throws `FORBIDDEN` for any other present
+shape — a value it cannot read must never pass unchecked. Regression:
+the "via array id" row in `auth.integration.test.ts`.
+
 Every other mutating admin-plugin endpoint is **disabled** (see "Disabled
 paths" below) rather than guarded. Each `/admin/*` endpoint must be in exactly
 one bucket:
