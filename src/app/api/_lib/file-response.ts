@@ -1,4 +1,9 @@
-import { PDF_MEDIA_TYPE } from "@/lib/files/media-types";
+import {
+  AUDIO_MEDIA_TYPES,
+  IMAGE_MEDIA_TYPES,
+  PDF_MEDIA_TYPE,
+  VIDEO_MEDIA_TYPES,
+} from "@/lib/files/media-types";
 import type { FileRecord } from "@/server/files/file.service";
 import { getFileStorage } from "@/server/files/storage";
 
@@ -26,14 +31,19 @@ export function contentDisposition(filename: string, inline: boolean): string {
 }
 
 // Media is served inline so it plays in the message's native
-// `<audio>`/`<video>` player; everything else is a download.
+// `<audio>`/`<video>` player; everything else is a download. The stored type
+// is client-declared and a file can still be accepted by its extension, so a
+// prefix match would let `image/svg+xml` uploaded as `x.txt` render as a
+// scriptable document on this origin — only exact classified types qualify.
+const INLINE_MEDIA_TYPES = new Set<string>([
+  ...IMAGE_MEDIA_TYPES,
+  ...AUDIO_MEDIA_TYPES,
+  ...VIDEO_MEDIA_TYPES,
+  PDF_MEDIA_TYPE,
+]);
+
 function servesInline(file: FileRecord): boolean {
-  return (
-    file.mediaType.startsWith("image/") ||
-    file.mediaType.startsWith("audio/") ||
-    file.mediaType.startsWith("video/") ||
-    file.mediaType === PDF_MEDIA_TYPE
-  );
+  return INLINE_MEDIA_TYPES.has(file.mediaType);
 }
 
 // The 1h private cache covers originals and thumbnails alike: uploads are

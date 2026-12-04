@@ -249,11 +249,19 @@ handler signs a 1 h presigned GET whose `ResponseContentType` /
 `ResponseContentDisposition` overrides mirror the relay semantics below, and
 answers **302** with `Cache-Control: private, max-age=300` (the redirect cache
 must be far shorter than the signature lifetime). With the flag off — bytes;
-`Content-Type` from the row (always a
-whitelisted type, so `inline` cannot be talked into serving a document type);
-`inline` for images, PDF, audio and video (the message's native player fetches
-it), `attachment` for everything else; `Cache-Control: private, max-age=3600`;
+`Content-Type` from the row; `inline` only for the exact classified types
+(`IMAGE_MEDIA_TYPES`, `AUDIO_MEDIA_TYPES`, `VIDEO_MEDIA_TYPES`,
+`PDF_MEDIA_TYPE` — the message's native player fetches them), `attachment` for
+everything else; `Cache-Control: private, max-age=3600`;
 `X-Content-Type-Options: nosniff`.
+
+> **Gotcha:** the stored `media_type` is client-declared and is **not** a
+> whitelist — `classifyFile` still accepts a file by extension (e.g.
+> `image/svg+xml` + `x.txt` → text). Never decide `inline` by prefix
+> (`image/*`): that served an uploaded SVG as a scriptable document on the app
+> origin through public share links. `servesInline` in
+> `src/app/api/_lib/file-response.ts` is the single gate for relay and
+> presigned GET alike.
 
 **`DELETE /api/files/[id]`** — 204 when unreferenced; `409 file.inUse` when a
 persisted message part references it.
