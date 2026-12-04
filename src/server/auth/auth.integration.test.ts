@@ -701,6 +701,15 @@ describe("auth", () => {
           payload: { userId: superId, newPassword: "password2" },
         },
       ],
+      // Better Auth coerces `userId` with `z.coerce.string()`, so an array id
+      // reaches the endpoint as the bare id.
+      [
+        "reset super_admin via array id",
+        {
+          path: "/api/auth/admin/set-user-password",
+          payload: { userId: [superId], newPassword: "password2" },
+        },
+      ],
     ] as const) {
       const response = await authPost(
         jsonRequest(body.path, { cookie: adminCookie, body: body.payload }),

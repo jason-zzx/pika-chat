@@ -37,14 +37,13 @@ function readBodyUserId(body: unknown): string | undefined {
   if (typeof body !== "object" || body === null || !("userId" in body)) {
     return undefined;
   }
-  const userId = body.userId;
-  if (typeof userId === "string" && userId.length > 0) {
-    return userId;
+  if (typeof body.userId === "string") {
+    return body.userId;
   }
-  if (typeof userId === "number" && Number.isFinite(userId)) {
-    return String(userId);
-  }
-  return undefined;
+  // Better Auth validates later with `z.coerce.string()`, which turns
+  // `["<id>"]` into `"<id>"`: any shape this hook cannot read must be refused,
+  // never passed through unchecked.
+  forbidden();
 }
 
 function forbidden(): never {
