@@ -119,6 +119,9 @@ jobs:
   build-and-push:
     name: Push Multi-Arch Docker Manifest
     needs: build-docker
+    # A manual dispatch on a branch only builds artifacts for testing: this job
+    # (`latest`) and create-release, which needs it, require a version tag.
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
