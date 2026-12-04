@@ -412,7 +412,11 @@ own), so `allowBuilds` needs only `esbuild`.
   `quality-gate`) uploads one artifact per OS; `create-release` needs
   `[build-and-push, build-desktop]` and attaches everything, so one tag yields
   one release with the Docker image and desktop installers. Tags containing
-  `-` are prereleases. `ci.yml` has a `native` job (typecheck, tests, bundle).
+  `-` are prereleases. `workflow_dispatch` on a branch only builds artifacts
+  for testing: `build-and-push` (manifest tags incl. `latest`) is gated on
+  `github.ref_type == 'tag'` and `create-release` needs it, so both skip; otherwise a branch
+  run would publish `:latest` and a "Latest" release named after the branch
+  that electron-updater auto-installs. `ci.yml` has a `native` job (typecheck, tests, bundle).
 - Updates: electron-updater (GitHub provider) on Windows NSIS (`oneClick: false`,
   `allowToChangeInstallationDirectory: true`, `installer.nsh` cleaning updater cache and
   optional `%AppData%` wipe checkbox on real uninstall) and Linux AppImage/deb/rpm
