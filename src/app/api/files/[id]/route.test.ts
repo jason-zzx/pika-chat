@@ -111,6 +111,20 @@ describe("GET /api/files/[id]", () => {
     expect(storageGet).not.toHaveBeenCalled();
   });
 
+  it("serves an unclassified image type as an attachment, never inline", async () => {
+    // Accepted as text by its extension while the declared type was kept.
+    getFileForActor.mockResolvedValue(
+      fileRow({ filename: "x.txt", mediaType: "image/svg+xml" }),
+    );
+
+    const response = await GET(new Request("http://test/api/files/file-1"), context("file-1"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toBe(
+      "attachment; filename=\"x.txt\"; filename*=UTF-8''x.txt",
+    );
+  });
+
   it("signs an attachment disposition for a non-inline type", async () => {
     isS3DirectAccessEnabled.mockReturnValue(true);
     getFileForActor.mockResolvedValue(
