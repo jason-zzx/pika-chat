@@ -87,14 +87,19 @@ GET   /api/admin/users/[userId]/quota → { userId, quotaBytes } (admin)
 PATCH /api/admin/users/[userId]/quota { quotaMb: number | null } (admin)
 
 // storage.ts — optional; S3FileStorage only (local disk has no direct-access meaning)
-createPresignedPost?(key, { maxBytes, expiresSec }): Promise<{ url: string; fields: Record<string, string> }>
+createPresignedPost?(key, { sizeBytes, expiresSec }): Promise<{ url: string; fields: Record<string, string> }>
+  // policy admits exactly sizeBytes: ["content-length-range", sizeBytes, sizeBytes]
 createPresignedGet?(key, { expiresSec, responseContentType, responseContentDisposition }): Promise<string>
 
 // files/file.service.ts
-presignFile({ filename, mediaType }, actor): Promise<{ fileId, post }>
-  // validates the media type, inserts a pending row (sizeBytes 0), signs the POST policy
+presignFile({ filename, mediaType, sizeBytes }, actor): Promise<{ fileId, post }>
+  // type, per-file limit, quota and guest upload unit against the DECLARED size;
+  // inserts a `pending` row reserving sizeBytes, signs an exact-size POST policy
 completeFile({ fileId }, actor): Promise<UploadedFile>
-  // reads the real bytes, rejects + cleans up oversize, extracts, returns the POST /api/files shape
+  // pending: reads the real bytes, rejects + cleans up oversize / size mismatch,
+  //   marks `complete`, extracts, returns the POST /api/files shape
+  // complete: returns the stored row as-is (idempotent: no read, no quota, no counter)
+  // cancelled: 404 file.notFound
 
 // files/provider-delete.ts
 deleteProviderFileReferences(file: ProviderReferencedFile): Promise<void>  // never throws; claude-only (expiresAt === null)
@@ -110,6 +115,7 @@ DB (`files`, baseline migration `0000`):
 | `filename` / `media_type` | `text` | as uploaded (normalized media type) |
 | `size_bytes` | `integer` | ≤ `maxFileBytes()` at write time |
 | `storage_key` | `text` UNIQUE | `<userId>/<fileId>.<ext>` — ext from the original filename (lowercase, `[a-z0-9]`, ≤10 chars); readability only |
+| `upload_state` | text enum (`pending`/`cancelled`/`complete`) NOT NULL DEFAULT `'complete'` | migration `0007`; only direct uploads ever leave `complete` — see "Upload state" below. Not in a v0.4.2 PostgreSQL source, so excluded from `IMPORT_TABLES` |
 | `extracted_text` | `text` NULL | extraction cache, written at upload |
 | `extraction_status` | `file_extraction_status` text enum (`none`/`ok`/`empty`/`failed`) | `none` = image, audio, video |
 | `extraction_truncated` | `integer` boolean (`0` / `1`) | true when text hit `MAX_EXTRACTED_CHARS` |
@@ -135,7 +141,21 @@ gone" and abandons the entry.
 
 ### 3. Contracts
 
-**`POST /api/files`** — `multipart/form-data`, field `file`.
+**`POST /api/files`** — `multipart/form-data`, field `file`. Before the body
+is read, a missing `Content-Length` (chunked) or one above `maxFileBytes()` +
+64 KiB answers 400 `file.tooLarge`: `uploadFile`'s own size check only sees
+bytes already in memory, and Node never delivers more than the declared
+length. JSON routes have no such gate; their body limit is the reverse proxy's
+(`client_max_body_size`). Do not move this into `proxy.ts`: Next 16 buffers a
+proxied body and truncates it at `proxyClientMaxBodySize` (10 MB).
+
+**Archive extraction bound.** Before any docx/xlsx/pptx/epub parser runs,
+`extractDocument` streams every entry through `archiveInflateFailure`
+(`extract/zip.ts`) and fails the extraction once the archive inflates past
+its 100 MiB default. The parsers inflate whole entries and only
+truncate text afterwards, so a ~1 MB zip bomb would otherwise exhaust the heap
+and kill the process. A corrupt archive is reported as `failed`, not thrown.
+The epub spine is de-duplicated so a repeated chapter is parsed once.
 
 ```json
 { "id": "…", "url": "/api/files/<id>", "filename": "report.pdf",
@@ -158,7 +178,10 @@ desc, id desc`), offset-paginated. Query: `offset` (default 0, clamped ≥ 0),
 
 `totalCount` follows the category filter ("N in this category"); `totalBytes`
 is the actor's whole usage (`usageBytes(actor.userId)`, the same value the
-limits endpoint reports) and **does not** change with the filter. `referenced` comes from an `EXISTS` predicate over the trigger-maintained
+limits endpoint reports) and **does not** change with the filter. `cancelled`
+rows are never listed (they only wait for the sweep, though their declared size
+stays in `totalBytes` during the hold below); `pending` rows are — they hold
+their declared size, and deleting one from the list cancels it. `referenced` comes from an `EXISTS` predicate over the trigger-maintained
 `message_file_refs` table (`WITHOUT ROWID`), the same table the orphan sweep
 and `deleteFile` use, so "in use" means exactly "the sweep would spare it".
 `deleteTopic` and `deleteAssistant` select released attachment ids from
@@ -224,24 +247,65 @@ constant).
 
 `quotaBytes` is `null` only when both the per-user override and the instance
 default are cleared; `usedBytes` counts every one of the actor's rows
-(referenced or not — it answers "how much of my storage is in use").
+(referenced or not — it answers "how much of my storage is in use"),
+including the declared size of `pending` direct uploads; a `cancelled` row
+keeps counting its declared size for `CANCELLED_UPLOAD_HOLD_MS` (2 × the 900 s
+policy lifetime, `limits.ts`) and nothing after that.
 
 **Quota is a total, not a per-file cap.** Both write paths call
 `assertUploadQuota(actor, incomingBytes)` before bytes become durable: the relay
 path before `storage.put` (a rejection leaves neither object nor row), the
-direct path in `completeFile` right after the real size is known, reusing the
-oversize cleanup (object first, then row). `presignFile` **never** pre-checks —
-it has no real size; the single gate lives at complete. The comparison is
-`used + incoming > quota`, so equality passes.
+direct path in `presignFile` against the **declared** size, before the row is
+inserted or anything is signed. The pending row then reserves that size (it is
+part of `usageBytes`) and the policy admits exactly that many bytes, so
+`completeFile` **never** re-checks the quota — a second check would count the
+file's own bytes twice. The comparison is `used + incoming > quota`, so
+equality passes.
 
 **`POST /api/files/presign`** / **`POST /api/files/complete`** — the direct
 upload pair, present only when `S3_DIRECT_ACCESS` is on (404 otherwise).
-presign body `{ filename, mediaType }` → `{ fileId, post: { url, fields } }`;
+presign body `{ filename, mediaType, sizeBytes }` (`sizeBytes` = the browser's
+`File.size`, positive integer) → `{ fileId, post: { url, fields } }`;
 complete body `{ fileId }` → the same `UploadedFile` shape as `POST /api/files`.
 Direct-mode clients call complete, so **complete (and presign) must run
 `sweepOrphanFiles(actor)` best-effort** — in direct mode they are the only
 uploads, and the sweep is what reclaims stale pending rows *and* drains the
-provider-delete retry queue.
+provider-delete retry queue. Guests spend their daily `upload` unit at
+**presign** (429 `demo.uploadLimit`), never at complete.
+
+**Upload state (`files.upload_state`).** Every write path except presign
+inserts `complete` (the column default). Direct uploads move
+`pending → complete` (complete) or `pending → cancelled` (delete). Only
+`complete` rows are readable: `getFilesForActor` / `getFileForActor` filter on
+it, so `GET /api/files/[id]` and `resolveOwnedFileParts` (send, edit,
+image-reference) answer `file.notFound` for unverified bytes — and a cancelled
+row, whose policy may still land an object, can never become referenced and
+escape the sweep. `completeFile` and `deleteFile` read the owned row in any
+state.
+
+| State | `size_bytes` | Listed | complete | DELETE |
+|---|---|---|---|---|
+| `pending` | declared size (reserved) | yes | finalizes (real size must equal declared) | → `cancelled`, size kept, row **and object** kept for the sweep; 204 |
+| `complete` | real size | yes | returns the stored row; no read, quota, counter, or deletion | 409 if referenced, else object → row → provider copies |
+| `cancelled` | declared size, counted only during the hold | no | 404 `file.notFound` | 204 no-op |
+
+**Why a cancelled row keeps its bytes:** the S3 policy cannot be revoked, so
+until it expires the owner can still land an object of the declared size behind
+the row. Releasing the quota at cancel time let presign → DELETE → POST store
+any number of uncounted objects. The hold covers the policy lifetime plus the
+same again for an upload already in flight at expiry; after it `usageBytes`
+drops the row and the sweep may delete object + row.
+
+The orphan sweep takes unreferenced rows older than the 24 h TTL in every
+state, plus `cancelled` rows past the hold, deleting the object first (a late
+object behind a cancelled row included). The client cancels its own pending row
+(best-effort `DELETE`) when the storage POST or complete fails, so the failed
+attempt's reservation is released after the hold rather than the 24 h TTL.
+
+> **Accepted residual risk** (S3 policies cannot be revoked):
+> - Within the 900 s policy lifetime the owner can overwrite a completed
+>   object with another file of the **identical** size. It is their own file
+>   and the size accounting stays exact.
 
 **`GET /api/files/[id]`** — with `S3_DIRECT_ACCESS` on, the ownership check
 runs first (a foreign id still 404s and never earns a signed URL), then the
@@ -337,8 +401,13 @@ a hard error, not a degraded text part.
 | file > `maxFileBytes()` (`FILE_UPLOAD_MAX_MB`, default 20 MiB) | `VALIDATION_FAILED` | 400 | `file.tooLarge` (`{limit}`) |
 | usage + new file > effective quota (5 GiB default) | `QUOTA_EXCEEDED` | 413 | `file.quotaExceeded` (`{used}`, `{quota}`, formatBytes strings) |
 | direct upload off + presign/complete called | `NOT_FOUND` | 404 | `file.notFound` |
+| presign: declared `sizeBytes` > `maxFileBytes()` | `VALIDATION_FAILED` | 400 | `file.tooLarge` (`{limit}`), no row, nothing signed |
+| presign: missing / non-positive / non-integer `sizeBytes` | `VALIDATION_FAILED` | 400 | `validation.failed` |
+| presign: guest over `DEMO_DAILY_UPLOADS` | `RATE_LIMITED` | 429 | `demo.uploadLimit`, no row |
 | direct upload never landed (object missing at complete) | `NOT_FOUND` | 404 | `file.uploadFailed` |
-| direct upload landed larger than the limit (policy bypassed) | `VALIDATION_FAILED` | 400 | `file.tooLarge` (`{limit}`), object **and** row removed |
+| direct upload landed with a size other than the declared one (policy bypassed; presign already held the declared size to the limit) | `VALIDATION_FAILED` | 400 | `file.uploadFailed`, object **and** row removed |
+| complete on a `cancelled` row | `NOT_FOUND` | 404 | `file.notFound` |
+| `GET /api/files/[id]` or a message part naming a `pending` / `cancelled` row | `NOT_FOUND` | 404 | `file.notFound` |
 | unsupported media type / no file field | `VALIDATION_FAILED` | 400 | `file.unsupportedType` |
 | > `MAX_ATTACHMENTS_PER_MESSAGE` (5) | `VALIDATION_FAILED` | 400 | `file.tooMany` (`{max}`) |
 | foreign or missing file id | `NOT_FOUND` | 404 | `file.notFound` |
@@ -457,21 +526,27 @@ above. The direct pair is `presignFile` + `completeFile` behind
 
 ### 3. Contracts
 
-- **Two size gates.** The presigned POST policy carries
-  `["content-length-range", 1, maxBytes]` (S3 rejects oversize bodies), and
-  `completeFile` re-checks the **actual** bytes read through `storage.get`
-  before the row is finalized. Never trust a client-reported size.
+- **Two size gates, one exact size.** presign rejects a declared size above
+  `maxFileBytes()`; the presigned POST policy carries
+  `["content-length-range", sizeBytes, sizeBytes]` (S3 rejects any other
+  body size), and `completeFile` re-checks the **actual** bytes read through
+  `storage.get` against both the limit and the declared size before the row
+  is finalized. The declared size is a reservation, never evidence.
 - **Downloads redirect, they don't proxy.** With the flag on, `GET /api/files/[id]`
   verifies ownership (404 for foreign ids, before any signing), then 302s to a
   1 h presigned GET whose `ResponseContentType`/`ResponseContentDisposition`
   overrides reproduce the relay headers exactly. The redirect itself is cached
   for 5 min at most so a stale redirect never outlives its signature.
-- **Pending rows.** presign inserts the row up front (`sizeBytes = 0`,
-  `extractionStatus = "none"`) so an unfinished direct upload is reclaimable by
-the existing 24 h orphan sweep — no S3 list-and-diff mechanism.
-- **Cleanup order on oversize.** Delete the object first, then the row, so a
-  failed object delete leaves the row for the sweep to retry. Same rule as
-  `deleteFile`.
+- **Pending rows.** presign inserts the row up front (`upload_state =
+  'pending'`, `sizeBytes` = declared, `extractionStatus = "none"`) so an
+  unfinished direct upload both counts toward the quota and is reclaimable by
+  the existing 24 h orphan sweep — no S3 list-and-diff mechanism. Delete
+  cancels instead of removing (see "Upload state" above): removing the row
+  would let the still-valid policy land an object no sweep can find.
+- **Cleanup order on a rejected complete.** Delete the object first, then the
+  row, so a failed object delete leaves the row for the sweep to retry. Same
+  rule as `deleteFile`. Only a `pending` row is ever discarded this way — a
+  `complete` row is returned unchanged, never re-checked or deleted.
 - **Provider delete linkage.** `deleteFile`, `deleteFilesIfUnreferenced` and
   `sweepOrphanFiles` call `deleteProviderFileReferences` after the local delete.
   Only references with `expiresAt === null` (Anthropic; Gemini expires in 48 h
@@ -495,19 +570,26 @@ the existing 24 h orphan sweep — no S3 list-and-diff mechanism.
 | `FILE_UPLOAD_MAX_MB` > 100 / < 1 / non-integer | boot fails (env schema) |
 | `S3_DIRECT_ACCESS` set without `S3_BUCKET` | boot fails in `instrumentation.register()` |
 | presign/complete with direct off | 404 `file.notFound` |
+| presign, declared size > limit | 400 `file.tooLarge`, no row, nothing signed |
+| presign, declared size over the storage quota | 413 `file.quotaExceeded`, no row, nothing signed |
+| presign, guest over the daily upload limit | 429 `demo.uploadLimit` (the unit is spent at presign, never at complete) |
 | complete, object missing | 404 `file.uploadFailed` (pending row stays for the sweep) |
-| complete, real size > limit | 400 `file.tooLarge`, object + row removed |
+| complete, real size ≠ declared | 400 `file.uploadFailed`, object + row removed |
+| complete, row already `complete` | 200, the stored `UploadedFile` (idempotent) |
+| complete, row `cancelled` | 404 `file.notFound` |
+| delete, row `pending` | 204, row → `cancelled`, declared size still counted for `CANCELLED_UPLOAD_HOLD_MS`; sweep removes object + row after the hold |
 | provider delete: 2xx/404 | resolved, queue entry dropped |
 | provider delete: 401/403 | abandoned + warn (retrying cannot help) |
 | provider delete: 429/5xx/network | queued, retried on the next sweep, 5 attempts max |
 | provider delete: config deleted or format changed | abandoned + warn |
-| upload would exceed the storage quota | 413 `file.quotaExceeded` (`{used}`, `{quota}`); the direct path also removes object + row |
+| upload would exceed the storage quota | 413 `file.quotaExceeded` (`{used}`, `{quota}`) — relay before `storage.put`, direct at presign |
 | `fileStorageQuotaMb` / `quotaMb` above `MAX_QUOTA_MB`, negative, or non-integer | 400 (`VALIDATION_FAILED`) at the boundary, not a bigint-overflow 500 |
 
 ### 5. Good / Base / Bad Cases
 
-- **Good**: `S3_DIRECT_ACCESS=1` + S3 → composer presigns, the browser POSTs
-  the file straight to the bucket, complete records the real size and returns
+- **Good**: `S3_DIRECT_ACCESS=1` + S3 → composer presigns with `File.size`
+  (size, quota and guest unit checked, bytes reserved), the browser POSTs
+  the file straight to the bucket, complete verifies the real size and returns
   the cached extraction, preview/download is a 302 the browser follows to S3,
   and a later delete removes the local object plus the
   Anthropic copy in one turn.
@@ -516,17 +598,32 @@ the existing 24 h orphan sweep — no S3 list-and-diff mechanism.
 - **Bad**: hooking the orphan sweep only into the relay route. With direct
   upload on, that route is never called, so pending rows accumulate forever and
   the retry queue never drains.
+- **Bad**: a pending row with `sizeBytes = 0` and a `1..max` policy. N presigns
+  with N max-size POSTs that are never completed store N × max bytes no quota
+  sees, and the policy can overwrite a completed object with a different size.
 
 ### 6. Tests Required
 
 - `env.test.ts` / `limits.test.ts`: boundaries 1/100/101/0/non-numeric, default
   20 MiB, direct-on requires S3.
 - `file.service.direct.integration.test.ts`: presign → direct POST → complete
-  round-trip, real-size oversize cleanup (object **and** row gone), missing
-  object 404, stale pending row reclaimed by a completion-triggered sweep while
-  a fresh pending row survives.
+  round-trip, exact-size policy passed to storage, pending row reserving the
+  declared bytes, presign over the size limit / over the quota (pending
+  reservations counted) / guest over the upload limit, real-size oversize and
+  size-mismatch cleanup (object **and** row gone), missing object 404, complete
+  idempotent on a completed + referenced file at an exactly-full quota (no
+  deletion, no guest unit), delete of a pending row cancelling it and freeing
+  the quota (not listed, complete → 404, a late object swept with the row),
+  pending rows unreadable through `getFileForActor` / `resolveOwnedFileParts`,
+  stale pending row reclaimed by a completion-triggered sweep while a fresh
+  pending row survives.
 - `presign/route.test.ts` / `complete/route.test.ts`: 404 when direct is off,
-  `sweepOrphanFiles(actor)` called on success and not on failure paths.
+  `sweepOrphanFiles(actor)` called on success and not on failure paths, a
+  missing / zero / fractional `sizeBytes` 400s.
+- `storage.test.ts`: the policy's `content-length-range` is
+  `[sizeBytes, sizeBytes]`.
+- `lib/api/files.test.ts`: presign sends `File.size`; a failed storage POST
+  cancels the pending row with `DELETE /api/files/<id>`.
 - `provider-delete.test.ts`: category matrix (gemini skipped, 2xx/404 resolve,
   401/403 abandon, 429/5xx queue), backoff sequence, 5-attempt ceiling, missing
   config, and the empty-queue zero-call case.
@@ -556,19 +653,23 @@ return Response.json(file, { status: 201 });
 #### Wrong
 
 ```ts
-// Trusting the client's declared size on a direct upload.
-await db.update(files).set({ sizeBytes: input.sizeBytes });
+// Trusting the client's declared size on a direct upload, or re-running the
+// quota at complete (the pending row already counts these bytes).
+await db.update(files).set({ sizeBytes: input.sizeBytes, uploadState: "complete" });
+await assertUploadQuota(actor, data.byteLength);
 ```
 
 #### Correct
 
 ```ts
 const data = await getFileStorage().get(file.storageKey);   // actual bytes
-if (data.byteLength > maxFileBytes()) {
+if (data.byteLength !== file.sizeBytes) {                   // declared ≤ limit
   await getFileStorage().delete(file.storageKey);           // object first
   await db.delete(files).where(eq(files.id, file.id));      // then the row
-  throw new AppError("VALIDATION_FAILED", 400, "file.tooLarge", { limit: formatBytes(maxFileBytes()) });
+  throw new AppError("VALIDATION_FAILED", 400, "file.uploadFailed");
 }
+await db.update(files).set({ uploadState: "complete" })
+  .where(and(eq(files.id, file.id), eq(files.uploadState, "pending")));
 ```
 
 ---
@@ -590,9 +691,11 @@ if (data.byteLength > maxFileBytes()) {
 - **Assuming only `POST /api/files` uploads.** With `S3_DIRECT_ACCESS` on, the
   composer never calls it — presign/complete are the upload path, and the sweep
   (pending-row reclamation + provider-delete retries) rides on them.
-- **Treating `sizeBytes === 0` as "not ready".** A legitimately empty file (a
-  0-byte `.txt`) is sendable — the spec allows an `empty` extraction to pass
-  through — so the send path must not use size as a readiness flag.
+- **Treating `sizeBytes` as a readiness flag.** A legitimately empty file (a
+  0-byte `.txt` via relay) is sendable — the spec allows an `empty` extraction
+  to pass through — while a `pending` direct upload already carries its
+  declared size. Readiness is `upload_state = 'complete'`, which
+  `getFilesForActor` enforces.
 - **Appending `/v1` to a provider `baseUrl`.** It already ends in the version
   segment (`.../v1`); `{baseUrl}/files/{id}` is correct, `{baseUrl}/v1/files/{id}`
   is not.
@@ -602,9 +705,14 @@ if (data.byteLength > maxFileBytes()) {
 - **Using `.positive()` for `quotaBytes`.** Zero is a legitimate quota (an admin
   may cap a user at 0 bytes); `.positive()` makes the client reject a valid
   limits payload and silently fall back to "unlimited".
-- **Expecting `presignFile` to enforce the quota.** It has no real size — only
-  `completeFile` can, and it and the relay path share one `assertUploadQuota`
-  call site each.
+- **Moving the quota check back to `completeFile`.** presign is the gate (it
+  checks the declared size and the pending row reserves it); a check at
+  complete counts the file's own bytes twice, and a rejection there used to
+  delete an already-completed, referenced file. Likewise the guest upload unit
+  is spent at presign only — a repeated complete must cost nothing.
+- **Deleting a pending row on DELETE.** The policy stays valid for 900 s, so
+  the object could land after the row is gone and no sweep would ever find it.
+  Cancel it (`size_bytes = 0`, row kept) and let the sweep remove both.
 - **Filtering the file list by `mediaType` alone.** Browsers report
   `application/octet-stream` for pptx/epub/txt often enough that
   `classifyFile` falls back to the extension; a type-only predicate then hides
@@ -635,16 +743,19 @@ bearer-URL window is bounded by a 1 h signature and a 5 min redirect cache.
 
 **Presign inserts the row, so orphan mechanics stay unchanged.** Writing the
 pending row at presign time lets the existing 24 h sweep own unfinished
-uploads, avoiding a second reclamation mechanism (S3 list-and-diff). The trade
-is that `sizeBytes` cannot be a readiness flag.
+uploads, avoiding a second reclamation mechanism (S3 list-and-diff). The row
+carries the declared size, so the reservation and the exact-size policy keep
+usage honest even for uploads that are never completed; `upload_state`, not
+the size, says whether the bytes were verified.
 
 **Quota is a hard total, default 5 GiB, and race-tolerant on purpose.**
 `app_settings.file_storage_quota_bytes` ships a DDL default of 5 GiB so a fresh
 install and an upgraded install reach the same posture with no seed step; an
 admin clears it (and any override) to mean unlimited. The check runs at the last
-moment before bytes become durable, but there is deliberately **no lock or
-reservation**: the worst case is a small overshoot bounded by the per-file
-limit, and the operator contract is "expected growth", not an exact ledger.
+moment before bytes become durable (presign, for direct uploads, whose pending
+row then reserves the declared size), but there is deliberately **no lock**:
+the worst case is a small overshoot bounded by the per-file limit, and the
+operator contract is "expected growth", not an exact ledger.
 Quota input is MB at every boundary (UI + admin schemas) and bytes in the DB;
 `parseQuotaMb` and `MAX_QUOTA_MB` are the shared conversion and ceiling, so a
 silly number is a 400, not a DB integer-overflow error.

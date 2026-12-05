@@ -60,7 +60,12 @@ a referenced attachment staged via `stageReference` has no local `File`),
   `POST /api/files`; the chip reflects `uploading → ready | error`. When
   `GET /api/files/limits` reports `directUpload: true`, the same helper instead
   runs presign → browser-to-S3 POST → complete; the chip state machine and the
-  resulting message part are identical either way.
+  resulting message part are identical either way. Presign sends `File.size`
+  (the server reserves it against the quota and signs a policy for exactly
+  that size, so size/quota/guest-limit errors arrive at presign), and
+  `uploadChatFileDirect` cancels its pending row with a best-effort
+  `DELETE /api/files/<id>` when the storage POST or complete fails — otherwise
+  the failed attempt's reservation could make the retry hit the quota.
 - **The size limit is runtime config.** The composer reads
   `GET /api/files/limits` through the shared `fileKeys.limits()` query cache
   (`src/hooks/use-file-limits.ts`, same cache entry as the usage card),
@@ -234,9 +239,14 @@ Dialog); the single-row action is the N=1 case of the batch flow.
   truth is the server, so a stale `referenced: false` surfaces the localized
   `file.inUse` message inline. On success the mutation invalidates the whole
   `fileKeys` domain, so the list *and* the usage card refresh together.
-- **Pending rows** (`sizeBytes === 0`, a presign placeholder or a genuinely
-  empty file) render as `0 B` — never as an error or a spinner-less void.
-  Do not infer "unfinished upload" from the size: 0 is sendable.
+- **Pending rows** (an unfinished direct upload) are listed with their
+  declared size, which already counts toward usage; deleting one cancels it
+  server-side; its quota is released about 30 minutes later, once the presign
+  policy can no longer land an object. Their image thumbnail / preview 404s until
+  complete (only completed uploads are served). Cancelled rows are never
+  listed. A genuinely empty file renders as `0 B` — never as an error or a
+  spinner-less void. Do not infer "unfinished upload" from the size: 0 is
+  sendable.
 - **Batch selection**: a row checkbox plus a header select-all that covers
   only the loaded, unreferenced rows (indeterminate state included);
   `referenced` rows render a dashed lock box (aria-hidden) in place of the
