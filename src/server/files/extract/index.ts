@@ -7,6 +7,7 @@ import { extractOffice } from "./office";
 import { extractPdf } from "./pdf";
 import { extractPlainText } from "./text";
 import type { ExtractionResult } from "./types";
+import { archiveInflateFailure } from "./zip";
 
 export type { ExtractionResult, ExtractionStatus } from "./types";
 
@@ -42,6 +43,14 @@ export async function extractDocument(
 ): Promise<ExtractionResult> {
   const normalized = normalizeMediaType(mediaType);
   const category = classifyFile({ mediaType: normalized, filename });
+
+  const archiveFailure =
+    category === "office" || category === "ebook"
+      ? await archiveInflateFailure(buffer)
+      : null;
+  if (archiveFailure) {
+    return archiveFailure;
+  }
 
   let result: ExtractionResult;
   switch (category) {

@@ -138,7 +138,8 @@ export async function extractEpub(buffer: Buffer): Promise<ExtractionResult> {
     if (opfXml === null) {
       return extractionFailure(`missing OPF package: ${opf}`);
     }
-    hrefs = spineHrefs(opfXml);
+    // A spine listing one chapter many times would re-parse it each time.
+    hrefs = [...new Set(spineHrefs(opfXml))];
     opfDirectory = opf.slice(0, Math.max(opf.lastIndexOf("/"), 0));
   } catch (error) {
     return extractionFailure(errorMessage(error));
