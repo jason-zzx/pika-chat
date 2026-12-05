@@ -49,6 +49,9 @@ export const presignFileRequestSchema = z.object({
   // Empty is legitimate: several browsers report `""` for code/text files and
   // the server infers the stored type from the extension.
   mediaType: z.string(),
+  // The browser's `File.size`. The policy admits exactly this many bytes and
+  // the pending row reserves them against the quota until complete or cancel.
+  sizeBytes: z.number().int().positive(),
 });
 export type PresignFileRequest = z.infer<typeof presignFileRequestSchema>;
 

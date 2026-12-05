@@ -67,7 +67,11 @@ export async function presignChatFile(file: File): Promise<PresignedUpload> {
   const response = await fetch("/api/files/presign", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filename: file.name, mediaType: file.type }),
+    body: JSON.stringify({
+      filename: file.name,
+      mediaType: file.type,
+      sizeBytes: file.size,
+    }),
   });
   return parseJson(response, (data) => presignedUploadSchema.parse(data));
 }
@@ -103,11 +107,21 @@ export async function completeChatFile(fileId: string): Promise<UploadedFile> {
   return parseJson(response, (data) => uploadedFileSchema.parse(data));
 }
 
-/** Direct (presigned) upload, start to finish: presign → storage → complete. */
+/**
+ * Direct (presigned) upload, start to finish: presign → storage → complete.
+ * Presign reserves the file's size against the storage quota, so a failure
+ * after it cancels the pending row (best-effort): the reservation is then
+ * released once the policy has expired instead of after the 24 h orphan TTL.
+ */
 export async function uploadChatFileDirect(file: File): Promise<UploadedFile> {
   const presigned = await presignChatFile(file);
-  await uploadToPresignedPost(presigned.post, file);
-  return completeChatFile(presigned.fileId);
+  try {
+    await uploadToPresignedPost(presigned.post, file);
+    return await completeChatFile(presigned.fileId);
+  } catch (error) {
+    void deleteChatFile(presigned.fileId).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**

@@ -242,14 +242,14 @@ describe("S3FileStorage", () => {
     ).toHaveLength(1);
   });
 
-  it("signs a POST policy bounded by the size range", async () => {
+  it("signs a POST policy that admits exactly the declared size", async () => {
     createPresignedPost.mockResolvedValue({
       url: "https://s3.test/pika-attachments",
       fields: { key: "user-1/file-1", policy: "signed" },
     });
 
     const post = await s3.createPresignedPost("user-1/file-1", {
-      maxBytes: 50 * 1024 * 1024,
+      sizeBytes: 12345,
       expiresSec: 900,
     });
 
@@ -264,14 +264,14 @@ describe("S3FileStorage", () => {
     expect(createPresignedPost.mock.calls[0]?.[1]).toMatchObject({
       Bucket: S3_BUCKET,
       Key: "user-1/file-1",
-      Conditions: [["content-length-range", 1, 50 * 1024 * 1024]],
+      Conditions: [["content-length-range", 12345, 12345]],
       Expires: 900,
     });
   });
 
   it("refuses to sign a key that would escape the prefix", async () => {
     await expect(
-      s3.createPresignedPost("../escape", { maxBytes: 1, expiresSec: 900 }),
+      s3.createPresignedPost("../escape", { sizeBytes: 1, expiresSec: 900 }),
     ).rejects.toThrow(/Invalid storage key/);
     expect(createPresignedPost).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();

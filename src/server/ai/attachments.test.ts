@@ -66,6 +66,7 @@ function makeFile(overrides: Partial<FileRecord> = {}): FileRecord {
     mediaType: PDF_MEDIA_TYPE,
     sizeBytes: 3,
     storageKey: `${actor}/file-1`,
+    uploadState: "complete",
     extractedText: "hello",
     extractionStatus: "ok",
     extractionTruncated: false,

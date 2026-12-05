@@ -33,13 +33,13 @@ export interface FileStorage {
   get(key: string): Promise<Buffer>;
   delete(key: string): Promise<void>;
   /**
-   * Presigned POST policy for a direct browser→storage upload. Only object
-   * storage implements it — local disk has no equivalent, which is why
-   * `S3_DIRECT_ACCESS` requires S3 at boot.
+   * Presigned POST policy for a direct browser→storage upload of exactly
+   * `sizeBytes`. Only object storage implements it — local disk has no
+   * equivalent, which is why `S3_DIRECT_ACCESS` requires S3 at boot.
    */
   createPresignedPost?(
     key: string,
-    options: { maxBytes: number; expiresSec: number },
+    options: { sizeBytes: number; expiresSec: number },
   ): Promise<PresignedPost>;
   /**
    * Presigned GET URL a browser can follow straight to the object, with the
@@ -156,20 +156,22 @@ export class S3FileStorage implements FileStorage {
 
   /**
    * Signs a POST policy whose `content-length-range` is the first of two size
-   * gates: S3 refuses a body outside 1..maxBytes, and `completeFile` re-checks
-   * the object's real byte count because a client-reported size is never
-   * evidence.
+   * gates: S3 refuses any body that is not exactly the size the pending row
+   * reserved, and `completeFile` re-checks the object's real byte count
+   * because a client-reported size is never evidence.
    */
   async createPresignedPost(
     key: string,
-    options: { maxBytes: number; expiresSec: number },
+    options: { sizeBytes: number; expiresSec: number },
   ): Promise<PresignedPost> {
     assertValidStorageKey(key);
     await this.ensureBucket();
     return createS3PresignedPost(this.client, {
       Bucket: this.bucket,
       Key: key,
-      Conditions: [["content-length-range", 1, options.maxBytes]],
+      Conditions: [
+        ["content-length-range", options.sizeBytes, options.sizeBytes],
+      ],
       Expires: options.expiresSec,
     });
   }

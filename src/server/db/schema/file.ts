@@ -36,6 +36,14 @@ export const files = sqliteTable(
     mediaType: text("media_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     storageKey: text("storage_key").notNull().unique(),
+    // Direct (presigned) uploads only: `pending` from presign until complete,
+    // `cancelled` once deleted while pending (kept for the orphan sweep, since
+    // the policy can still land an object). Every other write is `complete`.
+    uploadState: text("upload_state", {
+      enum: ["pending", "cancelled", "complete"],
+    })
+      .notNull()
+      .default("complete"),
     // Extraction cache: populated at upload time for text-bearing formats.
     extractedText: text("extracted_text"),
     extractionStatus: text("extraction_status", {

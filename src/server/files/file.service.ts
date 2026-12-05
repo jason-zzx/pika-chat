@@ -6,7 +6,9 @@ import {
   eq,
   inArray,
   lt,
+  ne,
   not,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -45,13 +47,17 @@ import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
 
 import { extractDocument } from "./extract";
-import { maxFileBytes } from "./limits";
+import {
+  CANCELLED_UPLOAD_HOLD_MS,
+  maxFileBytes,
+  PRESIGN_EXPIRES_SEC,
+} from "./limits";
 import {
   deleteProviderFileReferences,
   processDeleteRetries,
 } from "./provider-delete";
 import { consumeDemoQuota } from "@/server/services/demo-usage.service";
-import { assertUploadQuota, quotaExceededError, usageBytes } from "./quota";
+import { assertUploadQuota, usageBytes } from "./quota";
 import { getFileStorage, type FileStorage } from "./storage";
 
 /** Persisted attachment row, including the extraction cache. */
@@ -93,13 +99,6 @@ export function storageKeyFor(
 
 /** Attachments unreferenced for this long are reclaimable by the sweeper. */
 export const ORPHAN_FILE_TTL_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Presigned POST lifetime. Long enough for a slow mobile upload at the
- * configured ceiling, short enough that a leaked policy is not a lasting
- * grant. The row it produced lives on until `completeFile` or the 24h sweep.
- */
-export const PRESIGN_EXPIRES_SEC = 900;
 
 export function fileUrl(fileId: string): string {
   return `${FILE_URL_PREFIX}${fileId}`;
@@ -353,24 +352,40 @@ export async function uploadFile(
 }
 
 /**
- * Starts a direct browser→storage upload. Validates the declared type up front
- * (the same whitelist the relay path uses) and writes a *pending* row before
- * signing: `sizeBytes = 0` until {@link completeFile} reads the object back.
- * An abandoned direct upload is therefore just an orphan the existing 24h
- * sweep reclaims — no S3-side reconciliation is needed.
- *
- * Storage quota is deliberately *not* checked here: presign has no real size
- * to measure. The single quota gate for this path is {@link completeFile},
- * which reads the object's actual bytes before finalizing the row.
+ * Starts a direct browser→storage upload. This is the last request the server
+ * sees before bytes become durable, so every relay-path gate runs here against
+ * the declared size: type whitelist, per-file limit, storage quota, and the
+ * guest upload counter. The *pending* row reserves the declared size against
+ * the quota and the policy admits exactly that many bytes, so usage stays
+ * exact whether or not {@link completeFile} is ever called. An abandoned
+ * upload is just an orphan the existing 24h sweep reclaims — no S3-side
+ * reconciliation is needed.
  */
 export async function presignFile(
-  input: { filename: string; mediaType: string },
+  input: { filename: string; mediaType: string; sizeBytes: number },
   actor: Actor,
 ): Promise<PresignedUpload> {
   const filename = input.filename.trim().length > 0 ? input.filename : "file";
   const category = classifyFile({ mediaType: input.mediaType, filename });
   if (!category) {
     throw new AppError("VALIDATION_FAILED", 400, "file.unsupportedType");
+  }
+  const limitBytes = maxFileBytes();
+  if (input.sizeBytes > limitBytes) {
+    throw new AppError("VALIDATION_FAILED", 400, "file.tooLarge", {
+      limit: formatBytes(limitBytes),
+    });
+  }
+  await assertUploadQuota(actor, input.sizeBytes);
+  if (
+    actor.isGuest &&
+    !consumeDemoQuota({
+      subject: actor.userId,
+      kind: "upload",
+      limit: getEnv().DEMO_DAILY_UPLOADS,
+    })
+  ) {
+    throw new AppError("RATE_LIMITED", 429, "demo.uploadLimit");
   }
 
   const storage = getFileStorage();
@@ -382,14 +397,15 @@ export async function presignFile(
     userId: actor.userId,
     filename,
     mediaType,
-    sizeBytes: 0,
+    sizeBytes: input.sizeBytes,
     storageKey,
+    uploadState: "pending",
   });
 
   // Optional in the interface because local disk cannot sign; the presign
   // route only runs with direct access on, which boot guarantees is S3.
   const post = await storage.createPresignedPost!(storageKey, {
-    maxBytes: maxFileBytes(),
+    sizeBytes: input.sizeBytes,
     expiresSec: PRESIGN_EXPIRES_SEC,
   });
 
@@ -402,17 +418,38 @@ export async function presignFile(
 }
 
 /**
- * Finalizes a direct upload. The object's real size is read back from storage
- * and re-checked against the configured limit — the policy's
- * `content-length-range` is the first gate, not the only one, and a
- * client-reported size is never trusted. Extraction then runs here so the
- * composer chip shows its parse state exactly as on the relay path.
+ * Finalizes a pending direct upload. The object's real size is read back from
+ * storage and must equal the size presign reserved (and held to the limit) —
+ * the policy's `content-length-range` is the first gate, not the only one, and
+ * a client-reported size is never trusted. There is no quota check: presign
+ * already counted these bytes. Extraction then runs here so the composer chip
+ * shows its parse state exactly as on the relay path.
+ *
+ * Only a `pending` row is finalized. A `complete` one is returned as stored
+ * (no re-read, no counter, never deleted — it may already be on a message),
+ * so a repeated call is idempotent; a `cancelled` one is gone to the client.
  */
 export async function completeFile(
   fileId: string,
   actor: Actor,
 ): Promise<UploadedFile> {
-  const file = await getFileForActor(fileId, actor);
+  const file = getOwnedFileInAnyState(fileId, actor);
+  if (file.uploadState === "cancelled") {
+    throw new AppError("NOT_FOUND", 404, "file.notFound");
+  }
+  if (file.uploadState === "complete") {
+    return {
+      id: fileId,
+      url: fileUrl(fileId),
+      filename: file.filename,
+      mediaType: file.mediaType,
+      sizeBytes: file.sizeBytes,
+      extraction: {
+        status: file.extractionStatus,
+        truncated: file.extractionTruncated,
+      },
+    };
+  }
   const storage = getFileStorage();
 
   let data: Buffer;
@@ -427,36 +464,18 @@ export async function completeFile(
     throw error;
   }
 
-  const sizeBytes = data.byteLength;
-  const limitBytes = maxFileBytes();
-  // Both gates share one rejection path: the object is deleted before the row
-  // so a failed object delete leaves the row for the orphan sweep to retry.
-  const rejection =
-    sizeBytes > limitBytes
-      ? new AppError("VALIDATION_FAILED", 400, "file.tooLarge", {
-          limit: formatBytes(limitBytes),
-        })
-      : await quotaExceededError(actor, sizeBytes);
-  if (rejection) {
+  // Presign capped the declared size at the limit, so equality is the gate.
+  if (data.byteLength !== file.sizeBytes) {
     await discardRejectedDirectUpload(storage, file.storageKey, fileId);
-    throw rejection;
-  }
-  if (
-    actor.isGuest &&
-    !consumeDemoQuota({
-      subject: actor.userId,
-      kind: "upload",
-      limit: getEnv().DEMO_DAILY_UPLOADS,
-    })
-  ) {
-    await discardRejectedDirectUpload(storage, file.storageKey, fileId);
-    throw new AppError("RATE_LIMITED", 429, "demo.uploadLimit");
+    throw new AppError("VALIDATION_FAILED", 400, "file.uploadFailed");
   }
 
+  // `pending` in the predicate: a delete that cancelled the row meanwhile must
+  // not be resurrected as a complete file.
   await getDb()
     .update(files)
-    .set({ sizeBytes, updatedAt: new Date() })
-    .where(eq(files.id, fileId));
+    .set({ uploadState: "complete", updatedAt: new Date() })
+    .where(and(eq(files.id, fileId), eq(files.uploadState, "pending")));
 
   // `!`: presign classified the same filename + stored media type pair
   // before signing, and `storedMediaType` only narrows toward classifiable.
@@ -475,7 +494,12 @@ export async function completeFile(
   );
 
   logger.info(
-    { userId: actor.userId, fileId, mediaType: file.mediaType, sizeBytes },
+    {
+      userId: actor.userId,
+      fileId,
+      mediaType: file.mediaType,
+      sizeBytes: file.sizeBytes,
+    },
     "attachment direct upload completed",
   );
 
@@ -484,14 +508,16 @@ export async function completeFile(
     url: fileUrl(fileId),
     filename: file.filename,
     mediaType: file.mediaType,
-    sizeBytes,
+    sizeBytes: file.sizeBytes,
     extraction,
   };
 }
 
 /**
  * Batch owned-row lookup, keyed by id. A key that is absent means the row is
- * missing or belongs to someone else — deliberately indistinguishable.
+ * missing, belongs to someone else, or is an unfinished/cancelled direct
+ * upload — deliberately indistinguishable. Unverified bytes are never served
+ * or attached to a message.
  */
 export async function getFilesForActor(
   ids: string[],
@@ -504,7 +530,13 @@ export async function getFilesForActor(
   const rows = await getDb()
     .select()
     .from(files)
-    .where(and(eq(files.userId, actor.userId), inArray(files.id, unique)));
+    .where(
+      and(
+        eq(files.userId, actor.userId),
+        inArray(files.id, unique),
+        eq(files.uploadState, "complete"),
+      ),
+    );
   return new Map(rows.map((row) => [row.id, row]));
 }
 
@@ -517,6 +549,22 @@ export async function getFileForActor(
   actor: Actor,
 ): Promise<FileRecord> {
   const row = (await getFilesForActor([id], actor)).get(id);
+  if (!row) {
+    throw new AppError("NOT_FOUND", 404, "file.notFound");
+  }
+  return row;
+}
+
+/**
+ * Owned row in any upload state, for the direct-upload lifecycle (complete and
+ * delete). Every other read goes through {@link getFileForActor}.
+ */
+function getOwnedFileInAnyState(id: string, actor: Actor): FileRecord {
+  const row = getDb()
+    .select()
+    .from(files)
+    .where(and(eq(files.userId, actor.userId), eq(files.id, id)))
+    .get();
   if (!row) {
     throw new AppError("NOT_FOUND", 404, "file.notFound");
   }
@@ -623,7 +671,9 @@ export function fileIdsForTopics(
 /**
  * Newest-first page of the actor's attachments, plus the filtered row count and
  * the actor's whole storage usage. Ownership is never broader than the actor:
- * there is no admin view over other users' files.
+ * there is no admin view over other users' files. Pending direct uploads are
+ * listed (they hold quota, and deleting one cancels them); cancelled ones are
+ * not (they only wait for the sweep).
  */
 export async function listFilesForActor(
   actor: Actor,
@@ -633,13 +683,16 @@ export async function listFilesForActor(
   // asking for 1000 rows still deserves a well-formed page.
   const limit = Math.min(Math.max(opts.limit, 1), FILE_LIST_MAX_LIMIT);
   const offset = Math.max(opts.offset, 0);
-  const owner = eq(files.userId, actor.userId);
+  const visible = and(
+    eq(files.userId, actor.userId),
+    ne(files.uploadState, "cancelled"),
+  );
   const where = opts.category
     ? and(
-        owner,
+        visible,
         sql`file_category(${files.mediaType}, ${files.filename}) = ${opts.category}`,
       )
-    : owner;
+    : visible;
 
   const [rows, countRows, totalBytes] = await Promise.all([
     getDb()
@@ -701,7 +754,23 @@ function isFileReferenced(fileId: string): boolean {
 }
 
 export async function deleteFile(id: string, actor: Actor): Promise<void> {
-  const file = await getFileForActor(id, actor);
+  const file = getOwnedFileInAnyState(id, actor);
+  // Only complete rows can be attached, so an unfinished one is never in use.
+  // The presigned policy can still land an object until it expires, so a
+  // pending row is cancelled, not removed: it keeps its declared size counted
+  // for `CANCELLED_UPLOAD_HOLD_MS` (see `usageBytes`) and the sweep then
+  // removes object and row. Cancelling again is a no-op.
+  if (file.uploadState !== "complete") {
+    await getDb()
+      .update(files)
+      .set({ uploadState: "cancelled", updatedAt: new Date() })
+      .where(and(eq(files.id, id), eq(files.uploadState, "pending")));
+    logger.info(
+      { userId: actor.userId, fileId: id },
+      "pending direct upload cancelled",
+    );
+    return;
+  }
   if (isFileReferenced(id)) {
     throw new AppError("CONFLICT", 409, "file.inUse");
   }
@@ -763,13 +832,16 @@ export async function deleteFilesIfUnreferenced(
 
 /**
  * Reclaims the actor's attachments that were uploaded more than
- * `ORPHAN_FILE_TTL_MS` ago and never referenced by a message. Best-effort by
- * contract: it runs alongside uploads and must never surface a failure.
+ * `ORPHAN_FILE_TTL_MS` ago and never referenced by a message — in every upload
+ * state, so abandoned and cancelled direct uploads go too (their policy expired
+ * long before the TTL). Best-effort by contract: it runs alongside uploads and
+ * must never surface a failure.
  */
 export async function sweepOrphanFiles(actor: Actor): Promise<void> {
   try {
     const db = getDb();
     const cutoff = new Date(Date.now() - ORPHAN_FILE_TTL_MS);
+    const cancelledCutoff = new Date(Date.now() - CANCELLED_UPLOAD_HOLD_MS);
     const rows = await db
       .select({
         id: files.id,
@@ -780,7 +852,13 @@ export async function sweepOrphanFiles(actor: Actor): Promise<void> {
       .where(
         and(
           eq(files.userId, actor.userId),
-          lt(files.createdAt, cutoff),
+          or(
+            lt(files.createdAt, cutoff),
+            and(
+              eq(files.uploadState, "cancelled"),
+              lt(files.createdAt, cancelledCutoff),
+            ),
+          ),
           not(referencedByMessageSql()),
         ),
       );
