@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { requireActor, importConversation } = vi.hoisted(() => ({
-  requireActor: vi.fn(),
+const { requireMember, importConversation, assertUploadQuota } = vi.hoisted(() => ({
+  requireMember: vi.fn(),
   importConversation: vi.fn(),
+  assertUploadQuota: vi.fn(),
 }));
 
-vi.mock("@/server/auth/actor", () => ({ requireActor }));
+vi.mock("@/server/auth/actor", () => ({ requireMember }));
+vi.mock("@/server/files/quota", () => ({ assertUploadQuota }));
 vi.mock("@/server/services/conversation-import.service", () => ({
   importConversation,
 }));
@@ -30,7 +32,11 @@ const conversation = {
   ],
 };
 
-function post(text: string | null, uploads: string[]) {
+async function post(
+  text: string | null,
+  uploads: string[],
+  options: { contentLength: boolean } = { contentLength: true },
+) {
   const form = new FormData();
   if (text !== null) {
     form.append("conversation", text);
@@ -38,10 +44,20 @@ function post(text: string | null, uploads: string[]) {
   for (const name of uploads) {
     form.append("files", new File(["x"], name));
   }
+  // A real client announces the multipart length; a constructed Request does not.
+  const encoded = new Response(form);
+  const body = await encoded.arrayBuffer();
+  const headers = new Headers({
+    "content-type": encoded.headers.get("content-type") ?? "",
+  });
+  if (options.contentLength) {
+    headers.set("content-length", String(body.byteLength));
+  }
   return POST(
     new Request("http://test/api/assistants/a1/topics/import", {
       method: "POST",
-      body: form,
+      headers,
+      body,
     }),
     { params: Promise.resolve({ id: "a1" }) },
   );
@@ -49,14 +65,33 @@ function post(text: string | null, uploads: string[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  requireActor.mockResolvedValue({ userId: "u1", role: "user" });
+  requireMember.mockResolvedValue({ userId: "u1", role: "user" });
   importConversation.mockResolvedValue({ topicId: "t1", assistantId: "a1" });
 });
 
 describe("POST /api/assistants/[id]/topics/import", () => {
   it("answers 401 without a session", async () => {
-    requireActor.mockRejectedValue(new AppError("UNAUTHENTICATED", 401, "auth.required"));
+    requireMember.mockRejectedValue(new AppError("UNAUTHENTICATED", 401, "auth.required"));
     expect((await post(JSON.stringify(conversation), ["files/a.png"])).status).toBe(401);
+  });
+
+  it("refuses a body without Content-Length before reading it", async () => {
+    const response = await post(JSON.stringify(conversation), ["files/a.png"], {
+      contentLength: false,
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.messageKey).toBe("import.invalidFile");
+    expect(assertUploadQuota).not.toHaveBeenCalled();
+    expect(importConversation).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that cannot fit the storage quota before reading it", async () => {
+    assertUploadQuota.mockRejectedValueOnce(
+      new AppError("QUOTA_EXCEEDED", 413, "file.quotaExceeded"),
+    );
+    const response = await post(JSON.stringify(conversation), ["files/a.png"]);
+    expect(response.status).toBe(413);
+    expect(importConversation).not.toHaveBeenCalled();
   });
 
   it("creates the topic and keeps the archive path as the file name", async () => {

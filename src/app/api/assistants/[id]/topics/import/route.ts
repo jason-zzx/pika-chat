@@ -1,16 +1,30 @@
 import { requireParam } from "@/app/api/_lib/route-params";
 import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
 import { conversationFileSchema } from "@/lib/schemas/conversation-file";
-import { requireActor } from "@/server/auth/actor";
+import { requireMember } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
+import { assertUploadQuota } from "@/server/files/quota";
 import { importConversation } from "@/server/services/conversation-import.service";
 
 const invalidFile = () =>
   new AppError("VALIDATION_FAILED", 400, "import.invalidFile");
 
 export const POST = withErrorHandling(async (request, context) => {
-  const actor = await requireActor(request.headers);
+  // Guests cannot import: it would bring in messages and files no counted
+  // turn or upload produced.
+  const actor = await requireMember(request.headers);
   const assistantId = await requireParam(context, "id", "assistant.notFound");
+  // The quota check in `importConversation` runs on bytes already in memory:
+  // refuse a body that cannot fit before reading it. 64 MiB is room for the
+  // conversation JSON, which is read but not stored.
+  const contentLength = request.headers.get("content-length");
+  if (contentLength === null) {
+    throw invalidFile();
+  }
+  await assertUploadQuota(
+    actor,
+    Math.max(0, Number(contentLength) - 64 * 1024 * 1024),
+  );
   const form = await request.formData();
   const text = form.get("conversation");
   if (typeof text !== "string") {

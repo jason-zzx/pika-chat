@@ -136,6 +136,24 @@ describe("demo mode end-to-end integration", () => {
     const demoAuth = createAuthInstance();
     const handler = toNextJsHandler(demoAuth);
 
+    // No super_admin yet -> rejected, so a guest cannot lock /setup.
+    const beforeSetupRes = await handler.POST(
+      demoRequest("/api/auth/sign-in/anonymous", {
+        body: {},
+        ip: "198.51.100.10",
+      }),
+    );
+    expect(beforeSetupRes.status).toBe(403);
+    expect(await beforeSetupRes.json()).toMatchObject({ code: "SETUP_REQUIRED" });
+    await db.insert(users).values({
+      id: newId(),
+      name: "Operator",
+      email: "op@example.com",
+      username: "operator",
+      role: "super_admin",
+      isAnonymous: false,
+    });
+
     // Missing CLIENT_IP_HEADER value -> rejected (403 IP_UNAVAILABLE)
     const missingIpRes = await handler.POST(
       demoRequest("/api/auth/sign-in/anonymous", { body: {}, ip: null }),

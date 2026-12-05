@@ -20,6 +20,7 @@ import {
   topics,
 } from "@/server/db/schema";
 import { insertWithShortId } from "@/server/db/short-id-insert";
+import { getEnv } from "@/server/env";
 import { AppError } from "@/server/errors";
 import {
   extractAndCache,
@@ -33,6 +34,7 @@ import { assertUploadQuota } from "@/server/files/quota";
 import { getFileStorage } from "@/server/files/storage";
 import { logger } from "@/server/logger";
 import { requireOwnedAssistant } from "@/server/services/assistant.service";
+import { consumeDemoQuota } from "@/server/services/demo-usage.service";
 import {
   canViewShare,
   getPublicShare,
@@ -192,6 +194,19 @@ async function writeConversationTopic(
     }
     topicId = getDb().transaction(
       (tx) => {
+        // Only a fork reaches here for a guest (import is member-only); it
+        // counts as one upload, refunded by the rollback if the write fails.
+        if (
+          actor.isGuest &&
+          !consumeDemoQuota({
+            subject: actor.userId,
+            kind: "upload",
+            limit: getEnv().DEMO_DAILY_UPLOADS,
+            tx,
+          })
+        ) {
+          throw new AppError("RATE_LIMITED", 429, "demo.uploadLimit");
+        }
         for (const file of prepared) {
           tx.insert(files)
             .values({
