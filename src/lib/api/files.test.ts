@@ -32,7 +32,7 @@ const UPLOADED = {
 };
 
 describe("presigned upload helpers", () => {
-  it("requests a policy with the file's declared name and type", async () => {
+  it("requests a policy with the file's declared name, type, and size", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify(PRESIGNED), { status: 201 }),
     );
@@ -46,6 +46,7 @@ describe("presigned upload helpers", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       filename: "notes.txt",
       mediaType: "text/plain",
+      sizeBytes: 5,
     });
   });
 
@@ -98,5 +99,24 @@ describe("presigned upload helpers", () => {
     expect(JSON.parse(calls[2]?.[1].body as string)).toEqual({
       fileId: "file-1",
     });
+  });
+
+  it("cancels the pending row when the storage upload fails", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(PRESIGNED), { status: 201 }),
+      )
+      .mockResolvedValueOnce(new Response("denied", { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await expect(uploadChatFileDirect(file)).rejects.toThrow(/403/);
+
+    const calls = fetchMock.mock.calls as [string, RequestInit][];
+    expect(calls.map(([url, init]) => [url, init.method])).toEqual([
+      ["/api/files/presign", "POST"],
+      ["https://s3.test/bucket", "POST"],
+      ["/api/files/file-1", "DELETE"],
+    ]);
   });
 });

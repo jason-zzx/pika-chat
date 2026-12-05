@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, ne, or, sql } from "drizzle-orm";
 
 import { BYTES_PER_MB } from "@/lib/files/constants";
 import { formatBytes } from "@/lib/files/format";
@@ -15,11 +15,14 @@ import {
 import { getEnv } from "@/server/env";
 import { AppError } from "@/server/errors";
 
+import { CANCELLED_UPLOAD_HOLD_MS } from "./limits";
+
 /**
  * Total bytes the actor's attachments occupy, referenced by a message or not —
- * "how much storage do I use" from the user's point of view. Pending direct
- * uploads carry `sizeBytes = 0` until completed, so they naturally contribute
- * nothing.
+ * "how much storage do I use" from the user's point of view. A pending direct
+ * upload counts its declared size (the presign reservation); a cancelled one
+ * keeps counting it for `CANCELLED_UPLOAD_HOLD_MS`, while its policy can still
+ * land an object.
  */
 export async function usageBytes(userId: string): Promise<number> {
   const rows = await getDb()
@@ -27,7 +30,18 @@ export async function usageBytes(userId: string): Promise<number> {
       total: sql<number>`coalesce(sum(${files.sizeBytes}), 0)`,
     })
     .from(files)
-    .where(eq(files.userId, userId));
+    .where(
+      and(
+        eq(files.userId, userId),
+        or(
+          ne(files.uploadState, "cancelled"),
+          gte(
+            files.createdAt,
+            new Date(Date.now() - CANCELLED_UPLOAD_HOLD_MS),
+          ),
+        ),
+      ),
+    );
   return rows[0]?.total ?? 0;
 }
 

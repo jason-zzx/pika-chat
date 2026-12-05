@@ -22,8 +22,9 @@ const BATCH_SIZE = 1_000;
 // chat_messages triggers fill it as messages land), `postgres_import` is the
 // marker, and `shares` / `share_file_refs` postdate the PostgreSQL source.
 // Foreign keys are off during the copy, so the order is free.
-// Columns added after the SQLite switch (`topics.temporary`) do not exist in a
-// v0.4.2 PostgreSQL source and stay at their SQLite defaults.
+// Columns added after the SQLite switch (`topics.temporary`,
+// `files.upload_state`) do not exist in a v0.4.2 PostgreSQL source and stay at
+// their SQLite defaults.
 const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
   if (
     !is(entry, SQLiteTable) ||
@@ -39,7 +40,9 @@ const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
     {
       name,
       columns: columns.filter(
-        (column) => !(name === "topics" && column.name === "temporary"),
+        (column) =>
+          !(name === "topics" && column.name === "temporary") &&
+          !(name === "files" && column.name === "upload_state"),
       ),
     },
   ];

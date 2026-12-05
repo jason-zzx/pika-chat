@@ -33,7 +33,8 @@ function freshSqlite(): Database.Database {
 
 // What `information_schema.columns` reports for a PostgreSQL database on the
 // final (v0.4.2) schema: the migrated SQLite tables minus columns added after
-// the SQLite switch (`topics.temporary`) plus `accounts.issuer` (dropped later).
+// the SQLite switch (`topics.temporary`, `files.upload_state`) plus
+// `accounts.issuer` (dropped later).
 function finalSchemaColumns(sqlite: Database.Database): Record<string, string[]> {
   return Object.fromEntries(
     PG_IMPORT_TABLES.map((table) => {
@@ -41,7 +42,11 @@ function finalSchemaColumns(sqlite: Database.Database): Record<string, string[]>
         .prepare<[], string>(`select name from pragma_table_info('${table}')`)
         .pluck()
         .all()
-        .filter((name) => !(table === "topics" && name === "temporary"));
+        .filter(
+          (name) =>
+            !(table === "topics" && name === "temporary") &&
+            !(table === "files" && name === "upload_state"),
+        );
       return [table, table === "accounts" ? [...columns, "issuer"] : columns];
     }),
   );

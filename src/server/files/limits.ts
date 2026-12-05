@@ -16,6 +16,21 @@ export function maxFileBytes(): number {
 }
 
 /**
+ * Presigned POST lifetime. Long enough for a slow mobile upload at the
+ * configured ceiling, short enough that a leaked policy is not a lasting
+ * grant.
+ */
+export const PRESIGN_EXPIRES_SEC = 900;
+
+/**
+ * How long a cancelled direct upload keeps counting its declared size: its
+ * policy can still land an object until it expires, plus the same again for an
+ * upload already in flight at that moment. The sweep reclaims it afterwards,
+ * so no stored object is ever uncounted.
+ */
+export const CANCELLED_UPLOAD_HOLD_MS = 2 * PRESIGN_EXPIRES_SEC * 1000;
+
+/**
  * True when direct client↔S3 byte transfer (presigned POST uploads, 302
  * presigned GET downloads) is switched on. `register()` refuses to boot the
  * flag without S3_BUCKET, so in a running server the flag alone is the truth.

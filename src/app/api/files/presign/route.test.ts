@@ -42,7 +42,7 @@ beforeEach(() => {
 describe("POST /api/files/presign", () => {
   it("returns the pending row id and the signed policy", async () => {
     const response = await POST(
-      jsonRequest({ filename: "notes.txt", mediaType: "text/plain" }),
+      jsonRequest({ filename: "notes.txt", mediaType: "text/plain", sizeBytes: 5 }),
       undefined,
     );
 
@@ -52,7 +52,7 @@ describe("POST /api/files/presign", () => {
       post: { url: "https://s3.test/bucket", fields: { key: "k" } },
     });
     expect(presignFile).toHaveBeenCalledWith(
-      { filename: "notes.txt", mediaType: "text/plain" },
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 5 },
       { userId: "user-1", role: "user" },
     );
     // Presign triggers the sweep too, so a user who abandons an upload still
@@ -68,7 +68,7 @@ describe("POST /api/files/presign", () => {
     isS3DirectAccessEnabled.mockReturnValue(false);
 
     const response = await POST(
-      jsonRequest({ filename: "notes.txt", mediaType: "text/plain" }),
+      jsonRequest({ filename: "notes.txt", mediaType: "text/plain", sizeBytes: 5 }),
       undefined,
     );
 
@@ -81,10 +81,26 @@ describe("POST /api/files/presign", () => {
   });
 
   it("rejects a body without a filename as a validation failure", async () => {
-    const response = await POST(jsonRequest({ mediaType: "text/plain" }), undefined);
+    const response = await POST(
+      jsonRequest({ mediaType: "text/plain", sizeBytes: 5 }),
+      undefined,
+    );
 
     expect(response.status).toBe(400);
     expect(presignFile).not.toHaveBeenCalled();
     expect(sweepOrphanFiles).not.toHaveBeenCalled();
   });
+
+  it.each([undefined, 0, 1.5])(
+    "rejects a declared size of %s as a validation failure",
+    async (sizeBytes) => {
+      const response = await POST(
+        jsonRequest({ filename: "notes.txt", mediaType: "text/plain", sizeBytes }),
+        undefined,
+      );
+
+      expect(response.status).toBe(400);
+      expect(presignFile).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -15,6 +15,7 @@ import {
   assistants,
   chatMessages,
   DEFAULT_FILE_STORAGE_QUOTA_BYTES,
+  demoUsageCounters,
   files,
   providerFileDeleteRetries,
   sessions,
@@ -27,7 +28,7 @@ const { mockStorageRoot, presignCalls, maxFileBytes } = vi.hoisted(() => ({
   mockStorageRoot: `/tmp/pika-files-direct-${process.pid}-${Date.now()}`,
   presignCalls: [] as Array<{
     key: string;
-    maxBytes: number;
+    sizeBytes: number;
     expiresSec: number;
   }>,
   // A 1 MiB ceiling keeps the oversize branch cheap. The env→bytes mapping is
@@ -60,7 +61,7 @@ vi.mock("./storage", async (importOriginal) => {
     delete: (key: string) => disk.delete(key),
     createPresignedPost: async (
       key: string,
-      options: { maxBytes: number; expiresSec: number },
+      options: { sizeBytes: number; expiresSec: number },
     ) => {
       presignCalls.push({ key, ...options });
       return {
@@ -77,17 +78,28 @@ vi.mock("./limits", async (importOriginal) => {
   return { ...actual, maxFileBytes };
 });
 
+import { getEnv } from "@/server/env";
+import { createAssistant } from "@/server/services/assistant.service";
+import { createTopicForChat } from "@/server/services/topic.service";
+
 import {
   completeFile,
+  deleteFile,
+  getFileForActor,
+  listFilesForActor,
   ORPHAN_FILE_TTL_MS,
   presignFile,
+  resolveOwnedFileParts,
   sweepOrphanFiles,
 } from "./file.service";
+import { CANCELLED_UPLOAD_HOLD_MS } from "./limits";
+import { usageBytes } from "./quota";
 import { getFileStorage } from "./storage";
 
 const db = getDb();
 
 async function resetState(): Promise<void> {
+  await db.delete(demoUsageCounters);
   await db.delete(providerFileDeleteRetries);
   await db.delete(files);
   await db.delete(chatMessages);
@@ -112,6 +124,26 @@ async function seedUser(label: string): Promise<Actor> {
     username: `${label}-${id}`,
   });
   return { userId: id, role: "user" };
+}
+
+async function setGlobalQuota(bytes: number): Promise<void> {
+  await db
+    .update(appSettings)
+    .set({ fileStorageQuotaBytes: bytes })
+    .where(eq(appSettings.id, APP_SETTINGS_ROW_ID));
+}
+
+/** presign → the browser's direct POST → complete, for a text file. */
+async function uploadDirect(actor: Actor, filename: string, text: string) {
+  const presigned = await presignFile(
+    { filename, mediaType: "text/plain", sizeBytes: Buffer.byteLength(text) },
+    actor,
+  );
+  await getFileStorage().put(
+    `${actor.userId}/${presigned.fileId}.txt`,
+    Buffer.from(text),
+  );
+  return completeFile(presigned.fileId, actor);
 }
 
 async function fileRowCount(userId: string): Promise<number> {
@@ -143,11 +175,11 @@ describe("direct upload", () => {
     await rm(mockStorageRoot, { recursive: true, force: true });
   });
 
-  it("presigns a bounded policy and leaves a pending row", async () => {
+  it("presigns an exact-size policy and leaves a pending row reserving the declared bytes", async () => {
     const owner = await seedUser("owner");
 
     const presigned = await presignFile(
-      { filename: "notes.txt", mediaType: "text/plain" },
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
       owner,
     );
 
@@ -161,26 +193,100 @@ describe("direct upload", () => {
     expect(presignCalls).toEqual([
       {
         key: `${owner.userId}/${presigned.fileId}.txt`,
-        maxBytes: 1024 * 1024,
+        sizeBytes: 19,
         expiresSec: 900,
       },
     ]);
 
-    // Pending semantics: no size until complete, no extraction yet. The 24h
-    // orphan sweep reclaims this if the client never finishes.
+    // Pending semantics: the declared size is reserved, no extraction yet.
+    // The 24h orphan sweep reclaims this if the client never finishes.
     expect(await fileRow(presigned.fileId)).toMatchObject({
-      sizeBytes: 0,
+      uploadState: "pending",
+      sizeBytes: 19,
       extractionStatus: "none",
       extractedText: null,
       mediaType: "text/plain",
       filename: "notes.txt",
     });
+    expect(await usageBytes(owner.userId)).toBe(19);
+  });
+
+  it("rejects a declared size over the limit before creating a row or signing", async () => {
+    const owner = await seedUser("owner");
+
+    await expect(
+      presignFile(
+        { filename: "big.txt", mediaType: "text/plain", sizeBytes: 1024 * 1024 + 1 },
+        owner,
+      ),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      status: 400,
+      messageKey: "file.tooLarge",
+      params: { limit: "1.0 MB" },
+    });
+
+    expect(await fileRowCount(owner.userId)).toBe(0);
+    expect(presignCalls).toHaveLength(0);
+  });
+
+  it("checks the quota against the declared size, counting pending reservations", async () => {
+    const owner = await seedUser("owner");
+    await setGlobalQuota(30);
+
+    await presignFile(
+      { filename: "first.txt", mediaType: "text/plain", sizeBytes: 20 },
+      owner,
+    );
+    // Nothing landed or completed, yet the first reservation already counts.
+    await expect(
+      presignFile(
+        { filename: "second.txt", mediaType: "text/plain", sizeBytes: 11 },
+        owner,
+      ),
+    ).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+      status: 413,
+      messageKey: "file.quotaExceeded",
+    });
+
+    expect(await fileRowCount(owner.userId)).toBe(1);
+    expect(presignCalls).toHaveLength(1);
+  });
+
+  it("consumes a guest upload unit at presign, never at complete", async () => {
+    const guestId = (await seedUser("guest")).userId;
+    const guest: Actor = { userId: guestId, role: "user", isGuest: true };
+    const limit = getEnv().DEMO_DAILY_UPLOADS;
+
+    const uploaded = await uploadDirect(guest, "notes.txt", "hello");
+    // A repeated complete is idempotent and must not burn another unit.
+    await completeFile(uploaded.id, guest);
+    for (let used = 1; used < limit; used += 1) {
+      await presignFile(
+        { filename: "more.txt", mediaType: "text/plain", sizeBytes: 1 },
+        guest,
+      );
+    }
+
+    await expect(
+      presignFile(
+        { filename: "over.txt", mediaType: "text/plain", sizeBytes: 1 },
+        guest,
+      ),
+    ).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+      status: 429,
+      messageKey: "demo.uploadLimit",
+    });
+    expect(await fileRowCount(guestId)).toBe(limit);
+    expect(presignCalls).toHaveLength(limit);
   });
 
   it("completes with the object's real size and cached extraction", async () => {
     const owner = await seedUser("owner");
     const presigned = await presignFile(
-      { filename: "notes.txt", mediaType: "text/plain" },
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
       owner,
     );
 
@@ -200,14 +306,58 @@ describe("direct upload", () => {
     });
 
     const row = await fileRow(presigned.fileId);
-    expect(row).toMatchObject({ sizeBytes: 19, extractionStatus: "ok" });
+    expect(row).toMatchObject({
+      uploadState: "complete",
+      sizeBytes: 19,
+      extractionStatus: "ok",
+    });
     expect(row.extractedText).toContain("hello direct upload");
+  });
+
+  it("returns a completed, referenced file as stored on a repeated complete", async () => {
+    const owner = await seedUser("owner");
+    const uploaded = await uploadDirect(owner, "notes.txt", "hello direct upload");
+    const assistant = await createAssistant({ name: "Primary", icon: "✨" }, owner);
+    const topic = await createTopicForChat(
+      { assistantId: assistant.id },
+      owner,
+      "Attached",
+    );
+    const messageId = newId();
+    db.insert(chatMessages)
+      .values({
+        id: messageId,
+        topicId: topic.id,
+        role: "user",
+        groupId: messageId,
+        parts: [
+          {
+            type: "file",
+            url: uploaded.url,
+            mediaType: "text/plain",
+            filename: "notes.txt",
+          },
+        ],
+      })
+      .run();
+    // Exactly full: re-counting the file's own bytes would put it over.
+    await setGlobalQuota(19);
+
+    await expect(completeFile(uploaded.id, owner)).resolves.toEqual(uploaded);
+
+    expect(await fileRow(uploaded.id)).toMatchObject({
+      uploadState: "complete",
+      sizeBytes: 19,
+    });
+    await expect(
+      getFileStorage().get(`${owner.userId}/${uploaded.id}.txt`),
+    ).resolves.toEqual(Buffer.from("hello direct upload"));
   });
 
   it("404s when the direct upload never landed", async () => {
     const owner = await seedUser("owner");
     const presigned = await presignFile(
-      { filename: "notes.txt", mediaType: "text/plain" },
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
       owner,
     );
 
@@ -221,56 +371,108 @@ describe("direct upload", () => {
     expect(await fileRowCount(owner.userId)).toBe(1);
   });
 
-  it("removes the object and the row when the real size exceeds the limit", async () => {
+  it("removes the object and the row when the real size differs from the declared one", async () => {
     const owner = await seedUser("owner");
     const presigned = await presignFile(
-      { filename: "big.txt", mediaType: "text/plain" },
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
       owner,
     );
     const key = `${owner.userId}/${presigned.fileId}.txt`;
-    // Simulate a policy bypass: the object is bigger than maxBytes.
-    await getFileStorage().put(key, Buffer.alloc(1024 * 1024 + 1));
+    await getFileStorage().put(key, Buffer.from("short"));
 
     await expect(completeFile(presigned.fileId, owner)).rejects.toMatchObject({
       code: "VALIDATION_FAILED",
       status: 400,
-      messageKey: "file.tooLarge",
-      params: { limit: "1.0 MB" },
+      messageKey: "file.uploadFailed",
     });
 
+    // Object and row both gone.
     expect(await fileRowCount(owner.userId)).toBe(0);
     await expect(getFileStorage().get(key)).rejects.toThrow();
   });
 
-  it("removes the object and the row when the storage quota is exceeded", async () => {
+  it("cancels a deleted pending upload, holding its quota until the policy expires and the sweep reclaims it", async () => {
     const owner = await seedUser("owner");
-    await db
-      .update(appSettings)
-      .set({ fileStorageQuotaBytes: 5 })
-      .where(eq(appSettings.id, APP_SETTINGS_ROW_ID));
-    const presigned = await presignFile(
-      { filename: "notes.txt", mediaType: "text/plain" },
+    const kept = await presignFile(
+      { filename: "kept.txt", mediaType: "text/plain", sizeBytes: 4 },
       owner,
     );
-    const key = `${owner.userId}/${presigned.fileId}.txt`;
-    await getFileStorage().put(key, Buffer.from("too big for the quota"));
+    const presigned = await presignFile(
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
+      owner,
+    );
+    expect(await usageBytes(owner.userId)).toBe(23);
 
-    await expect(completeFile(presigned.fileId, owner)).rejects.toMatchObject({
-      code: "QUOTA_EXCEEDED",
-      status: 413,
-      messageKey: "file.quotaExceeded",
+    await deleteFile(presigned.fileId, owner);
+
+    expect(await fileRow(presigned.fileId)).toMatchObject({
+      uploadState: "cancelled",
+      sizeBytes: 19,
     });
+    // The policy can still land an object, so the reservation stays counted.
+    expect(await usageBytes(owner.userId)).toBe(23);
+    // The pending row stays listed; the cancelled one does not, though its
+    // held reservation is still part of the usage total.
+    const listed = await listFilesForActor(owner, { offset: 0, limit: 50 });
+    expect(listed.files.map((file) => file.id)).toEqual([kept.fileId]);
+    expect(listed).toMatchObject({ totalCount: 1, totalBytes: 23 });
 
-    // Same cleanup as the size gate: object and row both gone.
-    expect(await fileRowCount(owner.userId)).toBe(0);
+    // The still-valid policy lands an object; complete cannot revive the row.
+    const key = `${owner.userId}/${presigned.fileId}.txt`;
+    await getFileStorage().put(key, Buffer.from("hello direct upload"));
+    await expect(completeFile(presigned.fileId, owner)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      status: 404,
+      messageKey: "file.notFound",
+    });
+    await expect(deleteFile(presigned.fileId, owner)).resolves.toBeUndefined();
+
+    // Once the policy is dead the bytes are released and the sweep removes the
+    // late object together with the row, long before the orphan TTL.
+    await db
+      .update(files)
+      .set({ createdAt: new Date(Date.now() - CANCELLED_UPLOAD_HOLD_MS - 60_000) })
+      .where(eq(files.id, presigned.fileId));
+    expect(await usageBytes(owner.userId)).toBe(4);
+    await sweepOrphanFiles(owner);
+    expect(await fileRowCount(owner.userId)).toBe(1);
     await expect(getFileStorage().get(key)).rejects.toThrow();
+  });
+
+  it("neither serves nor attaches an unfinished upload", async () => {
+    const owner = await seedUser("owner");
+    const presigned = await presignFile(
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
+      owner,
+    );
+    const notFound = {
+      code: "NOT_FOUND",
+      status: 404,
+      messageKey: "file.notFound",
+    };
+
+    await expect(getFileForActor(presigned.fileId, owner)).rejects.toMatchObject(
+      notFound,
+    );
+    await expect(
+      resolveOwnedFileParts(
+        [
+          {
+            type: "file",
+            url: `/api/files/${presigned.fileId}`,
+            mediaType: "text/plain",
+          },
+        ],
+        owner,
+      ),
+    ).rejects.toMatchObject(notFound);
   });
 
   it("rejects a foreign file id as NOT_FOUND", async () => {
     const owner = await seedUser("owner");
     const other = await seedUser("other");
     const presigned = await presignFile(
-      { filename: "notes.txt", mediaType: "text/plain" },
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 4 },
       owner,
     );
     const key = `${owner.userId}/${presigned.fileId}.txt`;
@@ -288,7 +490,7 @@ describe("direct upload", () => {
 
     // A presign that was abandoned: the row exists but no object ever landed.
     const abandoned = await presignFile(
-      { filename: "abandoned.txt", mediaType: "text/plain" },
+      { filename: "abandoned.txt", mediaType: "text/plain", sizeBytes: 10 },
       owner,
     );
     await db
@@ -299,7 +501,7 @@ describe("direct upload", () => {
     // A successful direct upload. `POST /api/files/complete` fires the sweep
     // after this returns; the route unit test asserts the wiring.
     const good = await presignFile(
-      { filename: "good.txt", mediaType: "text/plain" },
+      { filename: "good.txt", mediaType: "text/plain", sizeBytes: 2 },
       owner,
     );
     await getFileStorage().put(
@@ -320,7 +522,7 @@ describe("direct upload", () => {
   it("keeps a just-presigned pending row through the sweep", async () => {
     const owner = await seedUser("owner");
     const fresh = await presignFile(
-      { filename: "fresh.txt", mediaType: "text/plain" },
+      { filename: "fresh.txt", mediaType: "text/plain", sizeBytes: 10 },
       owner,
     );
 
@@ -340,7 +542,7 @@ describe("direct upload", () => {
 
     await expect(
       presignFile(
-        { filename: "archive.zip", mediaType: "application/zip" },
+        { filename: "archive.zip", mediaType: "application/zip", sizeBytes: 10 },
         owner,
       ),
     ).rejects.toMatchObject({

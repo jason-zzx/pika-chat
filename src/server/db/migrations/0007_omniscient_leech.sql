@@ -1,0 +1,1 @@
+ALTER TABLE `files` ADD `upload_state` text DEFAULT 'complete' NOT NULL;
