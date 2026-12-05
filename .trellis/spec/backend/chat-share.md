@@ -276,7 +276,7 @@ source differs (fork: storage via `share_file_refs`; import: uploaded `File`s).
 | Route | Auth | Request | Response |
 |---|---|---|---|
 | `POST /api/shares/[id]/fork` | actor; share must pass `canViewShare` | `forkShareSchema`: `{ assistantId }` | 201 `{ topic: { id, assistantId } }` |
-| `POST /api/assistants/[id]/topics/import` | actor | multipart: `conversation` (text of `conversation.json`) + `files` (each `File.name` = archive path `files/<name>`) | 201 `{ topic: { id, assistantId } }` |
+| `POST /api/assistants/[id]/topics/import` | member (guests 403 `auth.guestForbidden`); missing `Content-Length` → 400 `import.invalidFile`, a body that cannot fit the remaining storage quota (minus 64 MiB for the JSON) → 413 `file.quotaExceeded`, both before the body is read | multipart: `conversation` (text of `conversation.json`) + `files` (each `File.name` = archive path `files/<name>`) | 201 `{ topic: { id, assistantId } }` |
 
 `writeConversationTopic` (all-or-nothing): owned assistant (404
 `assistant.notFound`) -> pre-validate every file (`classifyFile` accepts it;

@@ -68,12 +68,14 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 
 | Concern | Rule |
 |---|---|
-| Guest creation | `POST /api/auth/sign-in/anonymous`; `databaseHooks.user.create.before` fills `username` (`users.username` is NOT NULL, the plugin omits it) |
+| Guest creation | `POST /api/auth/sign-in/anonymous`; `databaseHooks.user.create.before` fills `username` (`users.username` is NOT NULL, the plugin omits it). Refused (403 `SETUP_REQUIRED`, no IP slot used) while `getInstanceState().needsSetup` — a guest row would otherwise be the first user and lock `/setup` |
 | IP | Read from `CLIENT_IP_HEADER` only (single value, proxy-overwritten). better-auth `getIP` returns null for multi-hop XFF; `trustedProxyHeaders` does not affect client IP |
-| Model calls | Counted inside `acceptTurn` tx after the duplicate-receipt return → rollback refunds. Send/regenerate/edit/image count; title/compression/translation do not |
+| Model calls | Counted inside `acceptTurn` tx after the duplicate-receipt return → rollback refunds. Send/regenerate/edit/image count. A guest's translation (cache miss only) and **manual** compression (only when there is something to compress) each run `consumeGuestModelTurnQuota` in a small tx right before the model call. Title generation and in-turn auto-compression do not count: they are bounded by counted turns |
 | Concurrency | Immediate SQLite write transaction (`{ behavior: "immediate" }`) + at most one active generation per guest (409 `demo.busy`) |
 | Search/fetch | Both tools consume one `search` counter before the provider call; over limit → tool output `{ error: "limit_reached", attemptedProviders: [] }` |
-| Uploads | `uploadFile` (skipped when `skipSizeLimit`, i.e. generated images) and `completeFile` (discards the direct upload before throwing) |
+| Uploads | `uploadFile` (skipped when `skipSizeLimit`, i.e. generated images), `presignFile` for direct uploads, and one unit per share fork (inside the write tx, so a failed write refunds it) |
+| Import / fork | Conversation import is member-only (`requireMember`): it would bring in messages and files no counted turn or upload produced, which translation/compression could then spend. Fork stays open to guests and counts as an upload |
+| Builtin search | `searchMode: "builtin"` (provider-side search) does **not** consume the `search` counter — deliberately left bounded by the model quota × the provider's per-turn cap (Anthropic `max_uses: 5`) |
 | Storage | `effectiveQuotaBytes` returns `DEMO_GUEST_STORAGE_MB` for guests |
 | Output | `resolvedMaxOutputTokens(model, isGuest)` caps at `DEMO_MAX_OUTPUT_TOKENS` |
 | Operator inheritance | Guests use the operator's search credentials and non-`chat` model preferences; the pair is still checked against the **guest's** available models (shared only) |
@@ -92,7 +94,10 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 | Guest writes non-`chat` model preference slot | 403 `auth.guestForbidden` |
 | Guest over model / global limit | 429 `demo.modelLimit` / `demo.globalLimit`, nothing persisted |
 | Guest with an active generation | 409 `demo.busy` |
-| Guest over upload limit | 429 `demo.uploadLimit` |
+| Guest over upload limit (upload, presign, fork) | 429 `demo.uploadLimit` |
+| Guest translation / manual compression over model or global limit | 429 `demo.modelLimit` / `demo.globalLimit`, model not called |
+| Guest on conversation import | 403 `auth.guestForbidden` |
+| Anonymous sign-in before setup (`needsSetup`) | better-auth 403 `SETUP_REQUIRED` |
 
 ### 5. Good/Base/Bad Cases
 
@@ -106,14 +111,19 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 
 - `demo-usage.service.integration.test.ts`: limit boundary, concurrent
   consume, UTC rollover, tx rollback refunds guest + global.
-- `demo-mode.integration.test.ts`: anonymous sign-in gets username, IP cap,
-  missing-IP reject, guest auth blocks; acceptTurn limit/busy, output cap,
+- `demo-mode.integration.test.ts`: anonymous sign-in refused before setup,
+  gets username, IP cap, missing-IP reject, guest auth blocks; acceptTurn limit/busy, output cap,
   upload/storage, operator preference fallback.
 - `demo-cleanup.service.integration.test.ts`: stale guest + blobs removed,
   active guest and regular user kept, old counters dropped.
 - `auth.integration.test.ts`: anonymous endpoint 404 without flag;
   `/api/instance` includes `demo`.
 - `env.test.ts`: demo defaults (unset and `""`), boot check.
+- `translation.service.integration.test.ts` / `compression.service.integration.test.ts`:
+  guest translation and manual compression count one model call; cache hit,
+  nothing-to-compress and the auto path do not.
+- `conversation-import.service.integration.test.ts`: guest fork counts one
+  upload; over the limit → 429 and nothing written.
 
 ### 7. Wrong vs Correct
 
