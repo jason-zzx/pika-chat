@@ -1,4 +1,5 @@
 import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
+import { formatBytes } from "@/lib/files/format";
 import { fileListQuerySchema } from "@/lib/schemas/file";
 import { requireActor } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
@@ -7,9 +8,23 @@ import {
   sweepOrphanFiles,
   uploadFile,
 } from "@/server/files/file.service";
+import { maxFileBytes } from "@/server/files/limits";
 
 export const POST = withErrorHandling(async (request) => {
   const actor = await requireActor(request.headers);
+  // `uploadFile` checks the size of bytes already in memory: refuse an
+  // oversized or unannounced (chunked) body before reading it. Node's parser
+  // never delivers more than the declared Content-Length.
+  const contentLength = request.headers.get("content-length");
+  if (
+    contentLength === null ||
+    // 64 KiB: multipart boundaries and part headers around the one file.
+    Number(contentLength) > maxFileBytes() + 64 * 1024
+  ) {
+    throw new AppError("VALIDATION_FAILED", 400, "file.tooLarge", {
+      limit: formatBytes(maxFileBytes()),
+    });
+  }
   const form = await request.formData();
   const file = form.get("file");
   if (!(file instanceof File)) {

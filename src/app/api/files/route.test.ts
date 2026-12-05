@@ -18,7 +18,7 @@ vi.mock("@/server/files/file.service", () => ({
 import { FILE_LIST_DEFAULT_LIMIT } from "@/lib/files/constants";
 import { AppError } from "@/server/errors";
 
-import { GET } from "./route";
+import { GET, POST } from "./route";
 
 const ACTOR = { userId: "user-1", role: "user" };
 const PAGE = { files: [], totalCount: 0, totalBytes: 0 };
@@ -83,5 +83,54 @@ describe("GET /api/files", () => {
     );
     const response = await GET(request(), undefined);
     expect(response.status).toBe(401);
+  });
+});
+
+describe("POST /api/files", () => {
+  async function multipart(): Promise<{ body: ArrayBuffer; contentType: string }> {
+    const form = new FormData();
+    form.append("file", new File(["hello"], "a.txt", { type: "text/plain" }));
+    const encoded = new Response(form);
+    return {
+      body: await encoded.arrayBuffer(),
+      contentType: encoded.headers.get("content-type") ?? "",
+    };
+  }
+
+  it("uploads a body whose Content-Length is within the limit", async () => {
+    uploadFile.mockResolvedValue({ id: "file-1" });
+    const { body, contentType } = await multipart();
+
+    const response = await POST(
+      new Request("http://test/api/files", {
+        method: "POST",
+        headers: { "content-type": contentType, "content-length": String(body.byteLength) },
+        body,
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(201);
+    expect(uploadFile).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["no Content-Length (chunked)", undefined],
+    ["a Content-Length over the limit", String(1024 ** 3)],
+  ])("rejects %s before reading the body", async (_name, contentLength) => {
+    const { body, contentType } = await multipart();
+    const headers = new Headers({ "content-type": contentType });
+    if (contentLength !== undefined) {
+      headers.set("content-length", contentLength);
+    }
+
+    const response = await POST(
+      new Request("http://test/api/files", { method: "POST", headers, body }),
+      undefined,
+    );
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.messageKey).toBe("file.tooLarge");
+    expect(uploadFile).not.toHaveBeenCalled();
   });
 });
