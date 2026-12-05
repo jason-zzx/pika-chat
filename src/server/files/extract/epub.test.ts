@@ -79,6 +79,15 @@ describe("extractEpub", () => {
     expect(result.error).toContain("META-INF/container.xml");
   });
 
+  it("reads a chapter the spine lists repeatedly only once", async () => {
+    const result = await extractEpub(
+      buildEpub([{ id: "c1", body: "<p>only once</p>" }], {
+        spine: ["c1", "c1", "c1"],
+      }),
+    );
+    expect(result.text.match(/only once/g)).toHaveLength(1);
+  });
+
   it("reports a spine pointing at an unknown manifest id as failed", async () => {
     const result = await extractEpub(
       buildEpub([{ id: "c1", body: "<p>orphan</p>" }], { spine: ["missing"] }),
