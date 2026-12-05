@@ -16,11 +16,13 @@ import {
   topics,
   users,
 } from "@/server/db/schema";
+import { getEnv } from "@/server/env";
 import { getFileStorage } from "@/server/files/storage";
 import {
   forkShare,
   importConversation,
 } from "@/server/services/conversation-import.service";
+import { consumeDemoQuota } from "@/server/services/demo-usage.service";
 import { listTopicMessages } from "@/server/services/message.service";
 import { createShare, revokeShare } from "@/server/services/share.service";
 import { deleteTopic } from "@/server/services/topic.service";
@@ -229,7 +231,7 @@ describe("forkShare", () => {
     expect(await topicCount(forker.userId)).toBe(0);
   });
 
-  it("writes nothing when the quota is exceeded and spares the guest upload counter", async () => {
+  it("writes nothing when the quota is exceeded, and a guest fork counts one upload", async () => {
     const owner = await seedUser();
     const guest = await seedUser({ guest: true });
     const target = await seedAssistant(guest.userId);
@@ -255,8 +257,29 @@ describe("forkShare", () => {
     const small = await seedSharedConversation(owner, true);
     await forkShare(small.share.id, target, guest, new Headers());
     expect(
-      await db.select().from(demoUsageCounters).where(eq(demoUsageCounters.subject, guest.userId)),
-    ).toHaveLength(0);
+      await db
+        .select({ kind: demoUsageCounters.kind, count: demoUsageCounters.count })
+        .from(demoUsageCounters)
+        .where(eq(demoUsageCounters.subject, guest.userId)),
+    ).toEqual([{ kind: "upload", count: 1 }]);
+  });
+
+  it("refuses a guest fork over the daily upload limit and writes nothing", async () => {
+    const owner = await seedUser();
+    const guest = await seedUser({ guest: true });
+    const target = await seedAssistant(guest.userId);
+    const { share } = await seedSharedConversation(owner, true);
+    const limit = getEnv().DEMO_DAILY_UPLOADS;
+    for (let used = 0; used < limit; used++) {
+      consumeDemoQuota({ subject: guest.userId, kind: "upload", limit });
+    }
+
+    await expect(forkShare(share.id, target, guest, new Headers())).rejects.toMatchObject({
+      status: 429,
+      messageKey: "demo.uploadLimit",
+    });
+    expect(await topicCount(guest.userId)).toBe(0);
+    expect(await ownedFileCount(guest.userId)).toBe(0);
   });
 });
 

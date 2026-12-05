@@ -10,6 +10,7 @@ import { getDb, type DbExecutor } from "@/server/db/client";
 import { lockTopicAndAssertIdle } from "@/server/services/generation-target.service";
 import { assistants, chatMessages, topics } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
+import { consumeGuestModelTurnQuota } from "@/server/services/demo-usage.service";
 import { listTopicMessages } from "@/server/services/message.service";
 import { findTopicForActor } from "@/server/services/topic.service";
 
@@ -281,6 +282,7 @@ async function planCompression(
     handle: ChatModelHandle;
     signal?: AbortSignal;
     history?: ChatUIMessage[];
+    exclusive?: boolean;
   },
   actor: Actor,
 ): Promise<CompressionPlan> {
@@ -307,6 +309,12 @@ async function planCompression(
   const prompt = state
     ? `<previous-summary>\n${state.summaryText}\n</previous-summary>\n\n<new-messages>\n${transcript}\n</new-messages>`
     : `<messages>\n${transcript}\n</messages>`;
+
+  // A manual compression is a guest model call of its own; the auto path runs
+  // inside a turn that already counted one. Nothing-to-compress stays free.
+  if (input.exclusive && actor.isGuest) {
+    getDb().transaction((tx) => consumeGuestModelTurnQuota(actor.userId, tx));
+  }
 
   const result = await generateText({
     model: input.handle.model,

@@ -30,6 +30,7 @@ import {
   appSettings,
   assistants,
   chatMessages,
+  demoUsageCounters,
   providerConfigs,
   providerModels,
   sessions,
@@ -37,7 +38,12 @@ import {
   users,
   verifications,
 } from "@/server/db/schema";
+import { getEnv } from "@/server/env";
 import { createAssistant } from "@/server/services/assistant.service";
+import {
+  consumeDemoQuota,
+  getGuestUsage,
+} from "@/server/services/demo-usage.service";
 import {
   appendAssistantMessage,
   appendUserMessage,
@@ -54,6 +60,7 @@ import {
 const db = getDb();
 
 async function resetState(): Promise<void> {
+  await db.delete(demoUsageCounters);
   await db.delete(chatMessages);
   await db.delete(topics);
   await db.delete(assistants);
@@ -279,6 +286,24 @@ describe("translateMessage", () => {
     );
 
     expect(again).toEqual({ translation: "你好，世界" });
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a guest's translation as a model call, but not a cached one", async () => {
+    const { actor } = await setupTopicWithMessage();
+    const guest = { ...actor, isGuest: true };
+
+    await translateMessage({ messageId: "m2", targetLang: "zh-CN", ...INPUT }, guest);
+    await translateMessage({ messageId: "m2", targetLang: "zh-CN", ...INPUT }, guest);
+    expect((await getGuestUsage(actor.userId)).model.used).toBe(1);
+
+    const limit = getEnv().DEMO_DAILY_MODEL_CALLS;
+    for (let used = 1; used < limit; used++) {
+      consumeDemoQuota({ subject: actor.userId, kind: "model", limit });
+    }
+    await expect(
+      translateMessage({ messageId: "m2", targetLang: "ja", ...INPUT }, guest),
+    ).rejects.toMatchObject({ status: 429, messageKey: "demo.modelLimit" });
     expect(generateText).toHaveBeenCalledTimes(1);
   });
 

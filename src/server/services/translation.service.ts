@@ -13,6 +13,7 @@ import type { Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
 import { assistants, chatMessages, topics } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
+import { consumeGuestModelTurnQuota } from "@/server/services/demo-usage.service";
 import { uiPartsFromJson } from "@/server/services/message.service";
 import { resolveModelPreference } from "@/server/services/model-preferences.service";
 
@@ -101,6 +102,11 @@ export async function translateMessage(
   // Resolves the pair against the caller's own ∪ shared configs before any
   // credential is decrypted — the model-availability gate.
   const handle = await createChatModelHandle(pair, actor);
+  // Counted only on a real model call (a cached translation returned above is
+  // free); the tx refunds the guest unit when the global ceiling rejects.
+  if (actor.isGuest) {
+    db.transaction((tx) => consumeGuestModelTurnQuota(actor.userId, tx));
+  }
   let translation: string;
   try {
     const result = await generateText({

@@ -32,6 +32,7 @@ import {
   appSettings,
   assistants,
   chatMessages,
+  demoUsageCounters,
   providerConfigs,
   providerModels,
   sessions,
@@ -40,6 +41,7 @@ import {
   verifications,
 } from "@/server/db/schema";
 import { createAssistant } from "@/server/services/assistant.service";
+import { getGuestUsage } from "@/server/services/demo-usage.service";
 import {
   appendAssistantMessage,
   appendUserMessage,
@@ -70,6 +72,7 @@ const HANDLE = {
 const MODEL_INPUT = { providerConfigId: "cfg-1", modelId: "gpt-4o" };
 
 async function resetState(): Promise<void> {
+  await db.delete(demoUsageCounters);
   await db.delete(chatMessages);
   await db.delete(topics);
   await db.delete(assistants);
@@ -324,6 +327,23 @@ describe("compressTopicHistory", () => {
       messageKey: "topic.nothingToCompress",
     });
     expect(generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a guest's manual compression as a model call, but not the auto path or nothing-to-compress", async () => {
+    const { actor } = await seedActors();
+    const guest = { ...actor, isGuest: true };
+    const topicId = await setupTopic(actor);
+    const history = await listTopicMessages({ topicId }, actor);
+
+    // The auto path runs inside a turn that already counted its model call.
+    await compressTopicHistory({ topicId, handle: HANDLE, history: history.slice(0, 2) }, guest);
+    await compressTopicHistory({ topicId, handle: HANDLE, exclusive: true }, guest);
+    await expect(
+      compressTopicHistory({ topicId, handle: HANDLE, exclusive: true }, guest),
+    ).rejects.toMatchObject({ messageKey: "topic.nothingToCompress" });
+
+    expect(generateText).toHaveBeenCalledTimes(2);
+    expect((await getGuestUsage(actor.userId)).model.used).toBe(1);
   });
 
   it("rejects an empty topic", async () => {

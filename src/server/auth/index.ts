@@ -21,6 +21,7 @@ import {
 import { getEnv, isDemoMode, resolveTrustedOrigins } from "@/server/env";
 import { logger } from "@/server/logger";
 import { consumeDemoQuota } from "@/server/services/demo-usage.service";
+import { getInstanceState } from "@/server/services/instance-settings.service";
 
 const GUEST_BLOCKED_PATHS = new Set([
   "/update-user",
@@ -63,6 +64,14 @@ function demoBeforeHook(ipHeader: string) {
       const existing = await getSessionFromCtx<{ isAnonymous: boolean }>(ctx);
       if (existing?.user.isAnonymous) {
         return;
+      }
+      // Before setup a guest row would count as the instance's first user and
+      // lock the operator out of `/setup`.
+      if ((await getInstanceState()).needsSetup) {
+        throw APIError.from("FORBIDDEN", {
+          code: "SETUP_REQUIRED",
+          message: "Instance setup has not been completed",
+        });
       }
       const allowed = consumeDemoQuota({
         subject: `ip:${ip}`,
