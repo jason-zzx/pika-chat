@@ -595,8 +595,10 @@ function start() {
         if (isMainFrame && isAuthPage(url)) signInAgain();
       });
     }
-    contents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
-      if (isMainFrame && !isInPlace && remote?.view.webContents === contents) {
+    // Not did-start-navigation: it fires before will-navigate / will-redirect, so a navigation
+    // cancelled there would clear the flag and the page would never re-send navState.
+    contents.on("did-navigate", () => {
+      if (remote?.view.webContents === contents) {
         remote.webNavReady = false;
       }
     });
