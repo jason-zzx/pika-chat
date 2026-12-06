@@ -4,6 +4,7 @@ import { Chat } from "@ai-sdk/react";
 import { APICallError, DefaultChatTransport } from "ai";
 
 import { newId } from "@/lib/id";
+import { stopChatStream } from "@/lib/api/chat";
 import { generationStreamUrl } from "@/lib/api/generation";
 import { deleteTopicBestEffort } from "@/lib/api/topic";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
@@ -70,6 +71,10 @@ export type PoolEntry = {
    * explicitly so a brand-new draft counts immediately at `noteSendStarted`,
    * before `data-topic` arrives or the SDK flips `chat.status`. */
   sendActive: boolean;
+  /** Stop was pressed before the send's `data-topic` named its generation:
+   * the announce stops it (see `deferStopUntilAnnounced`). Cleared when the
+   * Chat settles. */
+  stopRequested: boolean;
   /** A regeneration updates messages outside the Chat stream (manual fetch
    * loop), so `chat.status` stays "ready"; this flag keeps the entry alive
    * and the sidebar icon on until the loop's teardown. */
@@ -185,6 +190,7 @@ function createEntry(chatId: string): PoolEntry {
     generationId: null,
     resumeInFlight: false,
     sendActive: false,
+    stopRequested: false,
     regenActive: false,
     seededFor: null,
     temporary: false,
@@ -220,7 +226,22 @@ function createEntry(chatId: string): PoolEntry {
           entries.delete(key);
           entries.set(topicId, entry);
         }
-        markTopicStreaming(topicId);
+        if (entry.stopRequested) {
+          // Stopped before this announce: stop the turn by its now-known id,
+          // and abort the local stream before this chunk is written, so
+          // nothing of the turn renders. The refresh waits for the stop call,
+          // so it reads the stopped placeholder the server persisted (the
+          // local chat never received it); a failed stop still refreshes, and
+          // discovery then shows the turn if it kept running.
+          void entry.chat.stop();
+          const refresh = () => {
+            entry.seededFor = null;
+            bridge?.invalidateAfterFinish(topicId);
+          };
+          void stopChatStream(streamId).then(refresh, refresh);
+        } else {
+          markTopicStreaming(topicId);
+        }
         if (!entry.temporary) {
           bridge?.onTopicAnnounced(topicId);
         }
@@ -231,6 +252,12 @@ function createEntry(chatId: string): PoolEntry {
       if (entry.discarded) {
         return;
       }
+      // `generationId` is set once `data-topic` arrived: a stop deferred to
+      // that announce refreshes after its stop call (see onData), not now,
+      // when discovery could still list the turn as running.
+      const stoppedOnAnnounce =
+        entry.stopRequested && entry.generationId !== null;
+      entry.stopRequested = false;
       entry.sendActive = false;
       // The SDK calls onError AND onFinish for a response-body disconnect.
       // Keeping the target only in onError loses it again in this callback.
@@ -240,10 +267,16 @@ function createEntry(chatId: string): PoolEntry {
       if (entry.topicId) {
         unmarkTopicStreaming(entry.topicId);
       }
-      // The server persists in its own onEnd before the response closes, so
-      // by now a refetch returns the persisted row (including its error
-      // detail for a failed turn).
-      bridge?.invalidateAfterFinish(entry.topicId);
+      if (stoppedOnAnnounce) {
+        // Lets the first history arrival seed the persisted turn: a new
+        // topic's history query only starts at the announce.
+        entry.seededFor = null;
+      } else {
+        // The server persists in its own onEnd before the response closes,
+        // so by now a refetch returns the persisted row (including its error
+        // detail for a failed turn).
+        bridge?.invalidateAfterFinish(entry.topicId);
+      }
       if (
         entry.topicId &&
         !entry.temporary &&
@@ -351,6 +384,10 @@ export function noteSendStarted(chatId: string, temporary = false): string {
   const entry = acquireChat(chatId);
   entry.temporary = temporary;
   entry.sendActive = true;
+  // The send's own target arrives with its `data-topic`; one kept from an
+  // earlier dropped connection names an earlier turn, never this one. Until
+  // then, a Stop is deferred (`deferStopUntilAnnounced`).
+  entry.generationId = null;
   // Existing-topic sends know their topic immediately; drafts mark on
   // `data-topic` when the topic id arrives.
   if (entry.topicId) {
@@ -364,6 +401,24 @@ export function noteSendStarted(chatId: string, temporary = false): string {
   entries.delete(chatId);
   entries.set(sendKey, entry);
   return sendKey;
+}
+
+/**
+ * Stop pressed while this chat's send has not announced its generation yet
+ * (no `data-topic`): there is no id to stop, and aborting the fetch would
+ * leave the admitted turn running server-side. Records the request for the
+ * `data-topic` handler, which acts on it even with no view attached, and
+ * returns true; false when the turn already has an id to stop.
+ */
+export function deferStopUntilAnnounced(entry: PoolEntry): boolean {
+  if (!entry.sendActive || entry.generationId !== null) {
+    return false;
+  }
+  entry.stopRequested = true;
+  if (entry.topicId) {
+    unmarkTopicStreaming(entry.topicId);
+  }
+  return true;
 }
 
 /** A regeneration runs outside the Chat stream; bracket it explicitly. */

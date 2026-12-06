@@ -108,6 +108,7 @@ import {
   acquireChat,
   attachChatView,
   clearChatSeeded,
+  deferStopUntilAnnounced,
   hasLiveChat,
   isFollowingGeneration,
   markChatSeeded,
@@ -115,6 +116,7 @@ import {
   noteRegenStarted,
   noteSendStarted,
   resumeGeneration,
+  type PoolEntry,
 } from "./chat-pool";
 import {
   buildRegenPlaceholder,
@@ -322,10 +324,15 @@ export default function ChatView({
   // for the same key or it would acquire a second, empty chat.
   const chatId = topicId ?? createdTopicId ?? draftChatId;
   const [streamId, setStreamId] = useState<string | null>(null);
-  const [regen, setRegen] = useState<{
+  const [regenState, setRegen] = useState<{
+    topic: string;
     streamId: string | null;
     streamingId: string;
   } | null>(null);
+  // Leaving a session-created topic keeps this view mounted while its
+  // regeneration loop keeps writing `regenState`: only the active topic's
+  // regeneration may lock the composer or take the Stop button.
+  const regen = regenState?.topic === activeTopicId ? regenState : null;
   const [actionError, setActionError] = useState<string | null>(null);
   // Bumped to focus the composer textarea ("edit this image" flow).
   const [composerFocusSignal, setComposerFocusSignal] = useState(0);
@@ -389,6 +396,11 @@ export default function ChatView({
   // Set when stop is pressed before the regenerate POST has returned its
   // stream id; the id is stopped as soon as it arrives (B5).
   const regenStopRequestedRef = useRef(false);
+  // The pool entry whose send was stopped before its `data-topic`: the pool
+  // stops the turn at the announce, and the view shows it stopped from the
+  // click until that Chat settles.
+  const [stopRequestedEntry, setStopRequestedEntry] =
+    useState<PoolEntry | null>(null);
   // Set once the replaceState'd URL of a session-created topic is visible to
   // the router (usePathname), so a later same-tree navigation away from it
   // can be told apart from the render before the patch applied.
@@ -567,6 +579,7 @@ export default function ChatView({
     },
   );
   const handlePoolFinish = useStableCallback((event: { isError: boolean }) => {
+    setStopRequestedEntry(null);
     const pending = pendingSendAttachments.current;
     if (pending && event.isError) {
       restoreAttachments(pending.key, pending.attachments);
@@ -601,6 +614,7 @@ export default function ChatView({
   // ended while another one (another tab) is now running.
   const effectiveStreamId =
     serverGeneration?.id ?? streamId ?? poolEntry.generationId ?? null;
+  const stopPending = stopRequestedEntry === poolEntry;
 
   useEffect(() => {
     if (assistantId) {
@@ -1101,6 +1115,12 @@ export default function ChatView({
       // The server ends the stream; runRegeneration's teardown reseeds.
       return;
     }
+    if (deferStopUntilAnnounced(poolEntry)) {
+      // Not announced yet: no id to stop, and aborting the fetch would leave
+      // the admitted turn running. The pool stops it at `data-topic`.
+      setStopRequestedEntry(poolEntry);
+      return;
+    }
     // A resumed view never saw this stream's `data-topic`: the stream id
     // state is empty, so fall back to the task identity discovery handed us.
     const activeStreamId = effectiveStreamId ?? poolEntry.generationId;
@@ -1268,6 +1288,7 @@ export default function ChatView({
       noteRegenStarted(topic, regenStreamId);
     }
     setRegen({
+      topic,
       streamId: regenStreamId,
       streamingId: plan?.placeholder.id ?? "",
     });
@@ -1311,7 +1332,7 @@ export default function ChatView({
         stream: chunkStream,
       });
       for await (const next of messageStream) {
-        setRegen({ streamId: regenStreamId, streamingId: next.id });
+        setRegen({ topic, streamId: regenStreamId, streamingId: next.id });
         setMessages((current) =>
           upsertRegeneratedMessage(
             current,
@@ -1354,7 +1375,11 @@ export default function ChatView({
       setMessages((current) => insertRegenPlaceholder(current, plan));
     }
     regenStopRequestedRef.current = false;
-    setRegen({ streamId: null, streamingId: plan?.placeholder.id ?? "" });
+    setRegen({
+      topic,
+      streamId: null,
+      streamingId: plan?.placeholder.id ?? "",
+    });
     await runRegeneration(topic, target, index, pick, plan);
   }
 
@@ -1417,7 +1442,11 @@ export default function ChatView({
       setMessages((current) => insertRegenPlaceholder(current, plan));
     }
     regenStopRequestedRef.current = false;
-    setRegen({ streamId: null, streamingId: plan?.placeholder.id ?? "" });
+    setRegen({
+      topic,
+      streamId: null,
+      streamingId: plan?.placeholder.id ?? "",
+    });
     await runRegeneration(topic, target, index, pick, plan, {
       requestMessageId: message.id,
       message: { id: editId, role: "user", parts },
@@ -1603,7 +1632,11 @@ export default function ChatView({
       setMessages((current) => insertRegenPlaceholder(current, plan));
     }
     regenStopRequestedRef.current = false;
-    setRegen({ streamId: null, streamingId: plan?.placeholder.id ?? "" });
+    setRegen({
+      topic,
+      streamId: null,
+      streamingId: plan?.placeholder.id ?? "",
+    });
     // The delete is already applied; if regeneration fails to start, the
     // error is surfaced without rolling the delete back.
     await runRegeneration(topic, target, targetIndex, pick, plan);
@@ -1843,7 +1876,8 @@ export default function ChatView({
   const listOnQuote = useStableCallback(handleQuote);
   const listOnQuoteJump = useStableCallback(handleQuoteJump);
 
-  const listStreaming = status === "streaming" || manualRegen || serverActive;
+  const listStreaming =
+    !stopPending && (status === "streaming" || manualRegen || serverActive);
   const listStreamingMessageId =
     // A regeneration anchors its own placeholder; a resumed turn anchors the
     // message the server named, which for a mid-list regeneration is NOT the
@@ -2108,7 +2142,9 @@ export default function ChatView({
           assistantId={resolvedAssistantId}
           onAssistantChange={setRecentAssistantId}
           showAssistantPicker={showAssistantPicker}
-          inFlight={inFlight}
+          // A stopped, unannounced send keeps `inFlight` (sending and message
+          // actions stay disabled until its Chat settles) but shows no Stop.
+          inFlight={inFlight && !stopPending}
           locked={composerLocked}
           modelPickerDisabled={
             setAssistantDefault.isPending ||

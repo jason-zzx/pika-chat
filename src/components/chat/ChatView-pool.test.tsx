@@ -34,7 +34,14 @@ import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 import ChatPoolBridge from "@/components/providers/ChatPoolBridge";
 
 import ChatView from "./ChatView";
-import { acquireChat, attachChatView, reconnectTargetFor, resetChatPool } from "./chat-pool";
+import {
+  acquireChat,
+  attachChatView,
+  deferStopUntilAnnounced,
+  noteSendStarted,
+  reconnectTargetFor,
+  resetChatPool,
+} from "./chat-pool";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -84,12 +91,20 @@ vi.mock("./markdown-plugins", () => ({
   useStreamdownPlugins: () => undefined,
 }));
 
+type ComposerProps = {
+  onSend?: () => void;
+  onStop?: () => void;
+  inFlight?: boolean;
+  canSend?: boolean;
+  locked?: boolean;
+};
+
 const composerProps = vi.hoisted(() => ({
-  latest: undefined as { onSend?: () => void; inFlight?: boolean } | undefined,
+  latest: undefined as ComposerProps | undefined,
 }));
 
 vi.mock("./Composer", () => ({
-  default: (props: { onSend?: () => void; inFlight?: boolean }) => {
+  default: (props: ComposerProps) => {
     composerProps.latest = props;
     return null;
   },
@@ -765,6 +780,224 @@ describe("ChatView resumes a server-owned turn (real AI SDK)", () => {
       expect(screen.queryByText("partial")).toBeNull();
     });
     expect(screen.getByText("A answer")).toBeInTheDocument();
+  });
+});
+
+describe("Stop before the send's data-topic (real AI SDK)", () => {
+  /** The user message and the placeholder the server closed as stopped. */
+  function stoppedTurn(userId: string, assistantId: string) {
+    const placeholder = storedMessage(assistantId, "assistant", "");
+    return [
+      storedMessage(userId, "user", "hello"),
+      {
+        ...placeholder,
+        parts: [],
+        metadata: { ...placeholder.metadata, outcome: "stopped" as const },
+      },
+    ];
+  }
+
+  /**
+   * One response per `/api/chat` POST, in order; the stop endpoint answers
+   * 204, discovery lists nothing, anything else is a 404.
+   */
+  function stubSends(...posts: (() => Response | Promise<Response>)[]) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/chat/stop") {
+          return new Response(null, { status: 204 });
+        }
+        if (url.includes("/api/chat/generations")) {
+          return new Response(JSON.stringify({ generations: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        const post = url === "/api/chat" ? posts.shift() : undefined;
+        return post ? post() : new Response(null, { status: 404 });
+      }),
+    );
+  }
+
+  function stopCalls(): unknown[] {
+    return vi
+      .mocked(fetch)
+      .mock.calls.filter((call) => String(call[0]) === "/api/chat/stop")
+      .map((call) => JSON.parse(String(call[1]?.body)));
+  }
+
+  async function startDraftSend() {
+    renderWithIntl(app(undefined));
+    act(() => {
+      useComposerStore.setState({
+        pickedModel: { configId: "c1", modelId: "m1" },
+      });
+    });
+    act(() => {
+      composerProps.latest?.onSend?.();
+    });
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(true));
+  }
+
+  it("stops a new chat's turn once data-topic names it, showing it stopped from the click", async () => {
+    vi.mocked(listTopicMessages).mockResolvedValue({
+      messages: stoppedTurn("u1", "srv-a1"),
+    });
+    const server = controllableStream();
+    stubSends(() => streamResponse(server.stream));
+    await startDraftSend();
+
+    act(() => {
+      composerProps.latest?.onStop?.();
+    });
+    // No Stop button any more, but the composer stays locked: the Chat is
+    // still busy with the unannounced send.
+    expect(composerProps.latest).toMatchObject({
+      inFlight: false,
+      canSend: false,
+      locked: true,
+    });
+    expect(stopCalls()).toEqual([]);
+
+    act(() => {
+      server.push({ type: "data-topic", data: { topicId: "t1", streamId: "s1" } });
+      server.push({ type: "start", messageId: "srv-a1" });
+      server.push({ type: "text-start", id: "txt1" });
+      server.push({ type: "text-delta", id: "txt1", delta: "partial" });
+    });
+    await waitFor(() => expect(stopCalls()).toEqual([{ streamId: "s1" }]));
+    // The view converges on the persisted stopped placeholder; nothing the
+    // stream carried after the announce was rendered.
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText("partial")).toBeNull();
+    expect(composerProps.latest).toMatchObject({
+      inFlight: false,
+      locked: false,
+    });
+  });
+
+  it("stops the new turn on an existing topic, not the previous turn's id", async () => {
+    const earlier = [
+      storedMessage("u1", "user", "A question"),
+      storedMessage("a1", "assistant", "A answer"),
+    ];
+    let messages = earlier;
+    vi.mocked(listTopicMessages).mockImplementation(async () => ({ messages }));
+    const first = controllableStream();
+    const second = controllableStream();
+    stubSends(
+      () => streamResponse(first.stream),
+      () => streamResponse(second.stream),
+    );
+    renderWithIntl(app("t1"));
+    expect(await screen.findByText("A answer")).toBeInTheDocument();
+
+    // A completed first turn leaves its id ("s-old") in the view.
+    act(() => {
+      composerProps.latest?.onSend?.();
+    });
+    act(() => {
+      first.push({ type: "data-topic", data: { topicId: "t1", streamId: "s-old" } });
+      first.push({ type: "start", messageId: "srv-a2" });
+      first.push({ type: "text-start", id: "txt1" });
+      first.push({ type: "text-delta", id: "txt1", delta: "first reply" });
+      first.push({ type: "text-end", id: "txt1" });
+      first.push({ type: "finish" });
+      first.close();
+    });
+    expect(await screen.findByText("first reply")).toBeInTheDocument();
+    act(() => {
+      useComposerStore.getState().setDraft("topic:t1", "second");
+    });
+    await waitFor(() => expect(composerProps.latest?.canSend).toBe(true));
+
+    act(() => {
+      composerProps.latest?.onSend?.();
+    });
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(true));
+    act(() => {
+      composerProps.latest?.onStop?.();
+    });
+    act(() => {
+      useComposerStore.getState().setDraft("topic:t1", "again");
+    });
+    // Shown stopped, while a new send still waits for the Chat to settle.
+    expect(composerProps.latest).toMatchObject({
+      inFlight: false,
+      canSend: false,
+    });
+    expect(stopCalls()).toEqual([]);
+
+    messages = [
+      ...earlier,
+      storedMessage("u2", "user", "hello"),
+      storedMessage("srv-a2", "assistant", "first reply"),
+      ...stoppedTurn("u3", "srv-a3"),
+    ];
+    act(() => {
+      second.push({ type: "data-topic", data: { topicId: "t1", streamId: "s-new" } });
+      second.push({ type: "start", messageId: "srv-a3" });
+      second.push({ type: "text-start", id: "txt2" });
+      second.push({ type: "text-delta", id: "txt2", delta: "second reply" });
+    });
+    await waitFor(() => expect(stopCalls()).toEqual([{ streamId: "s-new" }]));
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText("second reply")).toBeNull();
+    await waitFor(() => expect(composerProps.latest?.canSend).toBe(true));
+  });
+
+  it("stops at the announce with no view attached", async () => {
+    const server = controllableStream();
+    stubSends(() => streamResponse(server.stream));
+    const entry = acquireChat(noteSendStarted("draft"));
+    const sending = entry.chat.sendMessage({ text: "hi" });
+    expect(deferStopUntilAnnounced(entry)).toBe(true);
+
+    server.push({ type: "data-topic", data: { topicId: "t1", streamId: "s1" } });
+    server.push({ type: "start", messageId: "srv-a1" });
+    server.push({ type: "text-start", id: "txt1" });
+    server.push({ type: "text-delta", id: "txt1", delta: "partial" });
+    await sending;
+
+    await waitFor(() => expect(stopCalls()).toEqual([{ streamId: "s1" }]));
+    expect(entry.chat.status).toBe("ready");
+    expect(entry.chat.messages.map((message) => message.role)).toEqual(["user"]);
+  });
+
+  it("shows a send failure that arrives before the announce, without calling stop", async () => {
+    let fail: (response: Response) => void = () => undefined;
+    stubSends(
+      () =>
+        new Promise<Response>((resolve) => {
+          fail = resolve;
+        }),
+    );
+    await startDraftSend();
+    act(() => {
+      composerProps.latest?.onStop?.();
+    });
+    expect(composerProps.latest?.inFlight).toBe(false);
+
+    await act(async () => {
+      fail(
+        new Response(
+          JSON.stringify({
+            error: { code: "VALIDATION_FAILED", messageKey: "model.notAvailable" },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        ),
+      );
+    });
+    expect(
+      await screen.findByText("Selected model is not available"),
+    ).toBeInTheDocument();
+    expect(composerProps.latest).toMatchObject({
+      inFlight: false,
+      locked: false,
+    });
+    expect(stopCalls()).toEqual([]);
   });
 });
 
