@@ -703,6 +703,20 @@ describe("MessageItem editing (edit-and-regenerate)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onMobileSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps the editor open on an Escape that dismisses an IME composition", () => {
+    renderEditable(userMessage("Hello there"), { onEditSubmit: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+    const textarea = screen.getByRole("textbox", { name: "Edit message" });
+
+    fireEvent.keyDown(textarea, { key: "Escape", isComposing: true });
+    // Safari reports the IME keystroke as keyCode 229 instead.
+    fireEvent.keyDown(textarea, { key: "Escape", keyCode: 229 });
+    expect(screen.getByRole("textbox", { name: "Edit message" })).toBeInTheDocument();
+
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
 });
 
 describe("MessageItem thinking shimmer", () => {

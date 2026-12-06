@@ -61,12 +61,12 @@ export function useDeleteSearchProvider() {
 }
 
 export function useReorderSearchProviders() {
-  const invalidate = useInvalidateSearchProviders();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ReorderSearchProvidersInput) =>
       reorderSearchProviders(input),
-    onSuccess: () => {
-      invalidate();
+    onSuccess: (settings) => {
+      queryClient.setQueryData(searchProviderKeys.list(), settings);
     },
   });
 }

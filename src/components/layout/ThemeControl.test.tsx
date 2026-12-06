@@ -6,6 +6,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { THEME_COOKIE_NAME, type ThemePreference } from "@/lib/theme";
 import { renderWithIntl } from "@/test-utils/render-with-intl";
 
+import { useThemeStore } from "@/hooks/use-update-theme-preference";
+
 import ThemeControl from "./ThemeControl";
 
 const { refresh, toastAdd } = vi.hoisted(() => ({
@@ -48,6 +50,11 @@ function renderControl(
 describe("ThemeControl", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useThemeStore.setState({
+      preference: null,
+      confirmed: null,
+      writing: false,
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(

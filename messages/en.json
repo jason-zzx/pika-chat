@@ -26,6 +26,8 @@
     "userMenu": {
       "accountMenu": "Account menu for {name}",
       "superAdmin": "super admin",
+      "admin": "admin",
+      "user": "user",
       "signOut": "Sign out",
       "settings": "Settings",
       "guestBadge": "Demo guest"

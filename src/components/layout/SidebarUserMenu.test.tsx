@@ -25,6 +25,30 @@ function openMenu(local = false) {
   );
 }
 
+describe("SidebarUserMenu role label", () => {
+  it.each([
+    ["super_admin", "en", "Ada · super admin"],
+    ["admin", "en", "Ada · admin"],
+    ["user", "en", "Ada · user"],
+    ["admin", "zh-CN", "Ada · 管理员"],
+    ["user", "zh-CN", "Ada · 普通用户"],
+  ] as const)("translates %s in %s", async (role, locale, label) => {
+    renderWithIntl(
+      <TooltipProvider>
+        <SidebarProvider>
+          <SidebarUserMenu name="Ada" role={role} />
+        </SidebarProvider>
+      </TooltipProvider>,
+      { locale },
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: /Ada/ }), {
+      key: "ArrowDown",
+    });
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+});
+
 describe("SidebarUserMenu server switching", () => {
   afterEach(() => {
     delete window.pikaNative;

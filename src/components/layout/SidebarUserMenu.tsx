@@ -84,7 +84,7 @@ export default function SidebarUserMenu({
             <DropdownMenuLabel>
               {isGuest
                 ? `${name} · ${t("userMenu.guestBadge")}`
-                : `${name} · ${role === "super_admin" ? t("userMenu.superAdmin") : role}`}
+                : `${name} · ${role === "super_admin" ? t("userMenu.superAdmin") : role === "admin" ? t("userMenu.admin") : t("userMenu.user")}`}
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           {native ? (

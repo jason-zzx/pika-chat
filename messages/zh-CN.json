@@ -26,6 +26,8 @@
     "userMenu": {
       "accountMenu": "{name} 的账户菜单",
       "superAdmin": "超级管理员",
+      "admin": "管理员",
+      "user": "普通用户",
       "signOut": "退出登录",
       "settings": "设置",
       "guestBadge": "演示访客"

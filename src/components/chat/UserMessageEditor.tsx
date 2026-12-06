@@ -164,8 +164,13 @@ export default function UserMessageEditor({
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     // Enter sends on desktop when not composing; mobile keeps Enter as a
-    // newline because soft keyboards lack Shift+Enter. Escape always cancels.
-    if (event.key === "Escape") {
+    // newline because soft keyboards lack Shift+Enter. Escape cancels unless it
+    // dismisses an IME composition.
+    if (
+      event.key === "Escape" &&
+      !event.nativeEvent.isComposing &&
+      event.nativeEvent.keyCode !== 229
+    ) {
       event.preventDefault();
       onCancel();
       return;

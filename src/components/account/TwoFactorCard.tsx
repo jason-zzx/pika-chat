@@ -216,7 +216,10 @@ export default function TwoFactorCard({ enabled }: TwoFactorCardProps) {
     setNotice(null);
     setPending(true);
     const form = event.currentTarget;
-    const code = String(new FormData(form).get("code") ?? "").trim();
+    const code = String(new FormData(form).get("code") ?? "").replace(
+      /\s+/g,
+      "",
+    );
     try {
       const result = await authClient.twoFactor.verifyTotp({ code });
       if (result.error) {

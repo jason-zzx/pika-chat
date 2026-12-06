@@ -49,6 +49,14 @@ describe("TwoFactorForm", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
   });
 
+  it("strips whitespace from a pasted code", async () => {
+    submitCode(" 123 456\n");
+
+    await waitFor(() =>
+      expect(verifyTotp).toHaveBeenCalledWith({ code: "123456" }),
+    );
+  });
+
   it("sends a backup-code shaped value to verifyBackupCode", async () => {
     submitCode("aB3dE-7xK9p");
 
