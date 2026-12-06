@@ -116,6 +116,30 @@ describe("model-preferences.service", () => {
     await expect(getModelPreferences(actor.userId)).resolves.toEqual({});
   });
 
+  it("keeps an unchanged stale slot while another slot is saved", async () => {
+    const actor = await seedUser();
+    const stale = await seedModel(actor, "gone-model");
+    const pair = await seedModel(actor);
+    await updateModelPreferences({ chat: stale, title: pair }, actor);
+    await db
+      .delete(providerModels)
+      .where(eq(providerModels.providerConfigId, stale.providerConfigId));
+
+    // The client re-sends every slot: the stale chat pair is not re-validated.
+    await expect(
+      updateModelPreferences({ chat: stale, title: null, translation: pair }, actor),
+    ).resolves.toEqual({ chat: stale, title: null, translation: pair });
+    await expect(getModelPreferences(actor.userId)).resolves.toEqual({
+      chat: stale,
+      title: null,
+      translation: pair,
+    });
+    // Moving the stale pair into another slot is a change, so it is validated.
+    await expect(
+      updateModelPreferences({ chat: stale, compression: stale }, actor),
+    ).rejects.toMatchObject({ status: 400, messageKey: "model.notAvailable" });
+  });
+
   it("400s when a slot names another user's private config", async () => {
     const owner = await seedUser();
     const otherPair = await seedModel(owner);
