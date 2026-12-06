@@ -730,6 +730,40 @@ describe("ChatView resumes a server-owned turn (real AI SDK)", () => {
     expect(screen.getByText("A answer")).toBeInTheDocument();
   });
 
+  it("marks a failed reconnect on the live mid-list answer, not the tail", async () => {
+    // Reloaded during a regeneration of the first answer: its new version is
+    // the live placeholder, and a completed answer follows it.
+    vi.mocked(listTopicMessages).mockResolvedValue({
+      messages: [
+        storedMessage("u1", "user", "A question"),
+        storedMessage("srv-a1b", "assistant", "partial"),
+        storedMessage("u2", "user", "hello"),
+        storedMessage("a2", "assistant", "B answer"),
+      ],
+    });
+    stubChatFetch({ stream: new ReadableStream<string>() }, {
+      active: () => [
+        generationSummary({ kind: "regenerate", assistantMessageId: "srv-a1b" }),
+      ],
+      resume: () => {
+        throw new TypeError("offline");
+      },
+    });
+    renderWithIntl(app("t1"));
+    await waitFor(() => expect(acquireChat("t1").chat.status).toBe("error"), {
+      timeout: 5_000,
+    });
+    await waitFor(() => expect(acquireChat("t1").chat.status).toBe("ready"));
+
+    // [live srv-a1b, tail a2]: only the live answer shows the failure.
+    expect(
+      screen
+        .getAllByRole("article", { name: "Assistant" })
+        .map((article) => within(article).queryByRole("alert") !== null),
+    ).toEqual([true, false]);
+    expect(screen.getByText("B answer")).toBeInTheDocument();
+  });
+
   it("stops reconnecting once the server refuses the stream with 410", async () => {
     vi.mocked(listTopicMessages).mockResolvedValue(historyWithPlaceholder("partial"));
     const generation = generationSummary();

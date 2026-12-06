@@ -113,6 +113,7 @@ import {
   isFollowingGeneration,
   markChatSeeded,
   noteRegenFinished,
+  noteRegenGeneration,
   noteRegenStarted,
   noteSendStarted,
   resumeGeneration,
@@ -153,24 +154,18 @@ const RESUME_RETRY_INTERVAL_MS = 5_000;
 // selector call would re-render on every unrelated store change.
 const EMPTY_IMAGE_PARAMS = {};
 
-function markLastAssistant(
+function markAssistantOutcome(
   current: ChatUIMessage[],
+  messageId: string | undefined,
   outcome: "stopped" | "failed",
   errorMessage?: string,
 ): ChatUIMessage[] {
-  const last = current[current.length - 1];
-  if (!last || last.role !== "assistant") {
-    return current;
-  }
-  if (
-    last.metadata?.outcome === outcome &&
-    (errorMessage === undefined ||
-      last.metadata.errorMessage === errorMessage)
-  ) {
-    return current;
-  }
-  return current.map((message, index) =>
-    index === current.length - 1
+  return current.map((message) =>
+    message.id === messageId &&
+    message.role === "assistant" &&
+    (message.metadata?.outcome !== outcome ||
+      (errorMessage !== undefined &&
+        message.metadata.errorMessage !== errorMessage))
       ? {
           ...message,
           metadata: {
@@ -179,20 +174,6 @@ function markLastAssistant(
             ...(errorMessage === undefined ? {} : { errorMessage }),
           },
         }
-      : message,
-  );
-}
-
-function markAssistantOutcome(
-  current: ChatUIMessage[],
-  messageId: string,
-  outcome: "stopped" | "failed",
-): ChatUIMessage[] {
-  return current.map((message) =>
-    message.id === messageId &&
-    message.role === "assistant" &&
-    message.metadata?.outcome !== outcome
-      ? { ...message, metadata: { ...message.metadata, outcome } }
       : message,
   );
 }
@@ -974,6 +955,7 @@ export default function ChatView({
   // A pre-stream failure carries our JSON envelope instead, and belongs to the
   // composer banner below; stamping its body onto the message would put raw
   // envelope JSON in the transcript.
+  const liveMessageId = serverGeneration?.assistantMessageId ?? undefined;
   const streamErrorMessage =
     error instanceof Error && !isApiErrorEnvelope(error)
       ? error.message
@@ -983,10 +965,19 @@ export default function ChatView({
     if (status !== "error") {
       return;
     }
+    // After a reload during a mid-list regeneration the live message is not
+    // the tail; marking the tail would fail a completed answer.
     setMessages((current) =>
-      markLastAssistant(current, "failed", streamErrorMessage),
+      markAssistantOutcome(
+        current,
+        current.some((message) => message.id === liveMessageId)
+          ? liveMessageId
+          : current.at(-1)?.id,
+        "failed",
+        streamErrorMessage,
+      ),
     );
-  }, [setMessages, status, streamErrorMessage]);
+  }, [setMessages, status, streamErrorMessage, liveMessageId]);
 
   // The transcript is where a failed turn shows its reason. Once it is rendered
   // there the latched send error has nothing left to say, and dropping it stops
@@ -997,10 +988,12 @@ export default function ChatView({
   // A failed turn already carries its reason in the transcript, so repeating it
   // above the composer is noise; this also gates the banner below. A pre-stream
   // failure leaves no message behind, so its banner stays the only feedback.
-  const lastMessage = messages[messages.length - 1];
+  const failureMessage =
+    messages.find((message) => message.id === liveMessageId) ??
+    messages[messages.length - 1];
   const failureShownInTranscript =
-    lastMessage?.role === "assistant" &&
-    lastMessage.metadata?.outcome === "failed";
+    failureMessage?.role === "assistant" &&
+    failureMessage.metadata?.outcome === "failed";
 
   useEffect(() => {
     if (error !== undefined && failureShownInTranscript) {
@@ -1048,7 +1041,6 @@ export default function ChatView({
   // The version the server is generating. Delete/select stay available during
   // a turn (the server locks only this version, and deletes until the context
   // is sent), once this view holds the version under its server id.
-  const liveMessageId = serverGeneration?.assistantMessageId ?? undefined;
   const canMutateMessages =
     Boolean(activeTopicId) &&
     (!topicId || history.isSuccess) &&
@@ -1134,11 +1126,12 @@ export default function ChatView({
     await stop();
     // Mark the row the server said it is producing: after a reload that is a
     // mid-list answer, not the tail.
-    const stopMessageId = serverGeneration?.assistantMessageId;
     setMessages((current) =>
-      stopMessageId
-        ? markAssistantOutcome(current, stopMessageId, "stopped")
-        : markLastAssistant(current, "stopped"),
+      markAssistantOutcome(
+        current,
+        serverGeneration?.assistantMessageId ?? current.at(-1)?.id,
+        "stopped",
+      ),
     );
     // The server has the authoritative answer to "did it stop?" — refresh the
     // discovery query so a still-running turn cannot reappear as active.
@@ -1285,7 +1278,7 @@ export default function ChatView({
     if (regenStreamId) {
       // Register the task this loop consumes: discovery must not open an SDK
       // consumer of the same answer in parallel (chat task §5/R6).
-      noteRegenStarted(topic, regenStreamId);
+      noteRegenGeneration(topic, regenStreamId);
     }
     setRegen({
       topic,
@@ -1349,7 +1342,7 @@ export default function ChatView({
     } finally {
       setRegen(null);
       regenStopRequestedRef.current = false;
-      noteRegenFinished(topic, terminal);
+      noteRegenFinished(topic, terminal, regenStreamId);
       void queryClient.invalidateQueries({ queryKey: demoUsageKeys.all });
       reseedHistory(topic);
     }

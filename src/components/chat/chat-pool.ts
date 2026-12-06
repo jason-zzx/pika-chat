@@ -75,10 +75,11 @@ export type PoolEntry = {
    * the announce stops it (see `deferStopUntilAnnounced`). Cleared when the
    * Chat settles. */
   stopRequested: boolean;
-  /** A regeneration updates messages outside the Chat stream (manual fetch
-   * loop), so `chat.status` stays "ready"; this flag keeps the entry alive
-   * and the sidebar icon on until the loop's teardown. */
-  regenActive: boolean;
+  /** Running regeneration loops. A regeneration updates messages outside the
+   * Chat stream (manual fetch loop), so `chat.status` stays "ready"; a
+   * nonzero count keeps the entry alive and the sidebar icon on until the
+   * last loop's teardown. */
+  regenActive: number;
   /** Which topic's history was last seeded into this chat. Lives on the
    * entry (not the view) so eviction discards it: a re-acquired chat starts
    * empty and must be reseeded, while a surviving entry must not be reseeded
@@ -113,7 +114,7 @@ function syncGeneratingState(): void {
     (entry) =>
       !entry.discarded &&
       !entry.temporary &&
-      (entry.sendActive || entry.regenActive),
+      (entry.sendActive || entry.regenActive > 0),
   );
   if (active === lastReportedGenerating) {
     return;
@@ -155,12 +156,16 @@ function createTransport(entry: PoolEntry) {
 function isBusy(entry: PoolEntry): boolean {
   const status = entry.chat.status;
   return (
-    status === "submitted" || status === "streaming" || entry.regenActive
+    status === "submitted" ||
+    status === "streaming" ||
+    entry.regenActive > 0
   );
 }
 
+// `sendActive` also covers a resume's reconnect round-trip, during which the
+// SDK keeps `chat.status` "ready".
 function maybeEvict(entry: PoolEntry) {
-  if (entry.view !== null || isBusy(entry)) {
+  if (entry.view !== null || entry.sendActive || isBusy(entry)) {
     return;
   }
   // Defer past the commit: topic navigations remount ChatView under React
@@ -169,7 +174,7 @@ function maybeEvict(entry: PoolEntry) {
   // the just-remounted view renders; the deferred check sees the re-attach.
   // A real switch-away has no re-attach, so eviction still fires.
   queueMicrotask(() => {
-    if (entry.view !== null || isBusy(entry)) {
+    if (entry.view !== null || entry.sendActive || isBusy(entry)) {
       return;
     }
     for (const [key, value] of entries) {
@@ -191,7 +196,7 @@ function createEntry(chatId: string): PoolEntry {
     resumeInFlight: false,
     sendActive: false,
     stopRequested: false,
-    regenActive: false,
+    regenActive: 0,
     seededFor: null,
     temporary: false,
     discarded: false,
@@ -422,18 +427,9 @@ export function deferStopUntilAnnounced(entry: PoolEntry): boolean {
 }
 
 /** A regeneration runs outside the Chat stream; bracket it explicitly. */
-export function noteRegenStarted(
-  chatId: string,
-  generationId?: string | null,
-): void {
+export function noteRegenStarted(chatId: string): void {
   const entry = acquireChat(chatId);
-  entry.regenActive = true;
-  if (generationId) {
-    // The manual loop owns this generation: publishing the target keeps the
-    // discovery-driven SDK resume from opening a SECOND consumer of the same
-    // answer while the loop updates the message list itself.
-    entry.generationId = generationId;
-  }
+  entry.regenActive += 1;
   if (entry.topicId) {
     markTopicStreaming(entry.topicId);
   }
@@ -441,6 +437,22 @@ export function noteRegenStarted(
 }
 
 /**
+ * The manual loop owns this generation: publishing the target keeps the
+ * discovery-driven SDK resume from opening a SECOND consumer of the same
+ * answer while the loop updates the message list itself.
+ */
+export function noteRegenGeneration(
+  chatId: string,
+  generationId: string,
+): void {
+  acquireChat(chatId).generationId = generationId;
+}
+
+/**
+ * `ownGenerationId` is the finishing regeneration's own generation (when its
+ * POST got that far): a regeneration that never started must not release
+ * another one's target or its running flags.
+ *
  * `terminal` is the stream's last terminal chunk type. Only `finish` / `error`
  * notify, mirroring the Chat `onFinish` rule: a stop (`abort`), a broken
  * stream (none) or a pre-stream failure stays silent.
@@ -448,17 +460,20 @@ export function noteRegenStarted(
 export function noteRegenFinished(
   chatId: string,
   terminal?: "finish" | "error" | "abort",
+  ownGenerationId?: string | null,
 ): void {
   const entry = entries.get(chatId);
   if (!entry) {
     return;
   }
-  entry.regenActive = false;
+  entry.regenActive = Math.max(0, entry.regenActive - 1);
   // The manual loop is over, so it no longer follows the turn. Releasing the
   // target lets discovery re-adopt a still-running generation (the loop can
   // die from a network error while the server keeps producing).
-  entry.generationId = null;
-  if (entry.topicId) {
+  if (ownGenerationId && entry.generationId === ownGenerationId) {
+    entry.generationId = null;
+  }
+  if (entry.topicId && entry.regenActive === 0) {
     unmarkTopicStreaming(entry.topicId);
   }
   // Same refresh as a send's finish: the history is fetched even when no view
@@ -518,6 +533,7 @@ export async function resumeGeneration(
     entry.resumeInFlight = false;
     entry.sendActive = false;
     syncGeneratingState();
+    maybeEvict(entry);
   }
   if (entry.chat.status === "error") {
     const error = entry.chat.error;
@@ -570,7 +586,7 @@ export function discardChat(topicId: string): void {
       entry.discarded = true;
       entry.generationId = null;
       entry.sendActive = false;
-      entry.regenActive = false;
+      entry.regenActive = 0;
       entries.delete(key);
     }
   }
