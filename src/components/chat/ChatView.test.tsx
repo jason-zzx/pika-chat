@@ -62,6 +62,8 @@ const composerProps = vi.hoisted(() => ({
         onDraftChange?: (value: string) => void;
         showAssistantPicker?: boolean;
         canSend?: boolean;
+        inFlight?: boolean;
+        locked?: boolean;
         onSend?: () => void;
         onStop?: () => void;
         onOpenChatMap?: () => void;
@@ -77,6 +79,8 @@ vi.mock("./Composer", () => ({
     draft?: string;
     onDraftChange?: (value: string) => void;
     showAssistantPicker?: boolean;
+    inFlight?: boolean;
+    locked?: boolean;
     onStop?: () => void;
     onOpenChatMap?: () => void;
     onCompress?: () => void;
@@ -2028,6 +2032,82 @@ describe("ChatView server-owned generation (B3/B4/B5 client)", () => {
     });
     // ...and its consumer is the loop, so no reconnect was opened.
     expect(captured.resumeStream).not.toHaveBeenCalled();
+
+    await act(async () => {
+      closeRegen?.();
+    });
+  });
+
+  it("leaves a session-created topic's regeneration behind on a fresh draft", async () => {
+    stubGenerationDiscovery(() => []);
+    let closeRegen: (() => void) | null = null;
+    vi.mocked(regenerateTopicMessage).mockImplementation(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          closeRegen = () => controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream",
+          "x-pika-stream-id": "gen-regen",
+        },
+      });
+    });
+    nav.pathname = "/assistant/a1";
+    const view = renderChatView({ assistantId: "a1" });
+    act(() => {
+      useComposerStore.setState({
+        pickedModel: { configId: "c1", modelId: "m1" },
+      });
+    });
+    const history = await listTopicMessages("t1");
+    act(() => {
+      captured.setMessages?.(history.messages);
+    });
+    act(() => {
+      captured.onData?.({
+        type: "data-topic",
+        data: { topicId: "t1", streamId: "s1" },
+      });
+    });
+    const rerender = () =>
+      view.rerender(
+        wrapWithIntl(
+          <QueryClientProvider client={view.client}>
+            <ChatView assistantId="a1" />
+          </QueryClientProvider>,
+        ),
+      );
+    // The replaceState'd topic URL becomes visible to the router.
+    nav.pathname = "/assistant/a1/t1";
+    rerender();
+
+    const article = screen.getByRole("article", { name: "Assistant" });
+    fireEvent.click(
+      within(article).getByRole("button", { name: "More actions" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Regenerate" }));
+    await waitFor(() => {
+      expect(regenerateTopicMessage).toHaveBeenCalled();
+    });
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(true));
+
+    // New topic: same route tree, so the view resets to a draft in place
+    // while t1's regeneration keeps streaming.
+    nav.pathname = "/assistant/a1";
+    rerender();
+    await waitFor(() => {
+      expect(composerProps.latest).toMatchObject({
+        inFlight: false,
+        locked: false,
+      });
+    });
+    await act(async () => {
+      composerProps.latest?.onStop?.();
+    });
+    expect(stopChatStream).not.toHaveBeenCalled();
 
     await act(async () => {
       closeRegen?.();
