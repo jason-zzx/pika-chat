@@ -25,8 +25,8 @@ export const POST = withErrorHandling(async (request) => {
       limit: formatBytes(maxFileBytes()),
     });
   }
-  const form = await request.formData();
-  const file = form.get("file");
+  // A non-multipart or malformed body rejects `formData()` with a TypeError.
+  const file = (await request.formData().catch(() => null))?.get("file");
   if (!(file instanceof File)) {
     throw new AppError("VALIDATION_FAILED", 400, "file.unsupportedType");
   }

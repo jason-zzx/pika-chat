@@ -88,6 +88,28 @@ describe("withErrorHandling", () => {
     expect(body.error).not.toHaveProperty("message");
   });
 
+  it("maps a malformed JSON body to VALIDATION_FAILED instead of a 500", async () => {
+    const log = vi.spyOn(logger, "error").mockImplementation(() => logger);
+    const handler = withErrorHandling(async (incoming) => {
+      await incoming.json();
+      return new Response(null, { status: 204 });
+    });
+
+    const response = await handler(
+      new Request("http://test.local/api/example", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{not json",
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await errorBody(response)).toEqual({
+      error: { code: "VALIDATION_FAILED", messageKey: "validation.failed" },
+    });
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("maps unrecognized throwables to INTERNAL with a request id", async () => {
     const log = vi.spyOn(logger, "error").mockImplementation(() => logger);
     const handler = withErrorHandling(async () => {

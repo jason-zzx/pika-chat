@@ -101,6 +101,20 @@ describe("POST /api/assistants/[id]/topics/import", () => {
     expect([...importConversation.mock.calls[0]?.[2].keys()]).toEqual(["files/a.png"]);
   });
 
+  it("rejects a body that is not multipart as import.invalidFile", async () => {
+    const response = await POST(
+      new Request("http://test/api/assistants/a1/topics/import", {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": "2" },
+        body: "{}",
+      }),
+      { params: Promise.resolve({ id: "a1" }) },
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.messageKey).toBe("import.invalidFile");
+    expect(importConversation).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["malformed JSON", "{", []],
     ["unknown version", JSON.stringify({ ...conversation, version: 2 }), ["files/a.png"]],

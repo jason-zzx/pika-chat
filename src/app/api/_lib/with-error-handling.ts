@@ -73,6 +73,14 @@ export function withErrorHandling(handler: Handler): Handler {
         return Response.json(body, { status: 400 });
       }
 
+      // `request.json()` on a malformed body.
+      if (error instanceof SyntaxError) {
+        const body: ApiErrorEnvelope = {
+          error: { code: "VALIDATION_FAILED", messageKey: "validation.failed" },
+        };
+        return Response.json(body, { status: 400 });
+      }
+
       if (error instanceof AppError) {
         const body: ApiErrorEnvelope = {
           error: {
