@@ -25,7 +25,6 @@ import { createStreamFailureTracker } from "@/server/ai/stream-failure";
 import type { Actor } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
 import {
-  deleteFile,
   getFilesByIds,
   resolveOwnedFileParts,
   uploadFile,
@@ -259,68 +258,41 @@ export async function runImageTurn(
         },
         abortSignal,
       );
-      // Stored ids are tracked so a mid-batch failure (quota, abort) can
-      // clean up the images already written instead of leaving them
-      // unreferenced and counting against the quota until the orphan sweep.
-      const storedFileIds: string[] = [];
-      const cleanupStoredFiles = async () => {
-        for (const fileId of storedFileIds) {
-          try {
-            await deleteFile(fileId, actor);
-          } catch (cleanupError) {
-            // Best-effort: the orphan sweep reclaims whatever is left.
-            logger.warn(
-              { err: cleanupError, fileId, userId: actor.userId },
-              "generated image cleanup failed",
-            );
-          }
-        }
-      };
-      try {
-        for (const [index, generated] of result.images.entries()) {
-          // A stop can land between generation and the upload loop: skip the
-          // rest and reclaim what is already stored (same as a mid-batch
-          // failure) — nothing will reference these rows.
-          if (abortSignal.aborted) break;
-          // The upload service owns validation, quota, storage and the row —
-          // a generated image is just an attachment written from bytes. The
-          // per-file upload cap is skipped (a 4K render outgrows it); the
-          // storage quota is not.
-          const uploaded = await uploadFile(
-            {
-              filename: generatedImageFilename(
-                modelId,
-                generatedAt,
-                result.images.length > 1 ? index + 1 : undefined,
-                generated.mediaType,
-              ),
-              mediaType: generated.mediaType,
-              data: generated.bytes,
-            },
-            actor,
-            { skipSizeLimit: true },
-          );
-          storedFileIds.push(uploaded.id);
-          const filePart: ChatFilePart = {
-            type: "file",
-            url: uploaded.url,
-            mediaType: uploaded.mediaType,
-            filename: uploaded.filename,
-            sizeBytes: uploaded.sizeBytes,
-          };
-          generatedParts.push(filePart);
-          writer.write({
-            type: "file",
-            url: uploaded.url,
-            mediaType: uploaded.mediaType,
-          });
-        }
-      } catch (error) {
-        await cleanupStoredFiles();
-        throw error;
-      }
-      if (abortSignal.aborted) {
-        await cleanupStoredFiles();
+      for (const [index, generated] of result.images.entries()) {
+        // A stop can land between generation and the upload loop. The runner
+        // reclaims the files reported in `generatedFileUrls`.
+        if (abortSignal.aborted) break;
+        // The upload service owns validation, quota, storage and the row —
+        // a generated image is just an attachment written from bytes. The
+        // per-file upload cap is skipped (a 4K render outgrows it); the
+        // storage quota is not.
+        const uploaded = await uploadFile(
+          {
+            filename: generatedImageFilename(
+              modelId,
+              generatedAt,
+              result.images.length > 1 ? index + 1 : undefined,
+              generated.mediaType,
+            ),
+            mediaType: generated.mediaType,
+            data: generated.bytes,
+          },
+          actor,
+          { skipSizeLimit: true },
+        );
+        const filePart: ChatFilePart = {
+          type: "file",
+          url: uploaded.url,
+          mediaType: uploaded.mediaType,
+          filename: uploaded.filename,
+          sizeBytes: uploaded.sizeBytes,
+        };
+        generatedParts.push(filePart);
+        writer.write({
+          type: "file",
+          url: uploaded.url,
+          mediaType: uploaded.mediaType,
+        });
       }
       if (result.text) {
         generatedParts.push({ type: "text", text: result.text });

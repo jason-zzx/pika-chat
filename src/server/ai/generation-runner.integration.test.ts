@@ -35,6 +35,7 @@ import {
   writeAssistantTurnRow,
 } from "@/server/services/message.service";
 import { createTopicForChat, deleteTopic } from "@/server/services/topic.service";
+import { deleteUserAccount } from "@/server/services/user-delete.service";
 import {
   admitPrepared,
   assistantText,
@@ -266,6 +267,32 @@ describe("generation executor", () => {
     ).toHaveLength(0);
     // The upstream request is really severed, not just ignored (the socket
     // close can land a tick after the abort).
+    await waitFor(() => provider.aborted === 1);
+  });
+
+  it("stops a deleted user's running turn and closes its subscribers", async () => {
+    const { actor, assistantId, topicId } = await seedChat(provider.baseUrl);
+    provider.deltas = ["keep?", "late"];
+    provider.deltaDelayMs = 600;
+    provider.holdOpen = true;
+    const { generation } = await admitPrepared(preparedTurn({ assistantId, topicId }), actor);
+    const entry = await ensureGenerationRunning(generation.id);
+    if (!entry) throw new Error("missing live generation");
+    const reader = subscribeToGeneration(entry).getReader();
+    const delivered = await readUntilText(reader, "keep?");
+
+    expect(await deleteUserAccount(actor.userId)).toBe(true);
+    delivered.push(...(await drainStream(reader)));
+    await entry.settled;
+
+    expect(
+      delivered.some(
+        (chunk) => chunk.type === "text-delta" && chunk.delta.includes("late"),
+      ),
+    ).toBe(false);
+    expect(entry.discarded).toBe(true);
+    expect(getLiveGeneration(generation.id)).toBeUndefined();
+    expect(await generationRow(generation.id)).toBeUndefined();
     await waitFor(() => provider.aborted === 1);
   });
 

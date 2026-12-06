@@ -5,11 +5,12 @@ import { eq } from "drizzle-orm";
 import { canAdminister, parseActorRole } from "@/lib/auth-hierarchy";
 import type { Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
-import { files, users } from "@/server/db/schema";
+import { assistants, files, topics, users } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
 import { deleteProviderFileReferences } from "@/server/files/provider-delete";
 import { getFileStorage } from "@/server/files/storage";
 import { logger } from "@/server/logger";
+import { markGenerationsForDeletedTopics } from "@/server/services/generation-target.service";
 
 /**
  * Removes a user's attachment objects, file rows and provider references, then
@@ -45,7 +46,29 @@ export async function deleteUserAccount(userId: string): Promise<boolean> {
   if (failed) {
     return false;
   }
-  await db.delete(users).where(eq(users.id, userId));
+  // Cascades remove the user's generation rows, so live turns must be marked
+  // target-deleted in the same transaction and discarded after it commits.
+  const topicIds = db.transaction(
+    (tx) => {
+      const ids = tx
+        .select({ id: topics.id })
+        .from(topics)
+        .innerJoin(assistants, eq(assistants.id, topics.assistantId))
+        .where(eq(assistants.ownerId, userId))
+        .all()
+        .map((row) => row.id);
+      markGenerationsForDeletedTopics(tx, ids);
+      tx.delete(users).where(eq(users.id, userId)).run();
+      return ids;
+    },
+    { behavior: "immediate" },
+  );
+  const { discardGenerationsForTopic } = await import(
+    "@/server/ai/generation-runner"
+  );
+  for (const topicId of topicIds) {
+    discardGenerationsForTopic(topicId);
+  }
   return true;
 }
 

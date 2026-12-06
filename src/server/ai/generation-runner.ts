@@ -211,7 +211,12 @@ async function sweepQueued(state: RunnerState): Promise<void> {
   try {
     const ids = await listQueuedGenerationIds();
     for (const id of ids) {
-      void ensureGenerationRunning(id);
+      ensureGenerationRunning(id).catch((error: unknown) => {
+        logger.error(
+          { errorName: error instanceof Error ? error.name : undefined, generationId: id },
+          "generation start failed",
+        );
+      });
     }
     if (state.sweepCount % PURGE_EVERY_SWEEPS === 0) {
       const purged = await purgeTerminalGenerations();
@@ -355,17 +360,57 @@ async function claimAndStart(
   if (!row) {
     return null;
   }
-  const entry = await createLiveEntry(row);
-  addLiveGeneration(entry);
-  // A stop (or shutdown) can commit between our claim statement and this
-  // continuation. Claiming only wins from `queued`, so re-read the durable
-  // status now that the entry is registered: a concurrent stop finds the entry
-  // and aborts it too, but a stop that already completed must not be missed
-  // and then reach the model.
-  const status = await currentGenerationStatus(row.id);
-  if (status !== "running" || state.shuttingDown) {
-    entry.status = "stopping";
-    entry.controller.abort();
+  let entry: LiveGeneration | null = null;
+  try {
+    entry = await createLiveEntry(row);
+    addLiveGeneration(entry);
+    // A stop (or shutdown) can commit between our claim statement and this
+    // continuation. Claiming only wins from `queued`, so re-read the durable
+    // status now that the entry is registered: a concurrent stop finds the entry
+    // and aborts it too, but a stop that already completed must not be missed
+    // and then reach the model.
+    const status = await currentGenerationStatus(row.id);
+    if (status !== "running" || state.shuttingDown) {
+      entry.status = "stopping";
+      entry.controller.abort();
+    }
+  } catch (error) {
+    // The claim already moved the row to `running`; without a live entry the
+    // topic would stay busy until restart. Close it as failed instead.
+    logger.error(
+      { errorName: error instanceof Error ? error.name : undefined, generationId: row.id },
+      "generation start failed after claim",
+    );
+    // No subscriber can hold the entry yet: callers only get it from this
+    // claim's promise.
+    if (entry) {
+      removeLiveGeneration(row.id);
+      entry.markSettled();
+    }
+    const t = await errorsTranslatorFor(row.input?.locale);
+    const errorMessage = t("generic");
+    await persistTerminal(
+      {
+        id: row.id,
+        topicId: row.topicId,
+        assistantMessageId: row.assistantMessageId,
+        status: "failed",
+        errorMessage,
+        discardPartsOnStop: false,
+        message:
+          row.topicId !== null && row.assistantMessageId !== null
+            ? {
+                topicId: row.topicId,
+                messageId: row.assistantMessageId,
+                parts: [],
+                outcome: "failed",
+                errorMessage,
+              }
+            : null,
+      },
+      row,
+    );
+    return null;
   }
   // The title only needs the already-stored user message, so it runs beside
   // the answer instead of after it: the sidebar is named while the reply
@@ -837,8 +882,7 @@ async function cleanupGeneratedFiles(
     try {
       await deleteFile(fileId, generationActor(row));
     } catch (error) {
-      // Best-effort, like the image batch cleanup: the orphan sweep reclaims
-      // whatever is left.
+      // Best-effort: the orphan sweep reclaims whatever is left.
       logger.warn(
         { errorName: error instanceof Error ? error.name : undefined, fileId, generationId: row.id },
         "generated image cleanup failed",
