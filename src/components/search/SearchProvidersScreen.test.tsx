@@ -145,6 +145,41 @@ describe("SearchProvidersScreen", () => {
     });
   });
 
+  it("starts every reopen fresh, so a cancelled key edit is never saved", async () => {
+    vi.mocked(listSearchProviders).mockResolvedValue({
+      providers: [{ ...setting("tavily", 0), baseUrl: "https://stored.example.com" }],
+    });
+    renderScreen();
+
+    const card = await cardOf("Tavily");
+    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    const first = openDialog();
+    fireEvent.change(within(first).getByLabelText("API key"), {
+      target: { value: "typo-key" },
+    });
+    fireEvent.change(within(first).getByLabelText("Base URL (optional)"), {
+      target: { value: "https://typo.example.com" },
+    });
+    fireEvent.click(within(first).getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    const second = openDialog();
+    expect(within(second).getByLabelText("API key")).toHaveValue("");
+    expect(within(second).getByLabelText("Base URL (optional)")).toHaveValue(
+      "https://stored.example.com",
+    );
+    fireEvent.click(within(second).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(upsertSearchProvider).toHaveBeenCalledWith("tavily", {
+        baseUrl: "https://stored.example.com",
+      });
+    });
+  });
+
   it("reorders with up/down buttons and persists the new order", async () => {
     vi.mocked(listSearchProviders).mockResolvedValue({
       providers: [setting("tavily", 0), setting("exa", 1)],

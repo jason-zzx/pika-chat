@@ -166,8 +166,8 @@ export default function ModelEditorDialog({
   }
 
   function parseContext(): number | null {
-    const parsed = Number.parseInt(contextTokens, 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    const parsed = Number(contextTokens);
+    return /^\s*\d+\s*$/.test(contextTokens) && parsed > 0 ? parsed : null;
   }
 
   function orderedModalities(): string[] {
