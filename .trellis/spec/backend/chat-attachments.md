@@ -312,7 +312,10 @@ runs first (a foreign id still 404s and never earns a signed URL), then the
 handler signs a 1 h presigned GET whose `ResponseContentType` /
 `ResponseContentDisposition` overrides mirror the relay semantics below, and
 answers **302** with `Cache-Control: private, max-age=300` (the redirect cache
-must be far shorter than the signature lifetime). With the flag off — bytes;
+must be far shorter than the signature lifetime). The share file route passes
+`presignedDownloadResponse(file, { expiresSec: 300, cacheMaxAgeSec: 60 })`:
+revoking a share cannot recall a URL already signed, so a revoked share's files
+stay reachable for at most 5 min. With the flag off — bytes;
 `Content-Type` from the row; `inline` only for the exact classified types
 (`IMAGE_MEDIA_TYPES`, `AUDIO_MEDIA_TYPES`, `VIDEO_MEDIA_TYPES`,
 `PDF_MEDIA_TYPE` — the message's native player fetches them), `attachment` for
@@ -536,7 +539,8 @@ above. The direct pair is `presignFile` + `completeFile` behind
   verifies ownership (404 for foreign ids, before any signing), then 302s to a
   1 h presigned GET whose `ResponseContentType`/`ResponseContentDisposition`
   overrides reproduce the relay headers exactly. The redirect itself is cached
-  for 5 min at most so a stale redirect never outlives its signature.
+  for 5 min at most so a stale redirect never outlives its signature. Share
+  file links use a 5 min signature and a 60 s redirect cache (revocation).
 - **Pending rows.** presign inserts the row up front (`upload_state =
   'pending'`, `sizeBytes` = declared, `extractionStatus = "none"`) so an
   unfinished direct upload both counts toward the quota and is reclaimable by

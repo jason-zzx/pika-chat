@@ -52,9 +52,15 @@ index for queued/running/stopping). `chat_messages` gains nullable
   preflight. Same input follows the existing task without invoking the model;
   a different input conflicts. Missing IDs retain legacy POST behavior.
   `admitTurn` performs the lock-free receipt/window checks once and passes the
-  computed expiry to private `acceptTurn`. Keep the receipt recheck under an
-  existing-topic lock and the unique-conflict winner lookup for concurrent
-  fresh-topic requests; these are not redundant preflight.
+  computed expiry to private `acceptTurn`. Keep the receipt recheck as the
+  **first** step of the immediate transaction, for new and existing topics
+  alike (before a topic is created and before the guest-busy / topic-busy
+  checks): concurrent retries of one request id serialize there and the loser
+  returns the winner's task — a guest retry on a new topic must never surface
+  as 409 `demo.busy`. It is not redundant preflight. With it and the
+  in-transaction active-slot check, the only unique violation `acceptTurn` can
+  still hit is a reused client-supplied user message id → 409
+  `message.idConflict`; there is no post-catch receipt lookup.
 - New UUIDv7 keys are accepted from app-clock now (synchronous
   `Clock = () => Date`, default `systemNow`; tests inject one; the embedded
   database shares the process clock) minus 24h through plus 5min.
@@ -125,7 +131,13 @@ index for queued/running/stopping). `chat_messages` gains nullable
 
 - Registry/runner survive separately evaluated Next bundles and dev HMR via
   process-wide state. Conditional queued-to-running claim plus shared in-flight
-  claim promises prevents duplicate execution.
+  claim promises prevents duplicate execution. A failure after the claim
+  (version metadata or the status re-read) closes the row and placeholder
+  `failed` with the generic message through `persistTerminal`, drops the live
+  entry if it was registered, and returns null (the route answers from the
+  settled row); otherwise the row stayed `running` and the topic busy until
+  restart. The sweep's fire-and-forget `ensureGenerationRunning` catches and
+  logs `errorName` only.
 - `applyChunk` updates one current message, active part IDs and raw unfinished
   tool input. Publish live deltas, not repeated full answers. Capture the
   recovery prefix and attach its subscriber synchronously, with no `await`
@@ -154,7 +166,12 @@ index for queued/running/stopping). `chat_messages` gains nullable
   periodically reauthorized: revocation/ban may leave it receiving the current
   response. Explicit logout still destroys the client document/subscription;
   it does not cancel the account-owned generation. No periodic session wrapper.
-- Explicit stop or topic/assistant deletion cancels inference and side effects.
+- Explicit stop or topic/assistant/user deletion cancels inference and side
+  effects. `deleteUserAccount` (admin `removeUser`, guest purge) follows
+  `deleteAssistant`: one immediate transaction collects the user's topic ids,
+  calls `markGenerationsForDeletedTopics` and deletes the user row (its cascade
+  removes the generation rows), then `discardGenerationsForTopic` per topic
+  after commit.
   Deletion clears live content and durable associations; late chunks cannot
   recreate rows.
 - Subscriber queues are bounded (currently 1024 unread chunks). Drop a slow
@@ -196,6 +213,24 @@ index for queued/running/stopping). `chat_messages` gains nullable
   activeTopicId ? regenState : null`: leaving a session-created topic keeps
   ChatView mounted while the loop keeps writing the state, and a raw read would
   lock the fresh draft's composer and point its Stop at the other topic.
+- **Regen bookkeeping is counted.** `PoolEntry.regenActive` is a count:
+  `noteRegenStarted(chatId)` (before the POST) increments,
+  `noteRegenGeneration(chatId, id)` (once the POST answered) only publishes the
+  loop's generation id, and `noteRegenFinished(chatId, terminal?,
+  ownGenerationId?)` decrements, unmarks the topic only at zero, and clears
+  `generationId` only when it is the finishing loop's own id. A regenerate
+  whose POST fails (e.g. 409 after a remount lost local regen state) passes no
+  id, so it never releases a running loop's target or flags.
+- **Eviction waits for `sendActive`.** ai@7 keeps `chat.status === "ready"`
+  during a resume's `reconnectToStream` round-trip (`submitted` only once the
+  stream returns), so `maybeEvict` also keeps an entry with `sendActive` (set
+  by `resumeGeneration`), and `resumeGeneration` re-checks eviction once it
+  settles (a 204 fires no `onFinish`). `isBusy` / `hasLiveChat` are unchanged.
+- **A failed reconnect marks the live message.** The status-error effect marks
+  `liveMessageId` (`serverGeneration.assistantMessageId`) when it is in the
+  list, else the tail, and `failureShownInTranscript` reads the same message:
+  after a reload during a mid-list regeneration the tail is a different,
+  completed answer.
 - **Stop before `data-topic`.** `/api/chat` admits and runs the turn whatever
   the client connection does, so aborting the fetch before the announce leaves
   the turn running (orphan topic / re-attached answer). While
@@ -262,6 +297,9 @@ index for queued/running/stopping). `chat_messages` gains nullable
 | Same request ID, different payload | 409 `generation.requestConflict` |
 | New malformed/expired/future request key | 400 `generation.invalidRequestId` / `requestExpired` / `requestClockAhead`; time errors include `serverTime` |
 | Topic active / prepared context changed | 409 `generation.topicBusy` / `generation.contextChanged` |
+| Same request id retried on a new topic (incl. guests) | returns the winner's task, never `demo.busy` |
+| Reused client user-message id on admission | 409 `message.idConflict` |
+| DB error after the queued→running claim | row + placeholder closed `failed` (generic message); route answers from the settled row |
 | Delete before the active turn sent its context / delete the generating version | 409 `generation.contextPending` / `generation.messageGenerating` |
 | Active row cannot obtain producer during shutdown | 503 `generation.notRunning`, not an empty success |
 | Terminal resume GET | 204, canonical history refresh |
@@ -283,7 +321,8 @@ index for queued/running/stopping). `chat_messages` gains nullable
   reasoning/metadata/source identity; no historical replay requirement.
 - `generation.service.integration.test.ts`: real admission transactions,
   receipts/expiry/deletion, actual preparation ownership, topic exclusivity,
-  selected versions, concurrent new/existing-topic receipt winners; real session
+  selected versions, concurrent new/existing-topic receipt winners (incl. a
+  guest's retry on a new topic), reused message id → `message.idConflict`; real session
   revocation leaves an already-open HTTP response readable but rejects new
   send/resume/query/stop requests.
 - `message.service.integration.test.ts`: public writers reject a foreign topic
@@ -294,7 +333,8 @@ index for queued/running/stopping). `chat_messages` gains nullable
   terminal-write failures and lost acknowledgements, stop/delete/image races.
 - `generation-runner.integration.test.ts`: generation claim/completion/stop
   lifecycle, boot recovery, finalized-image reclamation on topic/assistant
-  delete, and slow-subscriber isolation without sleep-only proof.
+  delete, `deleteUserAccount` during a running turn (entry discarded, provider
+  aborted), and slow-subscriber isolation without sleep-only proof.
 - Real Next process validation: SIGTERM after an observed persisted checkpoint,
   restart pointing at the same isolated DB (`DATABASE_PATH`), and assert
   unchanged saved parts, interrupted state, and no additional provider call.

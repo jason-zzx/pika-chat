@@ -254,6 +254,7 @@ not know about.
 | `enable` on a first-time account | row `verified = false`, `users.two_factor_enabled` **unchanged** |
 | `verify-totp` before confirmation succeeds | `verified → true`, `two_factor_enabled → true`, session rotated |
 | `verify-totp` with a wrong code | 401 `INVALID_CODE` |
+| Code typed or pasted with spaces (`123 456`) | client strips all whitespace (`replace(/\s+/g, "")`, `TwoFactorForm` + `TwoFactorCard`) before `isTotpCode` dispatch / `verify-totp`; better-auth does not normalize, so `.trim()` alone routed it to backup-code verification |
 | `verify-backup-code` with a consumed/old code | 401 `INVALID_BACKUP_CODE` |
 | `disable` with a wrong password (session required) | 400 `INVALID_PASSWORD` |
 | Any `/two-factor/*` request in production | limited to 3 per 10 s |

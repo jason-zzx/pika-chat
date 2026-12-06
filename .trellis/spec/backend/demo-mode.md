@@ -79,7 +79,8 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 | Storage | `effectiveQuotaBytes` returns `DEMO_GUEST_STORAGE_MB` for guests |
 | Output | `resolvedMaxOutputTokens(model, isGuest)` caps at `DEMO_MAX_OUTPUT_TOKENS` |
 | Operator inheritance | Guests use the operator's search credentials and non-`chat` model preferences; the pair is still checked against the **guest's** available models (shared only) |
-| Retention | Hourly sweep: anonymous, `created_at < now-7d`, no session `updated_at >= now-7d`; batch 100; blobs + file rows + provider refs first, user row only if no file failed; counter rows older than yesterday dropped |
+| Retention | Hourly sweep: anonymous, `created_at < now-7d`, no session `updated_at >= now-7d`; batches of 100 until a short batch; a guest whose delete fails is excluded (`notInArray`) for the rest of the run instead of re-selected forever, while deleted guests leave the table on their own; blobs + file rows + provider refs first, user row only if no file failed; counter rows older than yesterday dropped |
+| Admin users list | `AdminUsersScreen` (`demo` prop = `isDemoMode()`): `list-users` sorted `createdAt` desc, 50 per page with previous/next + total. In demo mode guests are hidden by default (`filterField: "isAnonymous"`, `filterOperator: "ne"`, `filterValue: true` — Better Auth turns the query string `"true"` into `1` for the boolean field) behind a "show guests" toggle that resets to page 1. Never send the filter outside demo mode: `isAnonymous` is a Better Auth field only with the anonymous plugin |
 
 ### 4. Validation & Error Matrix
 

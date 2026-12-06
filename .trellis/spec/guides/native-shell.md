@@ -52,7 +52,7 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   whether any non-temporary local stream is active
   via `setGenerating?(active)`. Sends report through the
   pooled `Chat` `onFinish`; regenerate / edit run a manual stream loop, so they
-  report through `noteRegenFinished(topic, terminal)` with the stream's last
+  report through `noteRegenFinished(topic, terminal, regenStreamId)` with the stream's last
   terminal chunk (`finish` / `error` notify, `abort` or none stays silent). Always handle it being
   absent (undefined in a browser). No Web Notification fallback.
 - Server switching: the sidebar brand row (`AssistantTree`), the account menu
@@ -174,6 +174,10 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   `remote.view` alive unless `dropRemote: true` so `returnToServer()` resumes losslessly.
   Both shells gate logical Back dispatch on `webNavReady` (flipped on the first `navState`
   message) and fall back to same-origin `goBack()` when connecting to older servers.
+  Desktop clears `webNavReady` on main-frame `did-navigate` (a committed cross-document
+  navigation), never on `did-start-navigation`: that fires before `will-navigate` /
+  `will-redirect`, so a navigation `keepOnServer` or the local auth intercept cancels would
+  clear the flag while the page, which never re-sends `navState`, stays.
 - Adding a method: extend the type in `src/global.d.ts`, the remote preload,
   and the main-process handler (with its origin check) together.
 

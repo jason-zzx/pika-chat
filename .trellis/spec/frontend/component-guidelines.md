@@ -133,7 +133,10 @@ every open starts from the stored values.
 **Enter-to-send ignores IME confirmation** through `shouldSendOnEnter`
 (`chat/enter-to-send.ts`): `!nativeEvent.isComposing && nativeEvent.keyCode !== 229`.
 Safari fires the candidate-confirming Enter with `isComposing === false` but
-`keyCode === 229`. Any new Enter-submits textarea uses this helper.
+`keyCode === 229`. Any new Enter-submits textarea uses this helper. Escape
+follows the same rule: `UserMessageEditor` ignores Escape while
+`isComposing || keyCode === 229` (the IME uses it to dismiss candidates), and
+only a plain Escape closes the editor.
 
 `src/components/ui/checkbox.tsx` is the styled checkbox primitive (base-ui
 `Checkbox`); native `<input type="checkbox">` is not used in new UI.

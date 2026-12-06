@@ -192,13 +192,15 @@ outgrows it; the storage quota still applies. Images land on the assistant
 message as ordinary `chatFilePart`s (`url: /api/files/<id>`). Delete cascade
 and the orphan sweep apply with zero extra wiring.
 
-**Mid-batch cleanup.** Images upload one at a time; if a later upload fails
-(quota, storage) the rows already written are deleted best-effort
-(`deleteFile`, cleanup errors only logged) so a failed batch never leaves
-unreferenced rows counting against the quota. The same cleanup runs when a
-stop lands *between* generation and the upload loop (the loop checks
-`abortSignal.aborted` before each upload) — an abort during generation itself
-throws and is caught by the same path.
+**Mid-batch cleanup belongs to the runner.** Images upload one at a time and
+each one enters `generatedParts` (hence `generatedFileUrls`) right after its
+upload. A later upload failure (quota, storage) or a stop that lands *between*
+generation and the upload loop (the loop checks `abortSignal.aborted` before
+each upload) ends the turn `failed` / `stopped` with those URLs, and the
+runner's `cleanupGeneratedFiles` deletes them once finalization decides the
+answer is not kept. `runImageTurn` never deletes its own uploads: doing both
+deleted every file twice (NOT_FOUND warnings), and a shutdown-abandoned write
+must keep files a checkpoint may still reference.
 
 **Persistence is all-or-nothing.** `runImageTurn` runs under the generation
 runner and hands its completed parts/generated file URLs to the common
