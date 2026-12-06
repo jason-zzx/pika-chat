@@ -50,10 +50,12 @@ export async function getModelPreferences(
 }
 
 /**
- * Self-service replacement of all four slots. Every set pair is validated
- * against the caller's available models; an unusable pair fails the whole
- * write with `model.notAvailable` (availability is enforced only here — a
- * preference that later goes stale silently falls back at use time).
+ * Self-service replacement of all four slots. Every pair that differs from
+ * the stored one is validated against the caller's available models; an
+ * unusable pair fails the whole write with `model.notAvailable` (availability
+ * is enforced only here — a preference that later goes stale silently falls
+ * back at use time). The client re-sends every slot, so an unchanged stale
+ * pair is kept as is instead of blocking the save of another slot.
  */
 export async function updateModelPreferences(
   input: ModelPreferences,
@@ -67,10 +69,19 @@ export async function updateModelPreferences(
   ) {
     throw new AppError("FORBIDDEN", 403, "auth.guestForbidden");
   }
+  const stored = await getModelPreferences(actor.userId);
   const available = await resolveAvailableModels(actor);
   for (const purpose of PURPOSES) {
     const pair = input[purpose];
-    if (pair && !pairIsAvailable(available, pair)) {
+    const storedPair = stored[purpose];
+    if (
+      pair &&
+      !(
+        storedPair?.providerConfigId === pair.providerConfigId &&
+        storedPair.modelId === pair.modelId
+      ) &&
+      !pairIsAvailable(available, pair)
+    ) {
       throw new AppError("VALIDATION_FAILED", 400, "model.notAvailable");
     }
   }
