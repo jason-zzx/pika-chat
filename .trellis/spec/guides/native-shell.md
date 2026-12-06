@@ -98,6 +98,15 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   the active server origin (payloads zod-validated); clicking a notification focuses the window,
   re-attaches `remote.view` if hidden behind `shellView`, and navigates to `origin + path`.
   Temporary chats skip desktop reply notifications (clicking one would reload the page and delete the chat).
+- The origin check is not enough for `native:desktop:setHotkey`: any added server's page
+  passes it, and a global shortcut steals its key system-wide. Main validates with
+  `hotkeySchema` (`native/desktop/src/hotkey.ts`, electron-free so `hotkey.test.ts` runs
+  under the node test runner): `+`-joined, ≤ 100 chars, every part but the last one of
+  `CommandOrControl` / `Control` / `Super` / `Alt` / `Shift` with at least one not `Shift`,
+  last part one non-modifier key; `null` clears. That is exactly what the web recorder
+  (`src/lib/desktop-hotkey.ts` `acceleratorFromKey`) emits; keep both in step. The persisted
+  `config.hotkey` uses `hotkeySchema.catch(DEFAULT_HOTKEY)`, so an invalid stored value
+  resets to the default on load.
 - **Share & save (`shareLink` / `shareFile` / `saveFile`)** — landed in `11-30-chat-share-p2`;
   web caller is `src/lib/share/delivery.ts` (contract in [chat-share](../backend/chat-share.md)).
   Inside a native shell the web app shows a Share / Save button **only when the method exists**
@@ -247,8 +256,14 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   re-normalizes the URL natively. Health checks use `CapacitorHttp` (no CORS). `connect`
   requires androidx.webkit `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`, otherwise it
   rejects with an "update Android System WebView" error; there is no `addJavascriptInterface`
-  fallback. Removing a server expires that origin's cookies. Web storage is **not** cleared:
-  `WebStorage.deleteOrigin` is a no-op on current WebViews (checked on 133).
+  fallback. The same two features gate `onCreate`'s shell installs (`RemoteBridge.installTheme`
+  on `bridge.webView` and `installShellAppearance`): both throw on an older WebView, which
+  crashed the app at launch before the user could see that error; without them the shell
+  keeps the default theme. Removing a server expires that origin's cookies. Web storage is **not** cleared:
+  `WebStorage.deleteOrigin` is a no-op on current WebViews (checked on 133). Known gap
+  (deferred): `CookieManager` is process-wide and cookies are host- not port-scoped, so two
+  servers on one host but different ports share (and overwrite) the session cookie, and
+  removing one logs out both; the fix is one androidx.webkit `Profile` per server.
 - **Dual WebViews & `pikaNative` injection**: Capacitor's `bridge.webView` stays exclusively
   on `https://localhost` (`shell-ui`) so `PikaHostPlugin` and `CapacitorHttp` never lose the
   bridge. Each `connect` destroys any previous `remoteWebView` (guaranteeing empty history and
@@ -336,6 +351,12 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   `-shm`), `files/`, `server.log`, and `secrets.bin` (`BETTER_AUTH_SECRET`, `CREDENTIAL_ENCRYPTION_SECRET`,
   `LOCAL_ADMIN_PASSWORD` encrypted with Electron `safeStorage`). Decryption
   failure surfaces as a shell error and never silently regenerates secrets.
+  On Linux without a keyring (`basic_text` backend) `isEncryptionAvailable()` is false and
+  `encryptString` / `decryptString` throw, so `loadOrCreateSecrets` first calls
+  `safeStorage.setUsePlainTextEncryption(true)` there (`process.platform === "linux"` only).
+  The blob is then obfuscated with Chromium's fixed key — effectively plain text guarded by
+  file permissions, accepted for local mode — and stays decryptable if a keyring appears
+  later. The reverse (keyring blob, keyring later gone) is unrecoverable by design.
 - Session and lifecycle: `connect("local")` waits for `/api/health`, signs into
   partition `persist:local` via `/api/auth/sign-in/username` as `local`, and
   intercepts any main-frame `/sign-in` or `/setup` navigation back to silent
@@ -380,8 +401,11 @@ any other type (the server accepts scripts like `.bat`/`.js`/`.ps1`/`.py`/`.sh`)
 is only revealed with `shell.showItemInFolder`, because `openPath` would execute
 it on Windows. Keep that allowlist in step with `src/lib/files/media-types.ts`
 when adding openable types. Other same-origin
-URLs are ignored; other origins go to the system browser. `will-navigate` to
-another origin is redirected to the system browser. Permissions: only
+URLs are ignored; other origins go to the system browser. A main-frame
+`will-navigate` **or `will-redirect`** to another origin is prevented and opened in
+the system browser (`guardRemote`'s `keepOnServer`); without the redirect guard a
+server 302 to a foreign origin loaded that page inside the app window. The local
+view's sign-in intercept runs beside it (same-origin, so unaffected). Permissions: only
 `clipboard-sanitized-write` is granted.
 
 Focus is part of the notify contract: the remote view uses

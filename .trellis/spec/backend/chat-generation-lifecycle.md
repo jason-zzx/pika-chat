@@ -86,6 +86,26 @@ index for queued/running/stopping). `chat_messages` gains nullable
 - `runGenerationTurn` resolves the model once per execution and passes the
   result to `runTextTurn`. Preparation and execution retain separate boundary
   resolutions; this is not a cache or a bypass of model access checks.
+- Reasoning effort is validated in preparation, never in the runner:
+  `assertReasoningEffort(selected, handle.apiFormat, request.reasoningEffort)`
+  runs right after `requireModelForActor` in both `prepareSendTurn` and
+  `prepareRegenerateTurn`, so an invalid value is a 400
+  `model.effortUnavailable` with no row, no message and no guest quota spent.
+  A value passes only if the model has `reasoning` and lists it in
+  `reasoningOptions`; for `claude` / `google` it must also be an ai@7
+  `reasoning` level (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
+  `max`). The runner trusts `input.reasoningEffort` and maps it per format:
+  `openai-compatible` → `providerOptions.openaiCompatible.reasoningEffort`
+  (raw vendor string); `claude` / `google` → streamText's top-level
+  `reasoning` (the providers map it to thinking / thinkingConfig). The
+  openai-compatible provider option is silently ignored by native formats.
+- The text turn's UI streams take **no `originalMessages`**
+  (`createUIMessageStream` and `toUIMessageStream`): with them ai@7 uses the id
+  of a trailing assistant history message for the `start` chunk instead of
+  `generateMessageId()`. A frozen history can end with an assistant (its user
+  message was deleted alone), and live state/clients would then render the new
+  answer over that older message. The turn uses no `onEnd` / `onFinish`, so
+  the option has no other purpose here.
 - An edited user message appears once in model context, replacing its prior
   selected version; the assistant placeholder is never context.
 - While a topic is active, new generation and manual compression return 409
@@ -165,10 +185,36 @@ index for queued/running/stopping). `chat_messages` gains nullable
   `noteSendStarted(chatId)` only marks an existing topic streaming immediately;
   drafts mark on `data-topic`. Do not restore dead `sendContext`/model-pick state
   for title generation, which is owned by the server.
+  `noteSendStarted` also clears `generationId`: a target kept from an earlier
+  dropped connection names an earlier turn, and a new send can only start once
+  that turn is no longer active (discovery's `serverActive` blocks sending).
   A network error is not a failed server generation and must not trigger POST.
   A regenerate loop that outlived its view (topic switched away and back) still
   follows the turn: the returning view must not open an SDK reconnect beside
-  it (`isFollowingGeneration` + `hasLiveChat`).
+  it (`isFollowingGeneration` + `hasLiveChat`). The view's regen state records
+  its `topic`, and every reader uses `regen = regenState?.topic ===
+  activeTopicId ? regenState : null`: leaving a session-created topic keeps
+  ChatView mounted while the loop keeps writing the state, and a raw read would
+  lock the fresh draft's composer and point its Stop at the other topic.
+- **Stop before `data-topic`.** `/api/chat` admits and runs the turn whatever
+  the client connection does, so aborting the fetch before the announce leaves
+  the turn running (orphan topic / re-attached answer). While
+  `entry.sendActive && entry.generationId === null`,
+  `deferStopUntilAnnounced(entry)` sets `entry.stopRequested` (and unmarks an
+  existing topic's sidebar spinner) instead of aborting. The pool's
+  `data-topic` handler — view attached or not — does its normal bookkeeping,
+  aborts the local stream at once (`void entry.chat.stop()`, so nothing of the
+  turn renders), skips `markTopicStreaming`, and calls
+  `stopChatStream(streamId)`; when that settles (either way) it clears
+  `seededFor` and invalidates the topic so the persisted stopped placeholder is
+  seeded. `onFinish` always clears `stopRequested`; for a stop at the announce
+  it leaves the refresh to the stop call (an earlier refresh can still list the
+  turn as active). The view shows the stopped state from the click
+  (`stopPending`: Composer `inFlight={inFlight && !stopPending}`, no streaming
+  row) while `inFlight` itself stays true until the Chat settles, so
+  `sendMessage` is never called on a busy Chat. A send that fails before the
+  announce reaches `onFinish` with `isError` and shows its error. Accepted
+  trade-off: a request that hangs before admission cannot be cancelled locally.
 - Account-scope history/detail/generation query keys. Clear document-owned
   pools, composer state and pending receipts only on confirmed logout/identity
   change, not transient auth loading/network errors. Both successful sign-out
