@@ -24,6 +24,9 @@ export function shouldSendOnEnter(
     event.key === "Enter" &&
     !event.shiftKey &&
     !event.nativeEvent.isComposing &&
+    // Safari fires the IME-confirming Enter after compositionend, with
+    // isComposing false but the IME keyCode 229.
+    event.nativeEvent.keyCode !== 229 &&
     canEnterSend()
   );
 }

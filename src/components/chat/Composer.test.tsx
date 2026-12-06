@@ -138,7 +138,7 @@ describe("Composer", () => {
     delete window.pikaNative;
   });
 
-  it("sends with the in-box control and Enter on desktop, and ignores Shift+Enter or active IME composition", () => {
+  it("sends with the in-box control and Enter on desktop, and ignores Shift+Enter or IME composition Enter", () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: false });
     const { onSend } = renderComposer();
 
@@ -148,6 +148,10 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
 
     fireEvent.keyDown(textarea, { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+
+    // Safari's IME-confirming Enter: not composing, but keyCode 229.
+    fireEvent.keyDown(textarea, { key: "Enter", keyCode: 229 });
     expect(onSend).not.toHaveBeenCalled();
 
     fireEvent.keyDown(textarea, { key: "Enter" });

@@ -112,6 +112,43 @@ describe("ModelEditorDialog output modalities", () => {
   });
 });
 
+describe("ModelEditorDialog context tokens", () => {
+  beforeEach(() => {
+    updateMock.mockReset();
+  });
+
+  it.each(["128k", "128,000", "1e6", "0", "12.5", ""])(
+    "rejects %j without submitting",
+    async (value) => {
+      renderDialog(baseModel);
+      fireEvent.change(screen.getByLabelText("Context tokens"), {
+        target: { value },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(
+        await screen.findByText(
+          "Context size must be a positive number of tokens.",
+        ),
+      ).toBeInTheDocument();
+      expect(updateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saves a plain integer, ignoring surrounding whitespace", async () => {
+    updateMock.mockResolvedValue(baseModel);
+    renderDialog(baseModel);
+    fireEvent.change(screen.getByLabelText("Context tokens"), {
+      target: { value: " 128000 " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0]?.[2]).toMatchObject({
+      contextTokens: 128000,
+    });
+  });
+});
+
 describe("ModelCapabilityIcons", () => {
   it("shows the image-output icon only for image-only models", () => {
     const { rerender } = renderWithIntl(

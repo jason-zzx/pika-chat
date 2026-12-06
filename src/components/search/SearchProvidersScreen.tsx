@@ -335,6 +335,33 @@ function ProviderFormDialog({
   onOpenChange,
   onError,
 }: ProviderFormDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {/* The popup unmounts while closed, so every open starts a fresh form:
+            an empty key field and the stored base URL. */}
+        <ProviderForm
+          provider={provider}
+          setting={setting}
+          onSaved={() => onOpenChange(false)}
+          onError={onError}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ProviderForm({
+  provider,
+  setting,
+  onSaved,
+  onError,
+}: {
+  provider: SearchProvider;
+  setting: SearchProviderSetting | null;
+  onSaved: () => void;
+  onError: (message: string | null) => void;
+}) {
   const meta = SEARCH_PROVIDER_META[provider];
   const upsert = useUpsertSearchProvider();
   const t = useTranslations("Search");
@@ -351,75 +378,59 @@ function ProviderFormDialog({
         provider,
         input: buildUpsertInput(apiKey, baseUrl),
       });
-      setApiKey("");
-      onOpenChange(false);
+      onSaved();
     } catch (caught) {
       onError(apiErrorMessage(caught, tErrors, "actions.saveSearchProvider"));
     }
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setApiKey("");
-          setBaseUrl(setting?.baseUrl ?? "");
-        }
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {isEdit
-              ? t("editProviderTitle", { name: meta.label })
-              : t("addProviderNamedTitle", { name: meta.label })}
-          </DialogTitle>
-          {isEdit ? (
-            <DialogDescription>{t("keepKeyHint")}</DialogDescription>
-          ) : null}
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => void handleSubmit(event)}
-        >
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${provider}-api-key`}>{t("apiKeyLabel")}</Label>
-            <Input
-              id={`${provider}-api-key`}
-              type="password"
-              autoComplete="off"
-              placeholder={
-                isEdit ? `····${setting.apiKeyLastFour}` : undefined
-              }
-              value={apiKey}
-              onChange={(event) => setApiKey(event.currentTarget.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${provider}-base-url`}>{t("baseUrlLabel")}</Label>
-            <Input
-              id={`${provider}-base-url`}
-              type="url"
-              autoComplete="off"
-              placeholder={meta.defaultBaseUrl}
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.currentTarget.value)}
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              type="submit"
-              disabled={
-                upsert.isPending || (!isEdit && apiKey.trim().length === 0)
-              }
-            >
-              {isEdit ? t("save") : t("add")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {isEdit
+            ? t("editProviderTitle", { name: meta.label })
+            : t("addProviderNamedTitle", { name: meta.label })}
+        </DialogTitle>
+        {isEdit ? (
+          <DialogDescription>{t("keepKeyHint")}</DialogDescription>
+        ) : null}
+      </DialogHeader>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => void handleSubmit(event)}
+      >
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${provider}-api-key`}>{t("apiKeyLabel")}</Label>
+          <Input
+            id={`${provider}-api-key`}
+            type="password"
+            autoComplete="off"
+            placeholder={isEdit ? `····${setting.apiKeyLastFour}` : undefined}
+            value={apiKey}
+            onChange={(event) => setApiKey(event.currentTarget.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${provider}-base-url`}>{t("baseUrlLabel")}</Label>
+          <Input
+            id={`${provider}-base-url`}
+            type="url"
+            autoComplete="off"
+            placeholder={meta.defaultBaseUrl}
+            value={baseUrl}
+            onChange={(event) => setBaseUrl(event.currentTarget.value)}
+          />
+        </div>
+        <DialogFooter>
+          <Button
+            type="submit"
+            disabled={upsert.isPending || (!isEdit && apiKey.trim().length === 0)}
+          >
+            {isEdit ? t("save") : t("add")}
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
   );
 }
