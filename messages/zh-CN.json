@@ -906,6 +906,7 @@
     },
     "message": {
       "notFound": "消息不存在",
+      "idConflict": "该消息已存在",
       "emptyVersionGroup": "版本组为空",
       "compressedLocked": "已压缩的早期历史不可修改",
       "editTargetNotUser": "只能编辑用户消息"

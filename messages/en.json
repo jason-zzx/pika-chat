@@ -906,6 +906,7 @@
     },
     "message": {
       "notFound": "Message not found",
+      "idConflict": "This message already exists",
       "emptyVersionGroup": "Empty version group",
       "compressedLocked": "Compressed history cannot be changed",
       "editTargetNotUser": "Only user messages can be edited"

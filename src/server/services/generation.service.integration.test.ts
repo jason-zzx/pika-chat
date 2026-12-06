@@ -264,6 +264,60 @@ describe("generation admission", () => {
     const rows = await db.select().from(chatGenerations);
     expect(rows).toHaveLength(1);
   });
+
+  it("returns a guest's winning task for a concurrent retry on a new topic instead of demo.busy", async () => {
+    const { actor, assistantId } = await seedChat(unreachableProvider);
+    const guest = { ...actor, isGuest: true };
+    const requestId = uuidv7();
+
+    const [a, b] = await Promise.all(
+      ["u-guest-a", "u-guest-b"].map((userMessageId) =>
+        admitPrepared(
+          preparedTurn({ assistantId, userMessageId, requestHash: "hash-guest" }),
+          guest,
+          { requestId },
+        ),
+      ),
+    );
+
+    expect(a?.generation.id).toBe(b?.generation.id);
+    expect(await db.select().from(chatGenerations)).toHaveLength(1);
+    // The loser created nothing: one new topic besides the seeded one.
+    expect(await db.select().from(topics)).toHaveLength(2);
+  });
+
+  it("answers a reused client message id with message.idConflict", async () => {
+    const { actor, assistantId, topicId } = await seedChat(unreachableProvider);
+    const first = await admitPrepared(
+      preparedTurn({ assistantId, topicId, userMessageId: "u-reused" }),
+      actor,
+    );
+    await claimGeneration(first.generation.id);
+    await finalizeGeneration({
+      id: first.generation.id,
+      topicId,
+      assistantMessageId: first.generation.assistantMessageId,
+      status: "completed",
+      message: {
+        topicId,
+        messageId: first.generation.assistantMessageId!,
+        parts: [{ type: "text", text: "done" }],
+        outcome: "completed",
+      },
+    });
+
+    await expect(
+      admitPrepared(
+        preparedTurn({
+          assistantId,
+          topicId,
+          userMessageId: "u-reused",
+          historyMessageIds: ["u-reused", first.generation.assistantMessageId!],
+        }),
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 409, messageKey: "message.idConflict" });
+  });
 });
 
 describe("generation lifecycle", () => {

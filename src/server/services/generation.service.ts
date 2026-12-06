@@ -382,11 +382,32 @@ async function acceptTurn(
   // let the id tie-break place the empty answer slot before the question.
   const messageTime = now;
   const placeholderTime = new Date(now.getTime() + 1);
-  let createdTopicId: string | null = null;
   let duplicate: GenerationRow | null = null;
   try {
     const row = db.transaction(
       (tx) => {
+        if (requestId) {
+          // Re-check the receipt inside the serialized transaction, before any
+          // topic is created: two requests retrying the same request id
+          // serialize here, and the second returns the winner's task instead
+          // of tripping the guest-busy or topic checks.
+          const receipt = tx
+            .select()
+            .from(chatGenerations)
+            .where(
+              and(
+                eq(chatGenerations.userId, actor.userId),
+                eq(chatGenerations.requestId, requestId),
+              ),
+            )
+            .limit(1)
+            .get();
+          if (receipt) {
+            assertReceiptMatches(receipt, prepared.requestHash);
+            duplicate = receipt;
+            return receipt;
+          }
+        }
         let topicId = prepared.topicId;
         if (topicId === null) {
           // Fresh topic: id is new.
@@ -403,7 +424,6 @@ async function acceptTurn(
                 })
                 .run(),
           }).id;
-          createdTopicId = topicId;
         } else {
           // Immediate write transaction already serializes writers; check
           // parent existence and context validity inside the transaction.
@@ -417,27 +437,6 @@ async function acceptTurn(
             .get();
           if (!lockedTopic) {
             throw new AppError("NOT_FOUND", 404, "topic.notFound");
-          }
-          if (requestId) {
-            // Re-check the receipt inside the serialized transaction: two
-            // requests retrying the same request id serialize here, and the
-            // second returns the winner's task instead of a topic conflict.
-            const receipt = tx
-              .select()
-              .from(chatGenerations)
-              .where(
-                and(
-                  eq(chatGenerations.userId, actor.userId),
-                  eq(chatGenerations.requestId, requestId),
-                ),
-              )
-              .limit(1)
-              .get();
-            if (receipt) {
-              assertReceiptMatches(receipt, prepared.requestHash);
-              duplicate = receipt;
-              return receipt;
-            }
           }
           // The context the turn was prepared against is validated HERE, inside
           // the serialized write transaction: another context mutation (version
@@ -551,24 +550,10 @@ async function acceptTurn(
     if (!isUniqueViolation(caught)) {
       throw caught;
     }
-    // Unique violations the in-transaction checks do not catch first:
-    // - the same request id admitted concurrently on a fresh topic (the loser
-    //   returns the winner's task instead of running the model twice);
-    // - the topic's partial unique active slot.
-    if (requestId) {
-      const existing = await findGenerationByRequestId(requestId, actor);
-      if (existing) {
-        // Same duplicate rules as the pre-flight lookup, including a target
-        // that was deleted while the winner was being admitted.
-        assertReceiptMatches(existing, prepared.requestHash);
-        return { generation: existing, duplicate: true };
-      }
-    }
-    if (createdTopicId !== null) {
-      // Nothing should be left behind by a failed admission of a fresh topic.
-      throw caught;
-    }
-    throw new AppError("CONFLICT", 409, "generation.topicBusy");
+    // Receipts and the active slot are checked inside the immediate
+    // transaction, so the only unique violation left is a reused
+    // client-supplied user message id.
+    throw new AppError("CONFLICT", 409, "message.idConflict");
   }
 }
 
