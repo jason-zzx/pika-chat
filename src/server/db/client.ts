@@ -32,6 +32,9 @@ function openSqlite(path: string): Database.Database {
     (mediaType: string, filename: string) =>
       fileListCategoryOf({ mediaType, filename }),
   );
+  sqlite.function("casefold", { deterministic: true }, (text: string | null) =>
+    text === null ? null : text.toLowerCase(),
+  );
   return sqlite;
 }
 

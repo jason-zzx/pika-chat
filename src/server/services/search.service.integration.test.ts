@@ -180,6 +180,33 @@ describe("search.service", () => {
     });
   });
 
+  it("folds case beyond ASCII in titles and message text", async () => {
+    const { userActor } = await seedActors();
+    const assistant = await createAssistant(
+      { name: "Owner", icon: "✨" },
+      userActor,
+    );
+    const topic = await createTopicForChat(
+      { assistantId: assistant.id },
+      userActor,
+      DEFAULT_TITLE,
+    );
+    await db
+      .update(topics)
+      .set({ title: "Übersicht Привет" })
+      .where(eq(topics.id, topic.id));
+    const messageId = await insertMessage({
+      topicId: topic.id,
+      role: "user",
+      parts: textParts("Straße ÉCOLE"),
+      createdAt: new Date(),
+    });
+
+    expect((await searchForActor(userActor, "übersicht")).topics.map((t) => t.id)).toEqual([topic.id]);
+    expect((await searchForActor(userActor, "ПРИВЕТ")).topics).toHaveLength(1);
+    expect((await searchForActor(userActor, "école")).messages.map((m) => m.messageId)).toEqual([messageId]);
+  });
+
   it("never returns another user's topics or messages", async () => {
     const { userActor, otherActor } = await seedActors();
     const theirs = await createAssistant(
