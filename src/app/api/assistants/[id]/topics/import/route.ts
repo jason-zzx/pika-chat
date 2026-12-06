@@ -25,7 +25,10 @@ export const POST = withErrorHandling(async (request, context) => {
     actor,
     Math.max(0, Number(contentLength) - 64 * 1024 * 1024),
   );
-  const form = await request.formData();
+  // A non-multipart or malformed body rejects `formData()` with a TypeError.
+  const form = await request.formData().catch(() => {
+    throw invalidFile();
+  });
   const text = form.get("conversation");
   if (typeof text !== "string") {
     throw invalidFile();

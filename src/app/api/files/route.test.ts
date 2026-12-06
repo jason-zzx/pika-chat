@@ -114,6 +114,21 @@ describe("POST /api/files", () => {
     expect(uploadFile).toHaveBeenCalledOnce();
   });
 
+  it("rejects a body that is not multipart as an unsupported upload", async () => {
+    const response = await POST(
+      new Request("http://test/api/files", {
+        method: "POST",
+        headers: { "content-type": "text/plain", "content-length": "5" },
+        body: "hello",
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.messageKey).toBe("file.unsupportedType");
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["no Content-Length (chunked)", undefined],
     ["a Content-Length over the limit", String(1024 ** 3)],
