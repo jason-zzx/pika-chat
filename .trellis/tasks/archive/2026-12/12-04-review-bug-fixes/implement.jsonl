@@ -1,0 +1,20 @@
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "File serving contract: inline vs attachment, Content-Type, relay and presigned GET (S1)"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Role hierarchy hook rules for /admin/* endpoints (S2)"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Versioning and release workflow contract (S3)"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend testing and lint conventions for the regression tests"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Stream failure tracker and onError wiring (D3.1), withErrorHandling mapping (D3.4)"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Generation admission, stop semantics, chat pool contracts (D3.2, D3.3, D3.6, D3.7)"}
+{"file": ".trellis/spec/backend/model-preferences.md", "reason": "Save-time availability validation contract (D3.5)"}
+{"file": ".trellis/spec/backend/provider-configs.md", "reason": "Model metadata and reasoning options (D3.3, D3.8)"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "ChatView / chat pool state rules (D3.6, D3.7, D3.9)"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend test and lint conventions"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Android/desktop shell contracts (D3.11-D3.13)"}
+{"file": ".trellis/spec/backend/search.md", "reason": "Global search matching contract (D4.1)"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "SQLite custom functions, transactions, keyset queries (D4.1, D4.10, D4.12, D4.13)"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "Guest purge and admin guest listing (D4.2, D4.10)"}
+{"file": ".trellis/spec/backend/image-generation.md", "reason": "Generated image file ownership and cleanup (D4.11)"}
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Share file serving and revocation (D4.14)"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Theme preference optimistic update contract (D4.3)"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "New translation keys en + zh-CN (D4.2, D4.6, D4.12)"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "Mutation/query hook conventions (D4.3, D4.4)"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "UI component conventions (D4.2, D4.5, D4.16)"}
