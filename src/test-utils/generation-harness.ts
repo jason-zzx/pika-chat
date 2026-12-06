@@ -270,6 +270,7 @@ export type GoogleScriptPart =
 
 type ChatCall = {
   modalities?: string[];
+  reasoning_effort?: string;
   messages?: { role: string; content: unknown }[];
   /** Streaming requests are answers; title and summary calls are not. */
   stream?: boolean;
@@ -282,6 +283,11 @@ const providerDefaults = () => ({
   googleParts: [{ text: "Hello" }] as GoogleScriptPart[],
   /** Every Gemini request body received. */
   googleCalls: [] as { generationConfig?: Record<string, unknown> }[],
+  /** Every Anthropic `/messages` request body received (each answers "Hello"). */
+  claudeCalls: [] as { stream?: boolean; thinking?: Record<string, unknown> }[],
+  /** Tool calls the next streaming answer makes instead of its deltas
+   * (consumed by that call, so the follow-up step answers with `deltas`). */
+  toolCalls: [] as { name: string; arguments: string }[],
   /** Delay after each delta, so a test can observe the mid-answer state. */
   deltaDelayMs: 0,
   /** Keep the answer open after the deltas until released or disconnected. */
@@ -323,6 +329,41 @@ export async function startFakeProvider() {
           response.end(
             JSON.stringify({ data: [{ b64_json: Buffer.from("fake-png").toString("base64") }] }),
           );
+          return;
+        }
+        if (request.url?.endsWith("/messages")) {
+          provider.claudeCalls.push(JSON.parse(raw));
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          const event = (type: string, data: Record<string, unknown>) =>
+            `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+          response.write(
+            event("message_start", {
+              message: {
+                id: "msg-test",
+                type: "message",
+                role: "assistant",
+                model: "claude-test",
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: { input_tokens: 5, output_tokens: 0 },
+              },
+            }),
+          );
+          response.write(
+            event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+          );
+          response.write(
+            event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Hello" } }),
+          );
+          response.write(event("content_block_stop", { index: 0 }));
+          response.write(
+            event("message_delta", {
+              delta: { stop_reason: "end_turn", stop_sequence: null },
+              usage: { output_tokens: 7 },
+            }),
+          );
+          response.end(event("message_stop", {}));
           return;
         }
         if (request.url?.includes(":streamGenerateContent")) {
@@ -382,6 +423,26 @@ export async function startFakeProvider() {
           "cache-control": "no-cache",
           connection: "keep-alive",
         });
+        const toolCalls = provider.toolCalls.splice(0);
+        if (toolCalls.length > 0) {
+          response.write(
+            sseChunk(
+              {
+                tool_calls: toolCalls.map((call, index) => ({
+                  index,
+                  id: `call-${index}`,
+                  type: "function",
+                  function: { name: call.name, arguments: call.arguments },
+                })),
+              },
+              null,
+            ),
+          );
+          response.write(sseChunk({}, "tool_calls", script.streamUsage));
+          response.write("data: [DONE]\n\n");
+          response.end();
+          return;
+        }
         for (const delta of script.deltas) {
           if (response.destroyed) {
             return;

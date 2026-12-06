@@ -14,7 +14,14 @@ import {
   prepareSendTurn,
 } from "@/server/ai/generation-turn";
 import { getDb } from "@/server/db/client";
-import { chatMessages, files, topics, users } from "@/server/db/schema";
+import {
+  chatGenerations,
+  chatMessages,
+  files,
+  providerConfigs,
+  topics,
+  users,
+} from "@/server/db/schema";
 import { uploadFile } from "@/server/files/file.service";
 import { getFileStorage } from "@/server/files/storage";
 import { logger } from "@/server/logger";
@@ -28,6 +35,8 @@ import {
   selectMessageVersion,
   writeAssistantTurnRow,
 } from "@/server/services/message.service";
+import { admitTurn } from "@/server/services/generation.service";
+import { upsertSearchProviderSetting } from "@/server/services/search-provider.service";
 import { createTopicForChat, deleteTopic } from "@/server/services/topic.service";
 import {
   admitPrepared,
@@ -1135,4 +1144,143 @@ describe("generation execution: model resolution", () => {
       spy.mockRestore();
     }
   });
+});
+
+describe("generation execution: tool errors", () => {
+  it("completes a turn whose tool call failed when the model recovers", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    await upsertSearchProviderSetting("tavily", { apiKey: "tvly-test" }, seed.actor);
+    // Invalid input: the SDK never runs the tool and hands the error back to
+    // the model, which answers on the next step.
+    provider.toolCalls = [{ name: "searchWeb", arguments: "{}" }];
+    provider.deltas = ["Answered without search"];
+    const request = sendRequest({ assistantId: seed.assistantId, text: "look it up" });
+    request.request.searchMode = "tool";
+    const prepared = await prepareSendTurn(request, seed.actor);
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    await runToCompletion(generation);
+
+    const row = await generationRow(generation.id);
+    expect(row?.status).toBe("completed");
+    expect(row?.errorMessage).toBeNull();
+    const messages = await listTopicMessages({ topicId: generation.topicId! }, seed.actor);
+    const answer = messages.find((message) => message.role === "assistant");
+    expect(answer?.metadata?.outcome).toBe("completed");
+    const toolPart = answer?.parts.find((part) => part.type === "tool-searchWeb");
+    expect(toolPart).toMatchObject({ state: "output-error" });
+    // The UI shows the text the model received, not a redacted turn failure.
+    const errorText = (toolPart as { errorText: string }).errorText;
+    expect(errorText).toContain("searchWeb");
+    const answerCalls = provider.calls.filter((call) => call.stream);
+    expect(answerCalls).toHaveLength(2);
+    expect(JSON.stringify(answerCalls[1]?.messages)).toContain(JSON.stringify(errorText).slice(1, -1));
+    expect(await assistantText(generation.topicId!, seed.actor)).toBe("Answered without search");
+  });
+});
+
+describe("generation execution: start chunk identity", () => {
+  it("starts with the placeholder id when the frozen history ends with an answer", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: "first" },
+      { role: "assistant", text: "answer" },
+      { role: "user", text: "second" },
+      { role: "assistant", text: "old reply" },
+    ]);
+    const messages = await listTopicMessages({ topicId }, seed.actor);
+    // Deleting a user message alone leaves two answers back to back.
+    await deleteMessage({ topicId, messageId: messages[2]!.id }, seed.actor);
+    provider.holdOpen = true;
+    const prepared = await prepareRegenerateTurn(
+      {
+        topicId,
+        messageId: messages[3]!.id,
+        request: { providerConfigId: "cfg-local", modelId: "gpt-4o" },
+        defaultTopicTitle: "New topic",
+        actorRole: "user",
+      },
+      seed.actor,
+    );
+    expect(prepared.historyMessageIds.at(-1)).toBe(messages[1]!.id);
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    const live = await ensureGenerationRunning(generation.id);
+    if (!live) throw new Error("missing live turn");
+
+    await waitFor(() => live.state.message.parts.some((part) => part.type === "text"));
+    expect(live.state.message.id).toBe(generation.assistantMessageId);
+    const reader = subscribeToGeneration(live).getReader();
+    provider.release();
+    const start = (await drainStream(reader)).find((chunk) => chunk.type === "start");
+    expect(start).toMatchObject({ messageId: generation.assistantMessageId });
+    await waitFor(async () => (await generationRow(generation.id))?.status === "completed");
+    // The earlier answer keeps its own text.
+    const [earlier] = await db
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.id, messages[1]!.id));
+    expect(JSON.stringify(earlier?.parts)).toContain("answer");
+  });
+});
+
+describe("generation execution: reasoning effort", () => {
+  const reasoningModel = {
+    model: { reasoning: true, reasoningOptions: ["low", "high", "custom-level"] },
+  };
+
+  function withEffort(assistantId: string, reasoningEffort: string) {
+    const request = sendRequest({ assistantId, text: "think" });
+    request.request.reasoningEffort = reasoningEffort;
+    return request;
+  }
+
+  it("rejects an unlisted effort before admission writes anything", async () => {
+    const seed = await seedChat(provider.baseUrl, reasoningModel);
+    await expect(
+      admitTurn(
+        { requestHash: "effort" },
+        () => prepareSendTurn(withEffort(seed.assistantId, "medium"), seed.actor),
+        seed.actor,
+      ),
+    ).rejects.toMatchObject({ status: 400, messageKey: "model.effortUnavailable" });
+    expect(await db.select().from(chatGenerations)).toEqual([]);
+    expect(await db.select().from(chatMessages)).toEqual([]);
+    expect(provider.calls).toEqual([]);
+  });
+
+  it("forwards the effort as reasoning_effort for openai-compatible", async () => {
+    const seed = await seedChat(provider.baseUrl, reasoningModel);
+    const prepared = await prepareSendTurn(
+      withEffort(seed.assistantId, "custom-level"),
+      seed.actor,
+    );
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    await runToCompletion(generation);
+    expect((await generationRow(generation.id))?.status).toBe("completed");
+    expect(provider.calls.find((call) => call.stream)?.reasoning_effort).toBe("custom-level");
+  });
+
+  it.each(["claude", "google"] as const)(
+    "maps the effort onto %s native thinking through the SDK reasoning option",
+    async (apiFormat) => {
+      const seed = await seedChat(provider.baseUrl, reasoningModel);
+      await db
+        .update(providerConfigs)
+        .set({ apiFormat, encryptedApiKey: null })
+        .where(eq(providerConfigs.id, "cfg-local"));
+      // A level the SDK cannot express is refused for native formats.
+      await expect(
+        prepareSendTurn(withEffort(seed.assistantId, "custom-level"), seed.actor),
+      ).rejects.toMatchObject({ status: 400, messageKey: "model.effortUnavailable" });
+
+      const prepared = await prepareSendTurn(withEffort(seed.assistantId, "high"), seed.actor);
+      const { generation } = await admitPrepared(prepared, seed.actor);
+      await runToCompletion(generation);
+      expect((await generationRow(generation.id))?.status).toBe("completed");
+      if (apiFormat === "claude") {
+        expect(provider.claudeCalls.find((call) => call.stream)?.thinking).toBeDefined();
+      } else {
+        expect(provider.googleCalls[0]?.generationConfig?.thinkingConfig).toBeDefined();
+      }
+    },
+  );
 });

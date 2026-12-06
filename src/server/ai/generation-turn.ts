@@ -37,7 +37,10 @@ import {
 import { buildChatInstructions } from "@/server/ai/instructions";
 import { replayModelMessages } from "@/server/ai/model-messages";
 import { resolvedMaxOutputTokens } from "@/server/ai/output-budget";
-import { resolvedReasoningEffort } from "@/server/ai/reasoning-effort";
+import {
+  assertReasoningEffort,
+  nativeReasoningLevel,
+} from "@/server/ai/reasoning-effort";
 import { createReasoningTimer } from "@/server/ai/reasoning-timer";
 import {
   openAiCompatibleImagesTransform,
@@ -203,6 +206,7 @@ export async function prepareSendTurn(
     actor,
     { builtinSearch: request.searchMode === "builtin" },
   );
+  assertReasoningEffort(selected, handle.apiFormat, request.reasoningEffort);
   const isImage = isImageGenerationModel(selected.outputModalities);
   // The assistant's instructions are frozen with the task: the executor must
   // not read mutable configuration after admission (chat task §4).
@@ -349,6 +353,7 @@ export async function prepareRegenerateTurn(
     actor,
     { builtinSearch: request.searchMode === "builtin" },
   );
+  assertReasoningEffort(selected, handle.apiFormat, request.reasoningEffort);
   const isImage = isImageGenerationModel(selected.outputModalities);
 
   const topicContext = findTopicContextForActor(topicId, actor);
@@ -615,10 +620,7 @@ async function runTextTurn(
   const searchMode = input.searchMode ?? "off";
 
   const { selected, handle } = resolvedModel;
-  const reasoningEffort = resolvedReasoningEffort(
-    selected,
-    input.reasoningEffort,
-  );
+  const openaiCompatible = handle.apiFormat === "openai-compatible";
 
   const context = findTopicContextForActor(topicId, actor);
   if (!context) {
@@ -734,9 +736,6 @@ async function runTextTurn(
   );
   const modelMessages = await replayModelMessages(routed);
 
-  const originalMessages: ChatUIMessage[] = userMessage
-    ? [...history, userMessage]
-    : history;
   const assistantMessageId = row.assistantMessageId;
   const failure = createStreamFailureTracker(handle.describeError, t);
   const reasoningTimer = createReasoningTimer();
@@ -786,11 +785,17 @@ async function runTextTurn(
     // One retry, not the SDK default of two: the backoff doubles otherwise.
     maxRetries: 1,
     maxOutputTokens: resolvedMaxOutputTokens(selected, actor.isGuest),
+    // claude/google map the SDK level onto their native thinking settings;
+    // openai-compatible forwards the raw value as `reasoning_effort`. Both
+    // were validated at preparation (`assertReasoningEffort`).
+    reasoning: openaiCompatible
+      ? undefined
+      : nativeReasoningLevel(input.reasoningEffort),
     // An empty object resolves like no options at all in both providers.
     providerOptions: {
-      ...(reasoningEffort === undefined
-        ? {}
-        : { openaiCompatible: { reasoningEffort } }),
+      ...(openaiCompatible && input.reasoningEffort !== undefined
+        ? { openaiCompatible: { reasoningEffort: input.reasoningEffort } }
+        : {}),
       ...(googleImages
         ? { google: { responseModalities: ["TEXT", "IMAGE"] } }
         : {}),
@@ -833,8 +838,10 @@ async function runTextTurn(
 
   void result.consumeStream();
 
+  // No `originalMessages` (here or below): with them the SDK reuses the id of
+  // a trailing assistant history message for the start chunk, and a frozen
+  // history can end with one (its user message was deleted).
   const stream = createUIMessageStream<ChatUIMessage>({
-    originalMessages,
     generateId: newId,
     execute: ({ writer }) => {
       if (!assistantMessageId) {
@@ -864,12 +871,14 @@ async function runTextTurn(
       writer.merge(
         toUIMessageStream<ToolSet, ChatUIMessage>({
           stream: result.stream,
-          originalMessages,
           // The start chunk must carry the placeholder id so the client
           // replaces that row in place — live, on resume, and after reload.
           generateMessageId: () => assistantMessageId,
           sendStart: true,
           sendReasoning: true,
+          // Tool input/execute errors carry the text the model received and
+          // the model may recover; only real stream errors fail the turn.
+          redactToolErrors: false,
           onError: (error: unknown) => failure.describe(error),
           messageMetadata: ({ part }) => {
             if (part.type !== "finish") {
