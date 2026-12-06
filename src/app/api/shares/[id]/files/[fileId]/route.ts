@@ -23,8 +23,12 @@ export const GET = withErrorHandling(async (request, context) => {
     throw new AppError("UNAUTHENTICATED", 401, "share.signInRequired");
   }
   const file = shared.file;
+  // Revoking a share cannot recall a URL already signed, so it lives briefly.
   const response = isS3DirectAccessEnabled()
-    ? await presignedDownloadResponse(file)
+    ? await presignedDownloadResponse(file, {
+        expiresSec: 300,
+        cacheMaxAgeSec: 60,
+      })
     : new Response(
         new Uint8Array(await getFileStorage().get(file.storageKey)),
         { headers: contentHeaders(file) },

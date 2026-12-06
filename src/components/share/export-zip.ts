@@ -62,7 +62,12 @@ export async function buildShareZip(input: {
       title: input.title,
       assistantName: input.assistantName,
       messages,
-      fileHref: (part) => `files/${encodeURI(names.get(part.url) ?? "")}`,
+      // encodeURIComponent leaves `(` `)` alone, and an unbalanced one ends
+      // a Markdown link destination early.
+      fileHref: (part) =>
+        `files/${encodeURIComponent(names.get(part.url) ?? "")
+          .replaceAll("(", "%28")
+          .replaceAll(")", "%29")}`,
       labels: input.labels,
     }),
   );

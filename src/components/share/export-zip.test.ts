@@ -96,7 +96,7 @@ describe("buildShareZip", () => {
     ]);
     const md = await zip.file("T.md")?.async("string");
     expect(md).toContain("![pic one.png](files/pic%20one.png)");
-    expect(md).toContain("![pic one.png](files/pic%20one%20(2).png)");
+    expect(md).toContain("![pic one.png](files/pic%20one%20%282%29.png)");
 
     const conversation = conversationFileSchema.parse(
       JSON.parse((await zip.file("conversation.json")?.async("string")) ?? ""),
@@ -106,6 +106,36 @@ describe("buildShareZip", () => {
     );
     expect(paths).toEqual(["files/pic one.png", "files/pic one (2).png"]);
     expect(paths.every((path) => zip.file(path) !== null)).toBe(true);
+  });
+
+  it("percent-encodes `#` and parentheses in Markdown links", async () => {
+    vi.stubGlobal("fetch", async () => new Response(new Blob(["x"])));
+    const blob = await buildShareZip({
+      title: "T",
+      assistantName: "Bot",
+      messages: [
+        {
+          id: "a",
+          role: "assistant",
+          parts: [
+            {
+              type: "file",
+              url: "/api/files/gen",
+              mediaType: "image/png",
+              filename: "chart #1 (draft.png",
+            },
+          ],
+        },
+      ],
+      includeAttachments: false,
+      labels,
+    });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+
+    expect(zip.file("files/chart #1 (draft.png")).not.toBeNull();
+    expect(await zip.file("T.md")?.async("string")).toContain(
+      "(files/chart%20%231%20%28draft.png)",
+    );
   });
 
   it("leaves user attachments out when the switch is off", async () => {

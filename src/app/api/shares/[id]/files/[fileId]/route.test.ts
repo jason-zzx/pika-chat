@@ -116,6 +116,12 @@ describe("GET /api/shares/[id]/files/[fileId]", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("https://s3.test/signed-get");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    // Short-lived so a revoked share stops serving within minutes.
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=60");
+    expect(createPresignedGet).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ expiresSec: 300 }),
+    );
     expect(storageGet).not.toHaveBeenCalled();
   });
 });
