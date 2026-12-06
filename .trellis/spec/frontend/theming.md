@@ -74,11 +74,19 @@ stay non-httpOnly): their theme observers forward `mode` / `preset` so the
 server list mirrors the last connected server (see `../guides/native-shell.md`). Every local change rewrites the cookie
 so anonymous pages stay consistent after sign-out.
 
-Write path: `useUpdateThemePreference` (`src/hooks/`) — optimistic local apply
-via `persistTheme` (class + `dataset.theme` + cookie), `PATCH
-/api/account/preferences` with the **full preference** (both fields required;
-no partial patches), `router.refresh()` on success, revert + localized toast
-on failure (`Errors.actions.updateTheme`). `ThemeControl` (sidebar + settings)
+Write path: `useUpdateThemePreference` (`src/hooks/`) over one module-level
+zustand store (`useThemeStore`: `preference`, `confirmed`, `writing`) shared by
+every control, so no control PATCHes a field another control just changed.
+Each change applies optimistically via `persistTheme` (class +
+`dataset.theme` + cookie). Writes are serialized: one loop sends `PATCH
+/api/account/preferences` with the **full latest preference** (both fields
+required; no partial patches) until it equals `confirmed`. A failure while a
+newer value is pending is skipped; otherwise the store reverts to `confirmed`
+(+ `persistTheme`) with a localized toast (`Errors.actions.updateTheme`).
+`router.refresh()` runs once when the loop drains after a success. The server
+`initialPreference` prop is ignored while `writing` (a refresh for an older
+write would roll the UI back) and synced when it changes afterwards. Tests
+that render these controls reset `useThemeStore` in `beforeEach`. `ThemeControl` (sidebar + settings)
 and `ThemePresetControl` (settings/general appearance section) both go through
 this hook — do not write the cookie or PATCH from anywhere else.
 

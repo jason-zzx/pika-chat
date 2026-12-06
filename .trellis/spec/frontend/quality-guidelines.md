@@ -54,7 +54,9 @@ include globs for each project (`unit-node`, `unit-dom`, `integration`). A new
 top-level source directory (e.g. `src/i18n/`) is collected by **no project**
 until its glob is added — the tests silently never run and still "pass" as
 absent. When adding a directory with tests, add its glob and verify the file
-count moved (`pnpm test` prints the totals).
+count moved (`pnpm test` prints the totals). A new extension in a collected
+directory is the same trap: `unit-dom` matched only `src/hooks/**/*.test.ts`
+until it became `src/hooks/**/*.test.{ts,tsx}` for a hook test that renders.
 
 ---
 

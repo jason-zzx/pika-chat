@@ -15,14 +15,15 @@ UI, or the `?m=` message-anchor navigation.
   WHERE clause (topics join assistants directly; messages join topics +
   assistants). No fetch-then-check. Temporary chats are never searchable — see
   [Temporary Chat](./temporary-chat.md).
-- **Matching is SQLite `LIKE` with literal semantics**: `%`, `_`, and `\`
-  are escaped (`escapeLike`) and the pattern is a bound parameter used as
-  `like ? escape '\'`, so user input never acts as a wildcard. `LIKE` folds
-  case for ASCII letters only: English matches case-insensitively, CJK is
-  unaffected, and non-ASCII letters (`É`/`é`, Cyrillic) match
-  case-sensitively. This is an accepted trade-off of the SQLite switch; do
-  not add `lower()`/ICU workarounds without a product decision. Do not
-  switch to raw `parts` text matching — JSON keys are English and would
+- **Matching is a literal, Unicode case-folded substring test**:
+  `instr(casefold(col), casefold(?)) > 0`. `casefold` is a deterministic SQL
+  function registered in `openSqlite` (`src/server/db/client.ts`, next to
+  `file_category`): JS `toLowerCase()`, `NULL` passes through. `instr` has no
+  wildcards, so `%`, `_` and `\` in a query are plain characters and need no
+  escaping. Non-ASCII letters (`É`/`é`, Cyrillic) match case-insensitively,
+  the same folding the snippet window (`windowAroundMatch`) uses. Do not go
+  back to `LIKE` / `lower()` — both fold ASCII only in SQLite. Do not switch
+  to raw `parts` text matching — JSON keys are English and would
   false-positive on Latin queries.
 - **Message match scope**: `exists (select 1 from json_each(parts) p …)`
   where the element is an object, `p.value->>'type' = 'text'`, and

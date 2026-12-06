@@ -72,6 +72,11 @@ Reference: `useTopicPages` (`use-assistants.ts`) driven by an
 ## Mutations
 
 `useMutation` plus explicit invalidation of the affected keys in `onSuccess`.
+When the mutation's response *is* the new list (search provider reorder
+returns the full settings list), write it with `setQueryData` instead: a
+non-awaited invalidate ends `isPending` before the refetch lands, so controls
+gated on `isPending` re-enable on the stale data and the next click computes
+from it.
 
 Use optimistic updates only where the latency is actually felt — renaming a
 topic, toggling a setting. Optimistic updates need a rollback path in

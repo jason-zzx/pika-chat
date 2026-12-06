@@ -74,7 +74,7 @@ purgeExpiredShares(): Promise<number>                  // generation-runner purg
 | `PATCH /api/shares/[id]` | actor (owner) | `updateShareVisibilitySchema`: `{ visibility }` | 200 `{ share: ShareSummary }` |
 | `DELETE /api/shares/[id]` | actor (owner) | — | 204 |
 | `GET /api/shares/[id]` | public; `instance` → any session | — | `{ share: { id, title, assistantName, assistantIcon, messages, createdAt, expiresAt, visibility } }` + `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` |
-| `GET /api/shares/[id]/files/[fileId]` | public; `instance` → any session | — | same body/headers as `/api/files/[id]` (inline vs attachment, S3 direct → 302) + `X-Robots-Tag: noindex` |
+| `GET /api/shares/[id]/files/[fileId]` | public; `instance` → any session | — | same body/headers as `/api/files/[id]` (inline vs attachment, S3 direct → 302 to a 5 min presigned GET, redirect cached ≤ 60 s so revocation bites quickly) + `X-Robots-Tag: noindex` |
 | `GET /api/files/[id]?relay=1` | actor | — | always streams through the app, even under S3 direct access (HTML export needs a same-origin `fetch`; bucket CORS allows POST only) |
 
 `ShareSummary = { id, title, messageCount, createdAt, expiresAt | null, visibility }`.
@@ -219,7 +219,7 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
 |---|---|---|
 | Copy / `.md` | `sharesToMarkdown({ …, fileHref })` | `fileHref = absoluteFileHref(origin)` → `${origin}/api/files/<id>` |
 | `.html` | `HtmlExportHost` → `serializeExportHtml` | width 960, live components, buttons stripped |
-| ZIP | `export-zip.ts` `buildShareZip` | `<title>.md` + `files/`; `assignZipNames` sanitizes and dedupes case-insensitively (`a.png`, `a (2).png`); Markdown links `files/<encodeURI(name)>`; bytes via `${url}?relay=1`; `jszip` imported dynamically |
+| ZIP | `export-zip.ts` `buildShareZip` | `<title>.md` + `files/`; `assignZipNames` sanitizes and dedupes case-insensitively (`a.png`, `a (2).png`); Markdown links `files/<encodeURIComponent(name)>` with `(`/`)` → `%28`/`%29` (`encodeURI` left `#`, and an unbalanced paren ends a Markdown link); bytes via `${url}?relay=1`; `jszip` imported dynamically |
 | Image card | `ImageCardHost` → `ExportResultDialog` (with `previewUrl`) | 480 CSS px, `SharedConversation variant="card"` (no date, "Pika Chat" footer, no link / QR), `modern-screenshot` `domToBlob` with explicit `width` / `height`; `imageCardScale(h) = min(2, √(16 777 216 / (480·h)), 32 767 / h)`, `< 1` → "too long" toast |
 
 - **Export stage** (`ExportStage.tsx`): both hosts render inside a fixed,
