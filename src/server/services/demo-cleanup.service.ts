@@ -30,23 +30,33 @@ export async function purgeInactiveGuests(
     .from(sessions)
     .where(gte(sessions.updatedAt, cutoff));
 
-  const staleGuests = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(
-      and(
-        eq(users.isAnonymous, true),
-        lt(users.createdAt, cutoff),
-        notInArray(users.id, activeSessionUserIds),
-      ),
-    )
-    .limit(PURGE_BATCH_SIZE);
-
   let deletedGuests = 0;
+  // A guest whose deletion keeps failing is excluded for the rest of the run
+  // instead of being re-selected forever; deleted guests leave on their own.
+  const failed: string[] = [];
+  for (;;) {
+    const batch = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.isAnonymous, true),
+          lt(users.createdAt, cutoff),
+          notInArray(users.id, activeSessionUserIds),
+          notInArray(users.id, failed),
+        ),
+      )
+      .limit(PURGE_BATCH_SIZE);
 
-  for (const guest of staleGuests) {
-    if (await deleteUserAccount(guest.id)) {
-      deletedGuests += 1;
+    for (const guest of batch) {
+      if (await deleteUserAccount(guest.id)) {
+        deletedGuests += 1;
+        continue;
+      }
+      failed.push(guest.id);
+    }
+    if (batch.length < PURGE_BATCH_SIZE) {
+      break;
     }
   }
 

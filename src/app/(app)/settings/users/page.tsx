@@ -9,7 +9,7 @@ import StorageQuotaCard from "@/components/admin/StorageQuotaCard";
 import PageContainer from "@/components/layout/PageContainer";
 import PageHeader from "@/components/layout/PageHeader";
 import { resolveActor } from "@/server/auth/actor";
-import { isLocalMode } from "@/server/env";
+import { isDemoMode, isLocalMode } from "@/server/env";
 
 export const generateMetadata = async (): Promise<Metadata> => ({
   title: (await getTranslations("Settings.Users"))("title"),
@@ -30,7 +30,7 @@ export default async function SettingsUsersPage() {
       <PageHeader title={t("title")} />
       <RegistrationToggle />
       <StorageQuotaCard />
-      <AdminUsersScreen actor={actor} />
+      <AdminUsersScreen actor={actor} demo={isDemoMode()} />
     </PageContainer>
   );
 }
