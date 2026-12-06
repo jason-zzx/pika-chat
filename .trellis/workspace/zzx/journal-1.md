@@ -1567,3 +1567,32 @@ Planned a one-message queue for sends during generation, then narrowed scope at 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 59: P3 minor fixes for the full-project review
+<!-- trellis-session: v=2 fp=528bd392f32c2215 -->
+
+**Date**: 2026-12-06
+**Task**: P3 minor fixes for the full-project review
+**Branch**: `fix/review-bug-fixes`
+
+### Summary
+
+Re-verified all 17 P3 review items (ZIP '?' was already sanitized; '#' and unbalanced parens were the real breakage; admin list hid new users once guests passed 100) and recorded them as Deliverable 4 (D4.1-D4.17). User decisions: admin users list pages 50 newest-first with a demo-only 'show guests' toggle; share-file presigned GETs last 5 min with a 60 s redirect cache. Implemented by three parallel Sonnet implement agents (UI / chat / backend+desktop), checked by an Opus check agent (fixed an empty-last-page pager bug and a vitest glob that never collected src/hooks/**/*.test.tsx; added regression tests for everything except D4.9 post-claim DB fault and D4.17 Electron). Specs updated across 13 files. A ponytail-review pass removed markLastAssistant, replaced the guest-purge keyset cursor with a failed-id exclusion, and dropped a dead theme-store guard (~-50 lines); the chat-pool regen-count clamp was kept (discardChat + re-acquire can otherwise drive it to -1). Final: typecheck/lint clean, 1952/1952 tests, desktop typecheck + 10/10 tests. Remaining deferred item: Android per-server cookie isolation.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `785284d` | fix(search): fold case for non-ASCII letters in global search |
+| `b5d0a22` | fix(generation): admit duplicate retries, close turns that fail after claim, stop a deleted user's turns |
+| `a249070` | fix(demo): page the admin user list and keep the guest purge moving |
+| `d1161dc` | fix(share): shorten share presigned links and encode ZIP file links |
+| `6c6d71a` | fix(ui): shared theme preference, reorder from the response, TOTP spaces, role label, IME Escape |
+| `0ba01cd` | fix(chat): mark the live answer on a failed reconnect, count regenerations, keep resuming entries |
+| `29a2eab` | fix(native): clear the desktop nav state only on a committed navigation |
+| `61c624e` | docs(spec): record P3 fix contracts |
+
+### Status
+
+[OK] **Completed**
