@@ -10,6 +10,7 @@ import {
   discardChat,
   hasLiveChat,
   noteRegenFinished,
+  noteRegenGeneration,
   noteRegenStarted,
   noteSendStarted,
   reconnectTargetFor,
@@ -25,6 +26,8 @@ const chatControl = vi.hoisted(() => ({
   // ends with onFinish) or "empty" (204: resumeStream resolves with nothing).
   resume: "stream" as "stream" | "empty",
   resumeCalls: [] as string[],
+  // Holds resumeStream open (the reconnect round-trip) until released.
+  resumeGate: null as Promise<void> | null,
   // Constructor options of the most recently created FakeChat.
   options: undefined as
     | {
@@ -64,6 +67,7 @@ vi.mock("@ai-sdk/react", () => ({
     }
     async resumeStream() {
       chatControl.resumeCalls.push(this.id);
+      await chatControl.resumeGate;
       if (chatControl.resume === "empty") {
         // The transport answered 204: the SDK reports no stream to read.
         return;
@@ -90,6 +94,7 @@ beforeEach(() => {
   chatControl.options = undefined;
   chatControl.resume = "stream";
   chatControl.resumeCalls = [];
+  chatControl.resumeGate = null;
   chatControl.byId.clear();
 });
 
@@ -213,6 +218,30 @@ describe("chat pool streaming status", () => {
     expect(result.current.has("t1")).toBe(false);
     await flushEviction();
     expect(acquireChat("t1").chat).not.toBe(entry.chat);
+  });
+});
+
+describe("chat pool overlapping regenerations", () => {
+  it("a failed start does not release a running regeneration", () => {
+    const { result } = streamingTopics();
+    const entry = acquireChat("t1");
+    act(() => {
+      noteRegenStarted("t1");
+      noteRegenGeneration("t1", "gen-1");
+      noteRegenStarted("t1");
+    });
+    act(() => {
+      noteRegenFinished("t1");
+    });
+    expect(entry.regenActive).toBe(1);
+    expect(reconnectTargetFor("t1")).toBe("gen-1");
+    expect(result.current.has("t1")).toBe(true);
+    act(() => {
+      noteRegenFinished("t1", "finish", "gen-1");
+    });
+    expect(entry.regenActive).toBe(0);
+    expect(reconnectTargetFor("t1")).toBeNull();
+    expect(result.current.has("t1")).toBe(false);
   });
 });
 
@@ -350,8 +379,9 @@ describe("chat pool module-level side effects", () => {
       chatControl.options?.onFinish?.({ isError: false });
     });
     act(() => {
-      noteRegenStarted("t-temp-silent", "gen-2");
-      noteRegenFinished("t-temp-silent", "finish");
+      noteRegenStarted("t-temp-silent");
+      noteRegenGeneration("t-temp-silent", "gen-2");
+      noteRegenFinished("t-temp-silent", "finish", "gen-2");
     });
     expect(notifyReplyFinished).not.toHaveBeenCalled();
     dispose();
@@ -418,14 +448,15 @@ describe("chat pool generation target", () => {
   it("releases a manual regeneration's task when the loop finishes", () => {
     const entry = acquireChat("t1");
     act(() => {
-      noteRegenStarted("t1", "gen-9");
+      noteRegenStarted("t1");
+      noteRegenGeneration("t1", "gen-9");
     });
     act(() => {
-      noteRegenFinished("t1");
+      noteRegenFinished("t1", undefined, "gen-9");
     });
     // The loop no longer follows it; discovery can re-adopt a turn that is
     // still running (the loop can die from a network error).
-    expect(entry.regenActive).toBe(false);
+    expect(entry.regenActive).toBe(0);
     expect(reconnectTargetFor("t1")).toBeNull();
   });
 });
@@ -440,6 +471,24 @@ describe("chat pool resume outcomes", () => {
     await expect(resumeGeneration("t1", "gen-9")).resolves.toBeUndefined();
     await first;
     expect(chatControl.resumeCalls).toHaveLength(1);
+  });
+
+  it("keeps the entry while a reconnect is opening and evicts it after a 204", async () => {
+    chatControl.resume = "empty";
+    let release = () => {};
+    chatControl.resumeGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const entry = acquireChat("t1");
+    const detach = attachChatView("t1", { onData: vi.fn(), onFinish: vi.fn() });
+    const pending = resumeGeneration("t1", "gen-9");
+    detach();
+    await flushEviction();
+    expect(acquireChat("t1")).toBe(entry);
+    release();
+    await pending;
+    await flushEviction();
+    expect(acquireChat("t1")).not.toBe(entry);
   });
 });
 
@@ -473,8 +522,9 @@ describe("chat pool finish notification", () => {
       invalidateAfterFinish: vi.fn(),
       notifyReplyFinished,
     });
-    noteRegenStarted("t1", "gen-9");
-    noteRegenFinished("t1", terminal);
+    noteRegenStarted("t1");
+    noteRegenGeneration("t1", "gen-9");
+    noteRegenFinished("t1", terminal, "gen-9");
     return notifyReplyFinished;
   }
 
@@ -536,7 +586,8 @@ describe("chat pool generating state", () => {
     });
 
     noteSendStarted("t1");
-    noteRegenStarted("t2", "gen-2");
+    noteRegenStarted("t2");
+    noteRegenGeneration("t2", "gen-2");
     expect(onGeneratingChange).toHaveBeenCalledTimes(1);
     expect(onGeneratingChange).toHaveBeenLastCalledWith(true);
 
@@ -545,7 +596,7 @@ describe("chat pool generating state", () => {
     });
     expect(onGeneratingChange).toHaveBeenCalledTimes(1);
 
-    noteRegenFinished("t2", "finish");
+    noteRegenFinished("t2", "finish", "gen-2");
     expect(onGeneratingChange).toHaveBeenLastCalledWith(false);
 
     // Resumes (even 204 empty) and discards also clear the flag cleanly.
@@ -583,8 +634,9 @@ describe("chat pool generating state", () => {
     act(() => {
       chatControl.options?.onFinish?.({ isError: false });
     });
-    noteRegenStarted("t-temp", "gen-2");
-    noteRegenFinished("t-temp", "finish");
+    noteRegenStarted("t-temp");
+    noteRegenGeneration("t-temp", "gen-2");
+    noteRegenFinished("t-temp", "finish", "gen-2");
 
     expect(onGeneratingChange).not.toHaveBeenCalled();
   });
