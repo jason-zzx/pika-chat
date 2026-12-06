@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-06
+
+### Highlights
+
+- **Chat Sharing & Export**: Select messages in the chat view (header or per-message entry) to export them as Markdown (copy or `.md` download), a self-contained `.html` page, a ZIP (Markdown with relative `files/` links plus the shared files, and an importable `conversation.json`), or a 480 px image card in the current theme, or to publish an immutable public snapshot link at `/s/[id]` (read-only, `noindex`, `no-referrer`; 7-day / 30-day / never expiry, guests forced to 7 days). Reasoning, fetched page bodies, timestamps, usage, and errors are always excluded, and user attachments are included only behind a default-off switch. Links can be limited to signed-in users of the instance, get a QR code, and are managed (copied, opened, revoked, visibility-switched) in **Settings → Shared links**; shared files stay held through message/topic deletes and the orphan sweep.
+- **Keep Composing While a Reply Generates**: Text, attachments (paperclip, drop, paste), the quote card, and the model / search / reasoning / image-param pickers stay usable during a turn (only sending waits; **Stop** stays available), a model picked mid-turn is saved as the assistant default while the running turn keeps its own model, and you can now delete messages and switch versions while a reply streams.
+
+### Feats
+
+- **Conversation Import & Share Fork**: Added `POST /api/assistants/[id]/topics/import` to import an exported ZIP (unzipped in the browser) into a new topic, and `POST /api/shares/[id]/fork` to copy a viewable share into your own assistant, both through one all-or-nothing write path (files copied under the actor, quota checked once, objects cleaned up on failure); omitted attachments are now stored as a part and replayed to the model as a note.
+- **System Share Sheet & Direct Save (Android & macOS)**: Links and generated files go through the OS share sheet (Web Share in browsers, `pikaNative.shareLink` / `shareFile` / `saveFile` in the shells). Android saves straight to MediaStore on Android 10+ (images to `Pictures/Pika Chat`, other files to `Download/Pika Chat`, no permission needed) and uses the system picker on Android 7–9; macOS desktop opens the native ShareMenu through origin-checked IPC. Desktop local mode hides link sharing.
+- **Mid-Generation Message Actions**: Version selection no longer waits for the topic to go idle (a finished version of the group being generated stays unselected), and deletion is refused only for the version being generated or before the turn has sent its context (new `409` keys `generation.messageGenerating` / `generation.contextPending`).
+- **Admin User List Paging & Guest Toggle**: The user list pages 50 at a time, newest first, and in demo mode hides guests behind a **Show guests** toggle.
+
+### Fixes
+
+- **Inline SVG Script Execution Closed**: Only the exact image, audio, video, and PDF types recognized by classification are served inline; everything else (including a client-declared `image/svg+xml` stored under a `.txt` name) is served as an attachment on both the relay and presigned-GET paths, so a public share link can no longer run script on the app origin.
+- **Role-Hierarchy Bypass via Non-String `userId`**: The Better Auth hook now rejects any present non-string `userId` (e.g. `["<id>"]`) with `FORBIDDEN`, closing a path where an admin could reset the Super Admin's password, ban them, or promote themselves.
+- **Upload & Extraction Hardening**: Streaming-inflates office/EPUB archives and fails extraction past 100 MiB (corrupt archives are reported as failed instead of thrown) to stop zip bombs; `POST /api/files` refuses a missing `Content-Length` or an oversized body before reading it; and direct S3 uploads now check size, storage quota, and guest upload units at presign and reserve the declared size through `files.upload_state` (`pending` / `cancelled` / `complete`), with idempotent completion, cancelling on client failure, and a sweep for abandoned reservations.
+- **Share Link Revocation Window**: Share files now sign for 5 minutes with a 60 s redirect cache (own files keep 1 h), so a revoked share stops downloading quickly under S3 direct access; ZIP export file links now encode `#` and parentheses correctly.
+- **Demo Guest Quota Gaps**: Guest translation (cache miss) and manual compression now consume the daily model quota and global ceiling, conversation import is member-only, forking a share consumes one upload unit (refunded on failure), and anonymous sign-in is refused until setup has run so a guest can no longer lock the operator out of `/setup`; the hourly guest purge now runs batches to completion and skips repeatedly failing deletions.
+- **Generation Lifecycle Robustness**: A guest retrying the same request ID on a new topic is admitted instead of hitting `demo.busy` (a reused client message ID maps to `409 message.idConflict`), a DB error after the queued-to-running claim closes the turn as failed instead of leaving the topic busy, deleting a user stops their live turns, and failed or stopped image batches are no longer cleaned up twice.
+- **AI Tool Errors, Placeholder IDs & Reasoning Effort**: Invalid tool input or a throwing tool no longer fails the whole turn when the model still answers, a regenerated answer no longer renders over an older one after deleting a lone user message, and reasoning effort is validated before admission (so a bad value no longer spends guest quota) and mapped natively for Claude and Gemini.
+- **Stop & Regeneration State**: Stopping before the topic ID arrives now stops the server turn instead of leaving an orphan topic or re-attached answer, regeneration state is scoped to its own topic (a fresh draft's composer is no longer locked), concurrent regenerations are counted so a failed POST cannot release a running one, a failed reconnect marks the live answer rather than the tail answer, and a resuming entry is no longer evicted under a live stream.
+- **Chat View Sync**: A regenerated answer shows on the first return to its topic, a mid-stream history resync cancels an in-flight fetch so deleted messages do not reappear, and quote / **Edit this image** entries are hidden while a new topic's first send is in flight so they no longer resurface in the next draft.
+- **Non-ASCII Global Search**: Global search folds case through a deterministic `casefold()` SQL function, so queries such as `é` or Cyrillic words match their case variants.
+- **Malformed Request Bodies**: Non-JSON bodies and non-multipart uploads/imports now return `400` instead of `500`.
+- **Settings & Input Details**: One shared theme-preference store serializes writes (latest wins, reverts only to the last confirmed value), reordering search providers uses the PATCH response instead of a stale order, context-token fields accept only positive integers (`128k` no longer saves as `128`), the search-provider dialog starts fresh on every open, a stale unchanged model preference no longer blocks saving, TOTP codes with inner spaces (`123 456`) are accepted, the sidebar shows translated role labels, and IME confirmation (`Escape` in the message editor, Safari `Enter` with keyCode 229) no longer closes the editor or sends the message.
+- **Native Shell Resilience**: Android no longer crashes on old system WebViews (theme listener and appearance script need the same features as connect), desktop local mode starts on Linux without a keyring (plain-text `secrets.bin` fallback), global hotkeys accept only the modifier combinations the recorder produces, cross-origin server redirects are blocked like navigations, and the desktop back state is cleared only on a committed navigation.
+
+### Dev
+
+- **Release Workflow Safety**: A manual dispatch on a branch never tags `latest` or creates a GitHub Release (the manifest job requires a version tag); branch dispatches still build every artifact for testing.
+- **Hook Test Collection**: Vitest now collects `.tsx` hook tests under `src/hooks`.
+
 ## [1.0.1] - 2026-11-29
 
 ### Feats
