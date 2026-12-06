@@ -21,12 +21,6 @@ import { uiPartsFromJson } from "@/server/services/message.service";
 
 const RESULT_LIMIT = 20;
 
-/** LIKE treats `%` and `_` as wildcards, so `%`, `_`, and `\` are escaped
- * for literal matching with `ESCAPE '\'`. */
-function escapeLike(query: string): string {
-  return query.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
 /** Global search over the actor's own data: topic titles plus the text parts
  * of selected message versions. Ownership rides the assistants join in both
  * queries — a foreign row is indistinguishable from a missing one. */
@@ -34,7 +28,6 @@ export async function searchForActor(
   actor: Actor,
   query: string,
 ): Promise<SearchResponse> {
-  const pattern = `%${escapeLike(query)}%`;
   const db = getDb();
 
   const topicHits = await db
@@ -45,7 +38,7 @@ export async function searchForActor(
       and(
         eq(assistants.ownerId, actor.userId),
         eq(topics.temporary, false),
-        sql`${topics.title} like ${pattern} escape '\\'`,
+        sql`instr(casefold(${topics.title}), casefold(${query})) > 0`,
       ),
     )
     .orderBy(desc(topics.updatedAt))
@@ -75,7 +68,7 @@ export async function searchForActor(
         sql`exists (
           select 1 from json_each(${chatMessages.parts}) p
           where (case when p.type = 'object' then p.value->>'type' end) = 'text'
-            and (case when p.type = 'object' and json_type(p.value, '$.text') = 'text' then p.value->>'text' end) like ${pattern} escape '\\'
+            and instr(casefold(case when p.type = 'object' and json_type(p.value, '$.text') = 'text' then p.value->>'text' end), casefold(${query})) > 0
         )`,
       ),
     )
