@@ -39,10 +39,16 @@ the whole set; a `null` slot clears it.
 ### 3. Contracts
 
 - **Availability is enforced only at save time.** PATCH validates every set
-  pair against `resolveAvailableModels(actor)` and rejects the whole write
-  with `VALIDATION_FAILED` 400 `model.notAvailable`. A preference that later
-  goes stale is a normal lifecycle event (providers can be deleted), so
-  use-time resolution never errors.
+  pair that **differs from the stored pair of that slot** against
+  `resolveAvailableModels(actor)` and rejects the whole write with
+  `VALIDATION_FAILED` 400 `model.notAvailable`. A preference that later goes
+  stale is a normal lifecycle event (providers can be deleted), so use-time
+  resolution never errors.
+- **An unchanged stale slot is kept, not re-validated.** The settings screen
+  re-sends all four slots on every change; validating unchanged pairs made one
+  stale slot block every save. Moving a stale pair into a *different* slot is
+  a change and is still rejected
+  (`model-preferences.service.integration.test.ts`).
 - **`resolveModelPreference` is the single use-time gate**: returns the pair
   only when it is still in the caller's available-models list, else `null` —
   and the caller takes its own fallback path. Never re-inline this check.

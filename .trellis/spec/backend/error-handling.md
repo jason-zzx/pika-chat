@@ -65,6 +65,19 @@ Unrecognized throwables map to `INTERNAL` with `messageKey: "unexpected"` and
 `details.requestId`. The real error goes to the log with the same correlation
 id; the client gets the id, not the stack.
 
+A malformed request body is a client error, not an `INTERNAL` one:
+
+| Throw | Source | Response |
+|---|---|---|
+| `SyntaxError` | `request.json()` on a non-JSON body | 400 `{ code: "VALIDATION_FAILED", messageKey: "validation.failed" }` (no `details`, not logged) |
+| `TypeError` | `request.formData()` on a non-multipart/malformed body | mapped **by the route**: `.catch(() => { throw <route's own 400 AppError> })` (`/api/files` → `file.unsupportedType`, topic import → `invalidFile()`) |
+
+`SyntaxError` is mapped globally because every server-side `JSON.parse` /
+upstream `response.json()` is already wrapped (try or `safeParse`), so the body
+is the only source that reaches the wrapper — keep it that way: an internal
+parse must not throw raw, or a server bug reports as a 400. `TypeError` is far
+too generic to map globally, hence the per-route `.catch`.
+
 ---
 
 ## Validation
@@ -156,6 +169,25 @@ receives are the same string by construction. `onEnd` then treats
 `failure.sawFailure || outcome.status === "failed"` as a failed turn. Anything
 that decides a turn's outcome from the stream must be tested against a model
 that fails after the stream has opened, not only against a happy path.
+
+### Tool errors are not turn failures
+
+ai@7 defaults `redactToolErrors` to `onError != null`: with our required
+`onError`, every tool input error (invalid input, unknown tool) and execute
+throw would be routed through `failure.describe`, marking a turn `failed` with
+provider-error copy even when the model recovers and answers. The text turn
+therefore passes `redactToolErrors: false` to `toUIMessageStream`:
+
+- the tool part becomes `output-error` with the same text the model received
+  (`getModelToolErrorText`) — UI/persisted history and the model's view stay
+  identical, which is also what history replay needs;
+- `onError` only sees real stream errors, so only those fail the turn.
+
+Search tools already return chain failures as normal outputs (`search_failed`,
+`fetch_failed`), so no credential reaches the error text. Test: a tool-mode
+turn whose tool call errors and whose model then answers ends `completed`, no
+`error_message`, tool part `output-error`
+(`generation-execution.integration.test.ts`).
 
 ### Retries, and why the error object is not always the provider's
 

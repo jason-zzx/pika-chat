@@ -113,6 +113,28 @@ dialog before mutating.
 `DialogFooter` is deliberately flat: no top border, no muted background —
 the footer is a plain button row on the same surface as the content.
 
+**Dialog form state lives inside `DialogContent`.** Base UI does not call
+`onOpenChange(true)` when the parent opens a controlled dialog (`open` driven
+by `setEditOpen(true)`), so a "reset on open" branch in `onOpenChange` never
+runs: a cancelled, typed API key stayed in the field and the next Save stored
+it (`SearchProvidersScreen`). Put the form's `useState`s in a component
+rendered inside `DialogContent` (Base UI unmounts the popup when closed), so
+every open starts from the stored values.
+
+```tsx
+// Wrong: never runs for a parent-driven open
+<Dialog open={open} onOpenChange={(next) => { if (next) setApiKey(""); onOpenChange(next); }}>
+// Correct: fresh state per open
+<Dialog open={open} onOpenChange={onOpenChange}>
+  <DialogContent><ProviderForm setting={setting} onSaved={() => onOpenChange(false)} /></DialogContent>
+</Dialog>
+```
+
+**Enter-to-send ignores IME confirmation** through `shouldSendOnEnter`
+(`chat/enter-to-send.ts`): `!nativeEvent.isComposing && nativeEvent.keyCode !== 229`.
+Safari fires the candidate-confirming Enter with `isComposing === false` but
+`keyCode === 229`. Any new Enter-submits textarea uses this helper.
+
 `src/components/ui/checkbox.tsx` is the styled checkbox primitive (base-ui
 `Checkbox`); native `<input type="checkbox">` is not used in new UI.
 
