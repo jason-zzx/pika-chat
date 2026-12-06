@@ -137,13 +137,17 @@ class MainActivity : BridgeActivity() {
         shellWebView.setBackgroundColor(shellTheme.background)
         webViewContainer = shellWebView.parent as ViewGroup
 
-        RemoteBridge.installTheme(
-            activity = this,
-            webView = shellWebView,
-            allowedOrigin = RemoteBridge.SHELL_ORIGIN,
-            onTheme = { palette, _ -> applyShellTheme(palette) },
-        )
-        installShellAppearance(hostPlugin.readAppearance())
+        // Both installs throw on a system WebView without these features; the shell then keeps the default theme
+        // and connect rejects with webview_unsupported.
+        if (RemoteBridge.supportsRequiredFeatures()) {
+            RemoteBridge.installTheme(
+                activity = this,
+                webView = shellWebView,
+                allowedOrigin = RemoteBridge.SHELL_ORIGIN,
+                onTheme = { palette, _ -> applyShellTheme(palette) },
+            )
+            installShellAppearance(hostPlugin.readAppearance())
+        }
 
         bridge.addWebViewListener(object : WebViewListener() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

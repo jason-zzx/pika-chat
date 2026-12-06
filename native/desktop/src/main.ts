@@ -29,6 +29,7 @@ import { z } from "zod";
 import type { DesktopThemeColors, Server, ServerMenuData, TitlebarState } from "@pika/shell-ui/host";
 import { classifyHealth, normalizeServerUrl } from "@pika/shell-ui/servers";
 import { loadStrings } from "./i18n";
+import { hotkeySchema } from "./hotkey";
 import { createLocalServer, localPaths } from "./local-server";
 import { clearStorageCategory, desktopLogPath, measureStorageUsage } from "./storage";
 import { appearanceSchema, closeActionSchema, loadConfig, saveConfig } from "./store";
@@ -565,11 +566,14 @@ function start() {
       }
       return { action: "deny" };
     });
-    contents.on("will-navigate", (event, url) => {
-      if (new URL(url).origin === server.url) return;
+    // A server redirect to another origin would otherwise load that page inside the app window.
+    const keepOnServer = (event: { preventDefault(): void; url: string; isMainFrame: boolean }) => {
+      if (!event.isMainFrame || new URL(event.url).origin === server.url) return;
       event.preventDefault();
-      openExternal(url);
-    });
+      openExternal(event.url);
+    };
+    contents.on("will-navigate", keepOnServer);
+    contents.on("will-redirect", keepOnServer);
     if (server.id === LOCAL_SERVER_ID) {
       // Local mode has no sign-in page: a lapsed session signs in again and reloads the app. Server
       // redirects arrive as will-redirect, client router pushes as did-navigate-in-page, and
@@ -851,7 +855,7 @@ function start() {
     config.notificationsEnabled = enabled;
     saveConfig(config);
   });
-  handleRemote("native:desktop:setHotkey", z.string().min(1).max(100).nullable(), (accelerator) => {
+  handleRemote("native:desktop:setHotkey", hotkeySchema, (accelerator) => {
     const ok = applyHotkey(accelerator);
     if (ok) {
       config.hotkey = accelerator;
