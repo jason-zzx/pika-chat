@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, type SubmitEvent } from "react";
@@ -66,23 +71,40 @@ type AdminUser = {
 
 type AdminUsersScreenProps = {
   actor: Actor;
+  demo: boolean;
 };
+
+const PAGE_SIZE = 50;
 
 // Hoisted so JSX carries no bare string literal (i18next/no-literal-string).
 const TONE_DESTRUCTIVE = "destructive";
 
-async function listAdminUsers(): Promise<AdminUser[]> {
+async function listAdminUsers(
+  page: number,
+  hideGuests: boolean,
+): Promise<{ users: AdminUser[]; total: number }> {
   const result = await authClient.admin.listUsers({
-    query: { limit: 100 },
+    query: {
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+      sortBy: "createdAt",
+      sortDirection: "desc",
+      ...(hideGuests
+        ? { filterField: "isAnonymous", filterOperator: "ne", filterValue: true }
+        : {}),
+    },
   });
   if (result.error) {
     // Key-based like the server error contract: never displayed verbatim.
     throw new Error("actions.listUsers");
   }
-  return result.data.users;
+  return { users: result.data.users, total: result.data.total };
 }
 
-export default function AdminUsersScreen({ actor }: AdminUsersScreenProps) {
+export default function AdminUsersScreen({
+  actor,
+  demo,
+}: AdminUsersScreenProps) {
   const queryClient = useQueryClient();
   const t = useTranslations("Admin");
   const tErrors = useTranslations("Errors");
@@ -92,10 +114,24 @@ export default function AdminUsersScreen({ actor }: AdminUsersScreenProps) {
   const [quotaUser, setQuotaUser] = useState<AdminUser | null>(null);
   const [resetUser, setResetUser] = useState<AdminUser | null>(null);
   const [deleteUser, setDeleteUser] = useState<AdminUser | null>(null);
+  const [page, setPage] = useState(0);
+  const [showGuests, setShowGuests] = useState(false);
+  const hideGuests = demo && !showGuests;
   const users = useQuery({
-    queryKey: ["admin-users"],
-    queryFn: listAdminUsers,
+    queryKey: ["admin-users", page, hideGuests],
+    queryFn: () => listAdminUsers(page, hideGuests),
+    placeholderData: keepPreviousData,
   });
+  const total = users.data?.total ?? 0;
+  // A delete can empty the last page, which would also hide the pager.
+  if (
+    users.isSuccess &&
+    !users.isPlaceholderData &&
+    page > 0 &&
+    page * PAGE_SIZE >= total
+  ) {
+    setPage(Math.max(0, Math.ceil(total / PAGE_SIZE) - 1));
+  }
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ["admin-users"] });
@@ -176,14 +212,29 @@ export default function AdminUsersScreen({ actor }: AdminUsersScreenProps) {
           <h2 className="text-base font-semibold tracking-tight">
             {t("usersTitle")}
           </h2>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setCreateOpen(true)}
-          >
-            <PlusIcon aria-hidden="true" />
-            {t("createUserTitle")}
-          </Button>
+          <div className="flex items-center gap-3">
+            {demo ? (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={showGuests}
+                  onChange={(event) => {
+                    setShowGuests(event.target.checked);
+                    setPage(0);
+                  }}
+                />
+                {t("showGuests")}
+              </label>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+            >
+              <PlusIcon aria-hidden="true" />
+              {t("createUserTitle")}
+            </Button>
+          </div>
         </div>
 
         <SettingsCard className="overflow-hidden">
@@ -206,7 +257,7 @@ export default function AdminUsersScreen({ actor }: AdminUsersScreenProps) {
                 </tr>
               </thead>
               <tbody>
-                {(users.data ?? []).map((user) => {
+                {(users.data?.users ?? []).map((user) => {
                   const target = {
                     userId: user.id,
                     role: parseActorRole(user.role),
@@ -345,6 +396,35 @@ export default function AdminUsersScreen({ actor }: AdminUsersScreenProps) {
             </table>
           </div>
         </SettingsCard>
+        {total > PAGE_SIZE ? (
+          <div className="flex items-center justify-end gap-3 text-sm text-muted-foreground">
+            <span>
+              {t("pageRange", {
+                from: page * PAGE_SIZE + 1,
+                to: Math.min((page + 1) * PAGE_SIZE, total),
+                total,
+              })}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+            >
+              {t("previousPage")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={(page + 1) * PAGE_SIZE >= total}
+              onClick={() => setPage(page + 1)}
+            >
+              {t("nextPage")}
+            </Button>
+          </div>
+        ) : null}
       </section>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

@@ -268,6 +268,64 @@ describe("demo mode end-to-end integration", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
   });
 
+  it("lets the admin user list hide guests through Better Auth's isAnonymous filter", async () => {
+    setDemoEnv();
+    vi.resetModules();
+
+    const { toNextJsHandler } = await import("better-auth/next-js");
+    const { auth } = await import("@/server/auth");
+    const { POST: postSetup } = await import("@/app/api/setup/route");
+    const handler = toNextJsHandler(auth);
+
+    const setup = await postSetup(
+      demoRequest("/api/setup", {
+        body: {
+          username: "operator",
+          email: "op@example.com",
+          password: "password1",
+        },
+      }),
+    );
+    expect(setup.status).toBe(201);
+    const adminCookie = cookiesFrom(setup);
+    for (const ip of ["198.51.100.20", "198.51.100.21"]) {
+      const guest = await handler.POST(
+        demoRequest("/api/auth/sign-in/anonymous", { body: {}, ip }),
+      );
+      expect(guest.status).toBe(200);
+    }
+
+    // The query string the admin client sends (better-fetch serializes the
+    // boolean filter value as the text `true`).
+    const list = async (query: string) => {
+      const response = await handler.GET(
+        demoRequest(`/api/auth/admin/list-users?${query}`, {
+          cookie: adminCookie,
+        }),
+      );
+      expect(response.status).toBe(200);
+      return (await response.json()) as {
+        users: { username: string; isAnonymous: boolean }[];
+        total: number;
+      };
+    };
+    const page = "limit=50&offset=0&sortBy=createdAt&sortDirection=desc";
+
+    const members = await list(
+      `${page}&filterField=isAnonymous&filterOperator=ne&filterValue=true`,
+    );
+    expect(members.total).toBe(1);
+    expect(members.users.map((user) => user.username)).toEqual(["operator"]);
+
+    const everyone = await list(page);
+    expect(everyone.total).toBe(3);
+    expect(everyone.users.filter((user) => user.isAnonymous)).toHaveLength(2);
+
+    const second = await list("limit=2&offset=2&sortBy=createdAt&sortDirection=desc");
+    expect(second.total).toBe(3);
+    expect(second.users).toHaveLength(1);
+  });
+
   it("enforces guest limits in acceptTurn, output budget, uploads, storage quota, and operator inheritance", async () => {
     setDemoEnv({
       DEMO_DAILY_MODEL_CALLS: "2",
