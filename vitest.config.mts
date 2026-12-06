@@ -37,7 +37,7 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           environment: "jsdom",
-          include: ["src/components/**/*.test.tsx", "src/hooks/**/*.test.ts"],
+          include: ["src/components/**/*.test.tsx", "src/hooks/**/*.test.{ts,tsx}"],
           setupFiles: ["./vitest.dom.setup.ts"],
         },
       },

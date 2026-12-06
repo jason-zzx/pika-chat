@@ -25,7 +25,10 @@ export default function TwoFactorForm({ next }: { next?: string }) {
     event.preventDefault();
     setError(null);
     setPending(true);
-    const code = String(new FormData(event.currentTarget).get("code") ?? "").trim();
+    const code = String(new FormData(event.currentTarget).get("code") ?? "").replace(
+      /\s+/g,
+      "",
+    );
     try {
       // Shape-based dispatch: TOTP codes are six digits, backup codes always
       // carry a hyphen, so the two never collide.

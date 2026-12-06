@@ -204,6 +204,36 @@ describe("SearchProvidersScreen", () => {
     });
   });
 
+  it("re-enables the move buttons on the order the server returned", async () => {
+    vi.mocked(listSearchProviders).mockResolvedValue({
+      providers: [setting("tavily", 0), setting("exa", 1)],
+    });
+    vi.mocked(reorderSearchProviders).mockResolvedValue({
+      providers: [setting("exa", 0), setting("tavily", 1)],
+    });
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Move Tavily down" }),
+    );
+
+    // A second click must compute from the new order, without waiting for a
+    // list refetch.
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Move Tavily up" }),
+      ).toBeEnabled();
+    });
+    expect(screen.getByRole("button", { name: "Move Tavily down" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Move Tavily up" }));
+    await waitFor(() => {
+      expect(reorderSearchProviders).toHaveBeenLastCalledWith({
+        providers: ["tavily", "exa"],
+      });
+    });
+    expect(listSearchProviders).toHaveBeenCalledTimes(1);
+  });
+
   it("confirms before deleting a configured provider", async () => {
     vi.mocked(listSearchProviders).mockResolvedValue({
       providers: [setting("tavily", 0)],

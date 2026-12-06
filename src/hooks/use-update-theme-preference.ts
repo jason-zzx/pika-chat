@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useRef } from "react";
+import { create } from "zustand";
 
 import { persistTheme } from "@/components/layout/use-theme-sync";
 import { toast } from "@/components/ui/toast";
@@ -10,44 +11,72 @@ import { updateThemePreference } from "@/lib/api/account";
 import { apiErrorMessageFromUnknown } from "@/lib/api/error-message";
 import type { ThemePreference } from "@/lib/theme";
 
+type ThemeStore = {
+  preference: ThemePreference | null;
+  confirmed: ThemePreference | null;
+  writing: boolean;
+};
+
+export const useThemeStore = create<ThemeStore>(() => ({
+  preference: null,
+  confirmed: null,
+  writing: false,
+}));
+
+const same = (a: ThemePreference, b: ThemePreference) =>
+  a.mode === b.mode && a.preset === b.preset;
+
 /**
- * Shared theme preference mutation: optimistic local apply (dark class,
- * data-theme, three-segment cookie), background PATCH to
- * /api/account/preferences, router.refresh() so the server tree re-reads the
- * DB, and a toast + full local revert on failure. Used by ThemeControl
- * (sidebar + settings page) and the preset picker.
+ * Shared theme preference mutation. Every control (sidebar, settings mode,
+ * preset) reads one module-level optimistic preference, so a click always
+ * builds on the latest value. Writes are serialized and only the newest value
+ * is sent; a failure reverts to the last server-confirmed value only when
+ * nothing newer is pending. router.refresh() runs once the queue drains and
+ * the server prop is ignored while a write is in flight.
  */
 export function useUpdateThemePreference(initialPreference: ThemePreference) {
   const router = useRouter();
   const tErrors = useTranslations("Errors");
-  const [preference, setPreference] = useState(initialPreference);
-  const [prevInitial, setPrevInitial] = useState(initialPreference);
-  if (
-    prevInitial.mode !== initialPreference.mode ||
-    prevInitial.preset !== initialPreference.preset
-  ) {
-    setPrevInitial(initialPreference);
-    setPreference(initialPreference);
-  }
-  const [, startTransition] = useTransition();
+  const preference =
+    useThemeStore((state) => state.preference) ?? initialPreference;
+  const syncedProp = useRef<ThemePreference | null>(null);
 
-  function updatePreference(next: ThemePreference) {
-    const previous = preference;
-    if (next.mode === previous.mode && next.preset === previous.preset) {
+  useEffect(() => {
+    const store = useThemeStore.getState();
+    const propChanged =
+      syncedProp.current !== null &&
+      !same(syncedProp.current, initialPreference);
+    syncedProp.current = initialPreference;
+    if (store.writing || (store.preference !== null && !propChanged)) {
       return;
     }
-    setPreference(next);
-    persistTheme(next);
-    startTransition(async () => {
+    useThemeStore.setState({
+      preference: initialPreference,
+      confirmed: initialPreference,
+    });
+  }, [initialPreference]);
+
+  async function drain() {
+    useThemeStore.setState({ writing: true });
+    let wrote = false;
+    for (;;) {
+      const { preference: target, confirmed } = useThemeStore.getState();
+      if (!target || !confirmed || same(target, confirmed)) {
+        break;
+      }
       try {
         await updateThemePreference({
-          themeMode: next.mode,
-          themePreset: next.preset,
+          themeMode: target.mode,
+          themePreset: target.preset,
         });
-        router.refresh();
+        useThemeStore.setState({ confirmed: target });
+        wrote = true;
       } catch (error) {
-        setPreference(previous);
-        persistTheme(previous);
+        if (!same(useThemeStore.getState().preference ?? target, target)) {
+          continue;
+        }
+        useThemeStore.setState({ preference: confirmed });
+        persistTheme(confirmed);
         toast.add({
           type: "error",
           title: apiErrorMessageFromUnknown(
@@ -57,7 +86,23 @@ export function useUpdateThemePreference(initialPreference: ThemePreference) {
           ),
         });
       }
-    });
+    }
+    useThemeStore.setState({ writing: false });
+    if (wrote) {
+      router.refresh();
+    }
+  }
+
+  function updatePreference(next: ThemePreference) {
+    const store = useThemeStore.getState();
+    if (same(next, store.preference ?? initialPreference)) {
+      return;
+    }
+    useThemeStore.setState({ preference: next });
+    persistTheme(next);
+    if (!store.writing) {
+      void drain();
+    }
   }
 
   return { preference, updatePreference };
