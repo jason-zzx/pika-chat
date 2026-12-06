@@ -1,0 +1,16 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend quality gate: lint, typecheck, test conventions"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Verify file serving rules match the S1 fix"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Verify hierarchy hook behaviour matches the S2 fix"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Verify D3.1 / D3.4 match the error-handling contract"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Verify D3.2 / D3.3 / D3.6 / D3.7 keep generation lifecycle contracts"}
+{"file": ".trellis/spec/backend/model-preferences.md", "reason": "Verify D3.5 matches the preference contract"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend quality gate"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify native shell fixes D3.11-D3.13"}
+{"file": ".trellis/spec/backend/search.md", "reason": "Verify D4.1 search matching"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Verify D4.1/D4.10/D4.12/D4.13 DB usage"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "Verify D4.2/D4.10 guest handling"}
+{"file": ".trellis/spec/backend/image-generation.md", "reason": "Verify D4.11 cleanup ownership"}
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Verify D4.14 share serving"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Verify D4.3 theme preference"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "Verify new keys in both locales"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Verify D4.8/D4.15 ChatView and chat pool state"}
