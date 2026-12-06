@@ -66,24 +66,21 @@ export function contentHeaders(file: FileRecord): Headers {
   return headers;
 }
 
-/** Lifetime of the presigned GET a direct-access download redirects to. */
-const PRESIGNED_GET_EXPIRES_SEC = 3600;
-/** Redirect caching must expire long before the signed URL does. */
-const REDIRECT_CACHE_MAX_AGE_SEC = 300;
-
 /**
  * Direct access: the bytes never pass through the app. The signed URL
  * overrides the response headers so the redirected object answers with
  * exactly the Content-Type and inline/attachment disposition the relay path
  * would have used — and clients (img/audio/video tags, new tabs) follow the
  * 302 without any client-side branch. `createPresignedGet` is optional only
- * because local disk cannot sign; direct access requires S3 at boot.
+ * because local disk cannot sign; direct access requires S3 at boot. The
+ * redirect cache must expire long before the signed URL does.
  */
 export async function presignedDownloadResponse(
   file: FileRecord,
+  options = { expiresSec: 3600, cacheMaxAgeSec: 300 },
 ): Promise<Response> {
   const url = await getFileStorage().createPresignedGet!(file.storageKey, {
-    expiresSec: PRESIGNED_GET_EXPIRES_SEC,
+    expiresSec: options.expiresSec,
     responseContentType: file.mediaType,
     responseContentDisposition: contentDisposition(
       file.filename,
@@ -94,7 +91,7 @@ export async function presignedDownloadResponse(
     status: 302,
     headers: {
       Location: url,
-      "Cache-Control": `private, max-age=${REDIRECT_CACHE_MAX_AGE_SEC}`,
+      "Cache-Control": `private, max-age=${options.cacheMaxAgeSec}`,
     },
   });
 }
