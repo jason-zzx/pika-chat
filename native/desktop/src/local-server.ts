@@ -38,6 +38,11 @@ function serverRoot(): string {
 }
 
 function loadOrCreateSecrets(secretsFile: string): Secrets {
+  // Linux without a keyring (basic_text backend): encrypt/decrypt throw unless plain-text mode is opted into.
+  // Blobs written this way stay decryptable if a keyring shows up later.
+  if (process.platform === "linux" && !safeStorage.isEncryptionAvailable()) {
+    safeStorage.setUsePlainTextEncryption(true);
+  }
   if (existsSync(secretsFile)) {
     return secretsSchema.parse(JSON.parse(safeStorage.decryptString(readFileSync(secretsFile))));
   }

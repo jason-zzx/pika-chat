@@ -2,6 +2,7 @@ import { app } from "electron";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { hotkeySchema } from "./hotkey";
 
 const DEFAULT_HOTKEY = "CommandOrControl+Shift+Space";
 
@@ -21,7 +22,7 @@ const configSchema = z.object({
   // When the shell last switched to lastServerId; the web app drops drafts written before it.
   connectedSince: z.number().catch(0),
   localPort: z.number().int().positive().nullable().catch(null),
-  hotkey: z.string().nullable().catch(DEFAULT_HOTKEY),
+  hotkey: hotkeySchema.catch(DEFAULT_HOTKEY),
   closeAction: closeActionSchema.catch("tray"),
   notificationsEnabled: z.boolean().catch(true),
   developerMode: z.boolean().catch(false),
