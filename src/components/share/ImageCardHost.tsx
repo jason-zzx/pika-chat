@@ -44,13 +44,12 @@ export default function ImageCardHost({
       if (scale < 1) {
         return tooLong();
       }
-      const { domToBlob } = await import("modern-screenshot");
+      const { domToCanvas } = await import("modern-screenshot");
       // Explicit size: the wrapper's transform would shrink the measured box.
-      const blob = await domToBlob(node, {
+      const canvas = await domToCanvas(node, {
         width: IMAGE_CARD_WIDTH,
         height,
         scale,
-        type: "image/png",
         backgroundColor: getComputedStyle(node).backgroundColor,
         // Every clone gets its live box width inline. Some browsers set text
         // a little wider inside the SVG than on the page, so a shrink-to-fit
@@ -77,6 +76,18 @@ export default function ImageCardHost({
           }
         },
       });
+      // A main-thread PNG `toBlob` encodes only in idle periods, which Android
+      // WebView rarely grants a static page, so Chromium forces it after 4–13 s.
+      // `convertToBlob` in a worker encodes right away.
+      const bitmap = await createImageBitmap(canvas);
+      const worker = new Worker(
+        new URL("./encode-png.worker.ts", import.meta.url),
+      );
+      worker.postMessage(bitmap, [bitmap]);
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        worker.onmessage = (event: MessageEvent<Blob>) => resolve(event.data);
+        worker.onerror = reject;
+      }).finally(() => worker.terminate());
       if (!cancelled) {
         done(blob);
       }
