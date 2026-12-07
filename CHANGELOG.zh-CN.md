@@ -5,6 +5,12 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 且本项目严格遵循 [语义化版本 (Semantic Versioning)](https://semver.org/lang/zh-CN/)。
 
+## [1.1.1] - 2026-12-07
+
+### Fixes
+
+- **图片卡片改为后台线程编码 PNG**：将分享图片卡片导出由主线程 `domToBlob`（其主线程 PNG `toBlob` 依赖主线程空闲时间，在 Android WebView 静态页面上会等待 Chromium 强制回退而卡顿 4–13 秒）改为 `domToCanvas` 配合独立 Web Worker（`encode-png.worker.ts`），将传入的 `ImageBitmap` 通过 `OffscreenCanvas.convertToBlob` 在后台线程即时编码；Worker 的非异步 `onmessage` 通过 `reportError` 将编码失败传递至 `worker.onerror`，避免导出界面一直卡死。
+
 ## [1.1.0] - 2026-12-06
 
 ### Highlights

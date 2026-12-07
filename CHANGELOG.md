@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-07
+
+### Fixes
+
+- **Off-Main-Thread Image Card PNG Encoding**: Switched share image card capture from `domToBlob` (whose main-thread PNG `toBlob` waits for idle periods and stalled 4–13 s in Android WebView) to `domToCanvas` plus a dedicated Web Worker (`encode-png.worker.ts`) that encodes the transferred `ImageBitmap` via `OffscreenCanvas.convertToBlob` immediately off the main thread; the non-async worker handler routes encoding failures through `reportError` to `worker.onerror` so failed exports do not hang.
+
 ## [1.1.0] - 2026-12-06
 
 ### Highlights
