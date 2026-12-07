@@ -220,7 +220,7 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
 | Copy / `.md` | `sharesToMarkdown({ …, fileHref })` | `fileHref = absoluteFileHref(origin)` → `${origin}/api/files/<id>` |
 | `.html` | `HtmlExportHost` → `serializeExportHtml` | width 960, live components, buttons stripped |
 | ZIP | `export-zip.ts` `buildShareZip` | `<title>.md` + `files/`; `assignZipNames` sanitizes and dedupes case-insensitively (`a.png`, `a (2).png`); Markdown links `files/<encodeURIComponent(name)>` with `(`/`)` → `%28`/`%29` (`encodeURI` left `#`, and an unbalanced paren ends a Markdown link); bytes via `${url}?relay=1`; `jszip` imported dynamically |
-| Image card | `ImageCardHost` → `ExportResultDialog` (with `previewUrl`) | 480 CSS px, `SharedConversation variant="card"` (no date, "Pika Chat" footer, no link / QR), `modern-screenshot` `domToBlob` with explicit `width` / `height`; `imageCardScale(h) = min(2, √(16 777 216 / (480·h)), 32 767 / h)`, `< 1` → "too long" toast |
+| Image card | `ImageCardHost` → `ExportResultDialog` (with `previewUrl`) | 480 CSS px, `SharedConversation variant="card"` (no date, "Pika Chat" footer, no link / QR), `modern-screenshot` `domToCanvas` with explicit `width` / `height`, PNG encoded in `encode-png.worker.ts`; `imageCardScale(h) = min(2, √(16 777 216 / (480·h)), 32 767 / h)`, `< 1` → "too long" toast |
 
 - **Export stage** (`ExportStage.tsx`): both hosts render inside a fixed,
   `opacity-0`, `scale-[0.01]` wrapper **inside the viewport**. Streamdown renders
@@ -241,6 +241,18 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
   sizes), `table`, `svg` (Mermaid labels included), `img`, `video`, `canvas`.
   Do **not** relax heights: turning `height` into `min-height` scrambled KaTeX
   (its struts / vlists rely on fixed heights) and inflated Firefox layouts.
+- **Card PNG encoding off the main thread**: never encode the card with a
+  main-thread `canvas.toBlob` / `OffscreenCanvas.convertToBlob` (PNG or JPEG;
+  `domToBlob` uses `toBlob`). Chromium encodes those only in main-thread idle
+  periods, which Android WebView barely grants a static page, so the app waited
+  for Chromium's forced fallback (Android: 4 s start + 9 s completion timeouts)
+  while mobile Chrome was instant; scrolling sped it up. `ImageCardHost`
+  transfers an `ImageBitmap` of the `domToCanvas` result to
+  `encode-png.worker.ts`, whose `convertToBlob` encodes on the worker thread
+  immediately. (Main-thread WebP goes to a worker pool, but stays PNG for
+  sharing compatibility.) The worker's `onmessage` stays non-async and hands
+  `convertToBlob` rejections to `reportError`: a rejected async handler never
+  fires the page's `worker.onerror`, so the export would hang on "Exporting".
 - **`settle(container)`** (`export-html.ts`): resolves after 300 ms without
   mutations **and** when every `[data-streamdown='mermaid-block']` contains
   `svg[id^='mermaid-']`; cap 10 s (a broken diagram waits for the cap).
