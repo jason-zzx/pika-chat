@@ -47,10 +47,51 @@ Rules for editing or adding presets:
   `text-primary`) rather than introducing palette-external colors — every
   preset's primary is already its attention hue, so the emphasis stays
   theme-fitted without new tokens.
+- Presets must be recognizable on their large surfaces, not only on the small
+  `--primary` touchpoints: `--sidebar` (the inset frame), `--background`,
+  `--sidebar-accent` (selected row), `--sidebar-border` and `--bubble` (user
+  message bubble) carry the preset hue at a chroma visibly above the neutral
+  baseline. Light-mode sRGB caps chroma hard for blue/violet/rose at UI
+  lightness (~0.02 at L 0.96, versus ~0.05 for green/cyan), so a new preset
+  belongs on a hue with gamut room that no preset occupies yet (teal sits at
+  205 for this reason). `--bubble` equals `--muted` in the neutral baselines.
 - Mermaid's dark variables in `chat/Markdown.tsx` are hardcoded neutral-gray
   hex shared by all presets (khroma cannot parse oklch); shiki follows the
   `dark` class via Streamdown's `dark:` classes. Neither is per-preset —
   deliberate trade-off, not a gap.
+
+## Icon color tiers
+
+Icons signal theme and state through three tiers; pick by role, not taste:
+
+| Tier | Class | Use for |
+|---|---|---|
+| Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), composer attach / compress / chat map, scroll-to-latest |
+| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (composer search mode, explicit reasoning effort, header temporary chat), favorited star, send button |
+| Neutral | inherited / `text-muted-foreground` | Structural controls (back, sidebar toggle, search glyph, group chevrons), toggles in their off state, and icons repeated per message or block (message actions, code-block copy/download) |
+
+`text-icon` is not a token: `@theme inline` in `globals.css` derives it as
+`color-mix(in oklab, var(--primary) 55%, var(--foreground))`, so every preset
+gets it for free and the default preset stays near-black. Put the class on the
+icon itself rather than on `components/ui/` primitives (generated territory),
+and never use full `--primary` for chrome icons — that erases the state tier.
+
+Brand marks keep fixed colors: vendor logos in `provider/vendor-icons/`, and
+`PikaMark`, which draws the app icon's green field so its cream fur stays
+legible on light surfaces.
+
+## Header band
+
+Below `md` only (`max-md:bg-sidebar max-md:border-sidebar-border`),
+`InsetHeader` sits on the sidebar surface: the sidebar is off-canvas there, so
+this band is what carries the preset. From `md` up it stays the plain panel
+header — the visible sidebar frame already carries the preset. Its actions
+hover with `bg-sidebar-accent` at every width. `AppShell` gives `SidebarInset`
+its top safe-area inset as a `--sidebar` border
+(`border-t-[length:env(safe-area-inset-top)]`) instead of padding, so the band
+continues under the Android shell's edge-to-edge status bar; every mobile app
+page opens with an `InsetHeader` (chat views, and the settings layout's
+`md:hidden` one).
 
 ## Preference persistence
 
@@ -90,9 +131,12 @@ that render these controls reset `useThemeStore` in `beforeEach`. `ThemeControl`
 and `ThemePresetControl` (settings/general appearance section) both go through
 this hook — do not write the cookie or PATCH from anywhere else.
 
-`persistTheme` also writes the resolved `body` background into the single
-`<meta name="theme-color">` that `RootLayout` renders empty. That tag is what
-the installed PWA's status bar reads, so it follows mode **and** preset — do
+`persistTheme` also writes `--sidebar` (read off `<html>`) into the single
+`<meta name="theme-color">` that `RootLayout` renders empty: the top edge of
+every app page is sidebar-colored (inset frame on desktop, header band on
+mobile), so the status bar continues it. That tag is what the installed PWA's
+status bar and the native shells' window chrome read, so it follows mode
+**and** preset — do
 not reintroduce a static `viewport.themeColor` keyed on `prefers-color-scheme`
 (it ignores the in-app mode and presets). jsdom tests get the tag from
 `vitest.dom.setup.ts`. The manifest's `theme_color` / `background_color` stay
