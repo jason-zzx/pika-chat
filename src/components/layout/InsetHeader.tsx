@@ -41,7 +41,7 @@ export default function InsetHeader({
         </div>
       ) : null}
       {actions ? (
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {actions}
         </div>
       ) : null}
