@@ -78,7 +78,7 @@ describe("MessageItem", () => {
     const article = screen.getByRole("article", { name: "You" });
     expect(article).toHaveClass("items-end");
     expect(article).toHaveTextContent("Hello there");
-    const bubble = article.querySelector("div.bg-muted");
+    const bubble = article.querySelector("div.bg-bubble");
     expect(bubble).toHaveClass("rounded-lg");
     expect(bubble).not.toHaveClass("w-full");
   });
@@ -90,7 +90,7 @@ describe("MessageItem", () => {
     expect(article).toHaveClass("items-start");
     expect(article).toHaveTextContent("Here is an answer");
     const body = article.querySelector("div.w-full");
-    expect(body).not.toHaveClass("bg-muted");
+    expect(body).not.toHaveClass("bg-bubble");
     expect(body).not.toHaveClass("rounded-lg");
     expect(screen.queryByText("gpt-5.2")).not.toBeInTheDocument();
   });
@@ -143,7 +143,7 @@ describe("MessageItem", () => {
     const children = Array.from(article.children);
     expect(children).toHaveLength(3);
     expect(children[0]?.tagName).toBe("TIME");
-    expect(children[1]).toHaveClass("bg-muted");
+    expect(children[1]).toHaveClass("bg-bubble");
     const revealRow = children[2]?.querySelector("div.opacity-0");
     expect(revealRow).toHaveClass("group-hover/message:opacity-100");
 
@@ -1665,8 +1665,8 @@ describe("MessageItem attachments", () => {
     );
 
     expect(screen.getByRole("link", { name: "notes.txt" })).toBeInTheDocument();
-    // No empty muted bubble is rendered when the message carries no text.
-    expect(document.querySelector("div.bg-muted p")).toBeNull();
+    // No empty bubble is rendered when the message carries no text.
+    expect(document.querySelector("div.bg-bubble p")).toBeNull();
   });
 
   it("renders audio as a native player plus the name card", () => {

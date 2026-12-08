@@ -52,7 +52,7 @@ type MarkdownProps = {
 // Streamdown's heading scale) while preserving 14px/20px on desktop; module-
 // level constant keeps Streamdown's memoized prop identity stable.
 const STREAMDOWN_CLASS =
-  "text-base md:text-sm [&_p]:leading-relaxed md:[&_p]:leading-5 [&_[data-streamdown='list-item']]:leading-relaxed md:[&_[data-streamdown='list-item']]:leading-5 [&_[data-streamdown='blockquote']]:leading-relaxed md:[&_[data-streamdown='blockquote']]:leading-5 [&_[data-streamdown='heading-6']]:text-base md:[&_[data-streamdown='heading-6']]:text-sm";
+  "text-base md:text-sm [&_p]:leading-relaxed md:[&_p]:leading-5 [&_[data-streamdown='list-item']]:leading-relaxed md:[&_[data-streamdown='list-item']]:leading-5 [&_[data-streamdown='blockquote']]:border-primary/50 [&_[data-streamdown='blockquote']]:leading-relaxed md:[&_[data-streamdown='blockquote']]:leading-5 [&_[data-streamdown='heading-6']]:text-base md:[&_[data-streamdown='heading-6']]:text-sm";
 
 // Mermaid's built-in `dark` theme mixes light and dark node fills that clash
 // with the app's dark palette, so dark mode uses `base` with explicit

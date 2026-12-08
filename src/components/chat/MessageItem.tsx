@@ -687,7 +687,7 @@ function MessageItem({
               <div
                 // Only body text is quotable (quote-range.ts).
                 data-quote-body
-                className="max-w-[min(100%,42rem)] rounded-lg bg-muted px-3.5 py-2.5 text-base leading-relaxed text-foreground md:px-3 md:py-2 md:text-sm md:leading-5"
+                className="max-w-[min(100%,42rem)] rounded-lg bg-bubble px-3.5 py-2.5 text-base leading-relaxed text-foreground md:px-3 md:py-2 md:text-sm md:leading-5"
               >
                 {textParts.map((part, index) => (
                   <p key={index} className="whitespace-pre-wrap">

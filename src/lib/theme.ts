@@ -14,6 +14,7 @@ export const THEME_PRESETS = [
   "forest",
   "rose",
   "violet",
+  "teal",
 ] as const;
 export type ThemePreset = (typeof THEME_PRESETS)[number];
 export const DEFAULT_THEME_PRESET: ThemePreset = "default";
