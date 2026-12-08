@@ -58,7 +58,8 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 ## Features
 
 ### 💬 Chat & Workflow
-- **Background Generation & Resume**: Replies run on the server and survive tab closes, refreshes, topic switches, and sign-outs — returning resumes live streaming without extra worker infrastructure.
+- **Background Generation & Resume**: Replies run on the server and survive tab closes, refreshes, topic switches, and sign-outs — keep drafting, adjusting settings, deleting messages, or switching versions while a reply streams.
+- **Share, Export & Import**: Export selected messages in multiple formats including PNG image cards, publish read-only snapshot links, and import exported ZIPs or fork shares into your own assistant.
 - **Non-Destructive Editing & Regeneration**: Edit any sent user message or regenerate any past reply as switchable versions without truncating later turns.
 - **Temporary Chat & Drafts**: Start ephemeral **Temporary** chats (auto-deleted on exit or after 24h) alongside persistent unsent drafts per topic and assistant.
 - **Quote, Search & Overview**: Quote message excerpts and jump back to source passages, overview turns with **Chat map**, or search across all messages (`Ctrl+K`).
@@ -73,7 +74,7 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 - **Multi-Provider Orchestration**: Connect OpenAI, Anthropic, Gemini, Ollama, OpenRouter, DeepSeek, or any OpenAI-compatible gateway, sync models from `/v1/models`, encrypt API keys with AES-256-GCM, and share vetted configs or keep personal keys.
 - **Zero-Config SQLite & Pluggable Storage**: Runs on embedded SQLite and local disk out of the box, or switches to S3-compatible object storage (AWS S3, MinIO, R2, RustFS) with optional direct browser transfers (`S3_DIRECT_ACCESS=1`).
 - **RBAC, 2FA & Quotas**: Role-based access control (`Super Admin`, `Admin`, `Member`), TOTP 2FA, and per-user/global storage quotas with automatic orphan cleanup.
-- **Themes & Clients**: 7 light/dark theme presets, English & Simplified Chinese UI, installable PWA, plus native Desktop (with zero-setup local mode) and Android apps.
+- **Themes & Clients**: 8 light/dark theme presets, English & Simplified Chinese UI, installable PWA, plus native Desktop (with zero-setup local mode) and Android apps.
 
 ---
 
@@ -288,6 +289,7 @@ Configure Pika Chat through environment variables in your `.env` file or deploym
 - **Authentication**: [Better Auth](https://better-auth.com/) with TOTP Two-Factor Authentication
 - **Content & Markdown**: [Streamdown](https://github.com/streamdown/streamdown), KaTeX, Mermaid, `@streamdown/cjk`, `@streamdown/code`, `@streamdown/math`, `@streamdown/mermaid`
 - **Document Extractors**: `unpdf` (PDF), `mammoth` (DOCX), `xlsx` (Excel), `jszip` (EPUB/PPTX)
+- **Export & Sharing**: `jszip`, `modern-screenshot`, `qrcode`
 - **Object Storage**: `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/s3-request-presigner`
 - **Internationalization**: [next-intl](https://next-intl.dev/)
 - **Native Clients**: [Electron](https://www.electronjs.org/) (`electron-updater`), [Capacitor 8](https://capacitorjs.com/) (Android)

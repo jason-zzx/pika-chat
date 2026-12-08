@@ -58,7 +58,8 @@
 ## 核心功能
 
 ### 💬 对话与工作流
-- **后台生成与断点恢复**：回复在服务端托管运行，切换话题、刷新、关闭标签页乃至退出登录后仍可接续实时流式输出，无需额外队列组件。
+- **后台生成与断点恢复**：回复在服务端托管运行，切换话题、刷新、关闭标签页乃至退出登录后仍可接续实时流式输出；生成过程中也可继续编辑输入、调整配置、删除消息或切换版本。
+- **对话分享、导出与导入**：可选取消息导出为包含 PNG 图片在内的多种格式，也可发布只读快照链接，并支持将分享或导出 ZIP 一键导入/复制到自己的助手。
 - **无损编辑与分支重生成**：可就地编辑已发消息或重新生成任意历史回复，生成可切换版本而不截断后续对话。
 - **临时对话与草稿保存**：支持开启**临时对话**（离开、关闭页面或闲置 24 小时后自动删除），常规话题自动保存未发送草稿。
 - **划词引用、地图与全文搜索**：选中文本即可**引用**并一键跳回原文，支持**聊天地图**概览与 `Ctrl+K` 跨话题全文搜索。
@@ -73,7 +74,7 @@
 - **多服务商编排与密钥安全**：兼容主流模型厂商及任意 OpenAI 格式网关，支持 `/v1/models` 对比同步、AES-256-GCM 密钥加密及私有/共享配置隔离。
 - **零配置 SQLite 与可插拔存储**：开箱即用内置 SQLite 与本地磁盘存储，或切换至 S3 兼容对象存储（AWS S3、MinIO、R2、RustFS），支持客户端直传直链（`S3_DIRECT_ACCESS=1`）。
 - **权限控制、两步验证与配额**：支持多角色权限（Super Admin / Admin / Member）、TOTP 2FA 及全站/单用户存储配额与孤儿文件自动清理。
-- **主题与跨平台客户端**：内置 7 套明暗主题预设与中英双语界面，支持安装为 PWA，并提供免配置本地模式的桌面端与 Android 客户端。
+- **主题与跨平台客户端**：内置 8 套明暗主题预设与中英双语界面，支持安装为 PWA，并提供免配置本地模式的桌面端与 Android 客户端。
 
 ---
 
@@ -288,6 +289,7 @@ Pika Chat 通过根目录 `.env` 文件或容器环境进行配置：
 - **身份认证体系**：[Better Auth](https://better-auth.com/)（内置 TOTP 两步验证）
 - **富文本与公式解析**：[Streamdown](https://github.com/streamdown/streamdown)、KaTeX 数学公式、Mermaid 图表、`@streamdown/cjk`、`@streamdown/code`、`@streamdown/math`、`@streamdown/mermaid`
 - **文档提取工具集**：`unpdf` (PDF)、`mammoth` (DOCX)、`xlsx` (Excel)、`jszip` (EPUB/PPTX)
+- **导出与分享**：`jszip`、`modern-screenshot`、`qrcode`
 - **对象存储适配**：`@aws-sdk/client-s3`、`@aws-sdk/s3-presigned-post`、`@aws-sdk/s3-request-presigner`
 - **国际化引擎**：[next-intl](https://next-intl.dev/)
 - **桌面与移动客户端**：[Electron](https://www.electronjs.org/)（集成 `electron-updater`）、[Capacitor 8](https://capacitorjs.com/)（Android）
