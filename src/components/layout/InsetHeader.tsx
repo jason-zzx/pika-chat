@@ -21,11 +21,13 @@ export default function InsetHeader({
   return (
     <header
       className={cn(
-        "flex min-h-13 shrink-0 items-center gap-2 border-b border-border px-3 py-1 md:min-h-12 md:px-5",
+        // Mobile carries the preset on a sidebar-colored band (the sidebar is
+        // off-canvas there); AppShell extends it under the status bar.
+        "flex min-h-13 shrink-0 items-center gap-2 border-b border-border px-3 py-1 max-md:border-sidebar-border max-md:bg-sidebar md:min-h-12 md:px-5",
         className,
       )}
     >
-      <SidebarTrigger className="size-9 md:hidden [&_svg]:size-5" />
+      <SidebarTrigger className="size-9 hover:bg-sidebar-accent md:hidden dark:hover:bg-sidebar-accent [&_svg]:size-5" />
       {title ? (
         <div className="flex min-w-0 flex-col justify-center">
           <h1 className="min-w-0 truncate text-[17px] font-semibold tracking-tight md:text-base">

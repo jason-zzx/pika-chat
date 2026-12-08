@@ -21,11 +21,16 @@ export function persistTheme(preference: ThemePreference) {
   } else {
     document.documentElement.dataset.theme = preference.preset;
   }
-  // The installed PWA's status bar reads theme-color; mode and preset only
-  // exist as CSS, so mirror the page background the browser just resolved.
+  // The installed PWA's status bar (and the native shells' window chrome)
+  // reads theme-color; mode and preset only exist as CSS. Mirror --sidebar:
+  // every app page's top edge carries it (the inset frame on desktop, the
+  // InsetHeader band on mobile), so the status bar continues that edge.
   document
     .querySelector('meta[name="theme-color"]')!
-    .setAttribute("content", getComputedStyle(document.body).backgroundColor);
+    .setAttribute(
+      "content",
+      getComputedStyle(document.documentElement).getPropertyValue("--sidebar").trim(),
+    );
   document.cookie = themeDocumentCookie({
     mode: preference.mode,
     resolved,
