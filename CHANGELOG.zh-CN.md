@@ -5,6 +5,19 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 且本项目严格遵循 [语义化版本 (Semantic Versioning)](https://semver.org/lang/zh-CN/)。
 
+## [1.1.2] - 2026-12-08
+
+### Feats
+
+- **更鲜明的预设主题与新增「湖青」主题**：新增支持明暗双色的**湖青**（Teal）配色预设；提升预设主题在大面积界面上的色彩区分度，增强 `--sidebar`、`--background`、`--sidebar-accent` 与 `--sidebar-border` 的色相饱和度，并新增用户消息气泡变量 `--bubble`；拉开**石墨**（`graphite`）、**森林**（`forest`）、**玫瑰**（`rose`）与**紫罗兰**（`violet`）主色的视觉差异，同时为 Markdown 引用块边框加上 `--primary` 着色。
+- **界面图标主题着色与统一开关激活态**：通过 `color-mix` 从 `--primary` 与 `--foreground` 派生 `text-icon`，为侧边栏、聊天顶栏、输入框辅助功能及**滚动到最新**图标（按钮背景同步采用 `--bubble`）统一应用随主题变化的图标着色；为输入框网络搜索、显式推理强度与顶栏**临时对话**开关统一主色边框、浅底与图标激活态，收藏星标使用 `--primary` 填充，并将顶栏按钮悬停背景对齐 `--sidebar-accent`。
+- **移动端顶栏跟随主题与状态栏同步**：在 `md` 以下视口中，由于侧边栏收起为抽屉，`InsetHeader` 改为使用 `--sidebar` 背景与 `--sidebar-border` 边框，并由 `AppShell` 将顶部安全区留白绘制为 `--sidebar` 边框以无缝延伸至全面屏状态栏下方；同时将 `<meta name="theme-color">` 由同步 `body` 背景改为同步 `--sidebar`，使 PWA 状态栏与原生客户端窗口外观在各明暗模式和预设下均与页面顶部保持一致。
+
+### Fixes
+
+- **品牌标识在浅色界面上的对比度**：为 `PikaMark` 直接绘制与应用图标一致的 `#35564A` 圆角底色（并移除**设置 → 关于**中的多余外框），确保浅色界面下奶油色品牌标识依然清晰可读。
+- **收紧顶栏操作按钮间距**：缩小 `InsetHeader` 右侧操作按钮之间的水平间距（由 `gap-2` 调整为 `gap-1`）。
+
 ## [1.1.1] - 2026-12-07
 
 ### Fixes

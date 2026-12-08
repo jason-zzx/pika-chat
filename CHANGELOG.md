@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-08
+
+### Feats
+
+- **Distinct Theme Presets & Teal Preset**: Added the **Teal** color theme (light and dark), raised hue chroma across large surfaces (`--sidebar`, `--background`, `--sidebar-accent`, `--sidebar-border`, and a new `--bubble` token for user message bubbles) so presets stand clearly apart, retuned `graphite`, `forest`, `rose`, and `violet` primaries, and tinted Markdown blockquote borders with `--primary`.
+- **Theme-Tinted Chrome Icons & Unified Toggle States**: Added derived `text-icon` tinting (`color-mix` of `--primary` and `--foreground`) for persistent sidebar, chat header, composer utility, and **Scroll to latest** icons (the scroll button also adopts the `--bubble` fill); unified active toggle styling (primary border, soft primary wash, and primary icon) across composer web search, explicit reasoning effort, and **Temporary** chat; filled favorited topic stars with `--primary`; and aligned header action hover states with `--sidebar-accent`.
+- **Themed Mobile Header Band & Status Bar Sync**: Below `md`, `InsetHeader` now sits on `--sidebar` and `--sidebar-border` (with `AppShell` rendering the top safe-area inset as a `--sidebar` border so the band extends seamlessly under edge-to-edge status bars), and `<meta name="theme-color">` now mirrors `--sidebar` instead of `body` background so PWA status bars and native shell window chrome match the top band across all modes and presets.
+
+### Fixes
+
+- **Brand Mark Light-Surface Contrast**: Rendered `PikaMark` with the app icon's `#35564A` rounded-square field (removing the outer wrapper box in **Settings → About**) so its cream fur remains legible on light surfaces.
+- **Inset Header Action Spacing**: Tightened the horizontal gap between `InsetHeader` action controls (`gap-2` to `gap-1`).
+
 ## [1.1.1] - 2026-12-07
 
 ### Fixes
