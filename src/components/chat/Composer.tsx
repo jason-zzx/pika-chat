@@ -341,7 +341,7 @@ export default function Composer({
                       />
                     }
                   >
-                    <PaperclipIcon aria-hidden="true" />
+                    <PaperclipIcon aria-hidden="true" className="text-icon" />
                   </SharedTooltip>
                   <input
                     ref={fileInputRef}
@@ -391,7 +391,7 @@ export default function Composer({
                     />
                   }
                 >
-                  <ListCollapseIcon aria-hidden="true" />
+                  <ListCollapseIcon aria-hidden="true" className="text-icon" />
                 </SharedTooltip>
               ) : null}
               {onOpenChatMap ? (
@@ -410,7 +410,7 @@ export default function Composer({
                     />
                   }
                 >
-                  <MapIcon aria-hidden="true" />
+                  <MapIcon aria-hidden="true" className="text-icon" />
                 </SharedTooltip>
               ) : null}
               {inFlight ? (
@@ -482,6 +482,7 @@ function ReasoningEffortSelect({
       <ComposerSelectTrigger
         label={t("reasoningEffort")}
         tooltip={value ?? t("auto")}
+        active={value !== null && value !== "none"}
       >
         <BrainIcon aria-hidden="true" />
       </ComposerSelectTrigger>

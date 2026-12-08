@@ -101,6 +101,7 @@ import {
 import { useComposerAttachments } from "./use-composer-attachments";
 import ChatMapDialog from "./ChatMapDialog";
 import Composer from "./Composer";
+import { TOGGLE_ACTIVE_CLASS } from "./ComposerSelectTrigger";
 import ErrorBlock from "./ErrorBlock";
 import MessageList, { type MessageListHandle } from "./MessageList";
 import SearchHitNav from "./SearchHitNav";
@@ -153,6 +154,9 @@ const RESUME_RETRY_INTERVAL_MS = 5_000;
 // Stable fallback for drafts with no image params yet: a fresh `{}` per
 // selector call would re-render on every unrelated store change.
 const EMPTY_IMAGE_PARAMS = {};
+
+// InsetHeader sits on the sidebar surface, so its actions hover like sidebar rows.
+const HEADER_ACTION_HOVER = "hover:bg-sidebar-accent dark:hover:bg-sidebar-accent";
 
 function markAssistantOutcome(
   current: ChatUIMessage[],
@@ -1929,17 +1933,20 @@ export default function ChatView({
     activeTopicId === undefined || isTemporaryTopic ? (
       <Button
         type="button"
-        variant={isTemporary ? "secondary" : "ghost"}
+        variant="ghost"
         size="sm"
         aria-pressed={isTemporary}
         disabled={!isTemporaryTopic && inFlight}
         onClick={handleToggleTemporary}
         className={cn(
           "gap-1.5",
-          isTemporary && "border border-border font-medium",
+          isTemporary ? [TOGGLE_ACTIVE_CLASS, "font-medium"] : HEADER_ACTION_HOVER,
         )}
       >
-        <MessageSquareDashedIcon aria-hidden="true" className="size-4" />
+        <MessageSquareDashedIcon
+          aria-hidden="true"
+          className={cn("size-4", !isTemporary && "text-icon")}
+        />
         <span>{tTemporary("toggle")}</span>
       </Button>
     ) : resolvedAssistantId ? (
@@ -1951,9 +1958,10 @@ export default function ChatView({
         className={cn(
           buttonVariants({ variant: "ghost", size: "icon-sm" }),
           "size-9 md:hidden [&_svg]:size-5",
+          HEADER_ACTION_HOVER,
         )}
       >
-        <MessageSquarePlusIcon aria-hidden="true" />
+        <MessageSquarePlusIcon aria-hidden="true" className="text-icon" />
       </Link>
     ) : null;
 
@@ -1963,7 +1971,7 @@ export default function ChatView({
         type="button"
         variant="ghost"
         size="sm"
-        className="gap-1.5"
+        className={cn("gap-1.5", HEADER_ACTION_HOVER)}
         onClick={() => {
           setShareIncludeAttachments(false);
           setShareSelection(
@@ -1973,7 +1981,7 @@ export default function ChatView({
           );
         }}
       >
-        <Share2Icon aria-hidden="true" className="size-4" />
+        <Share2Icon aria-hidden="true" className="size-4 text-icon" />
         <span>{tShare("enter")}</span>
       </Button>
     ) : null;

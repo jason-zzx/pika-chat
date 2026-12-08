@@ -75,7 +75,7 @@ export default function SettingsNav({ showUsers, local = false }: SettingsNavPro
                   isActive={pathname === tab.href}
                   replace
                 >
-                  <tab.icon aria-hidden="true" />
+                  <tab.icon aria-hidden="true" className="text-icon" />
                   <span className="truncate group-data-[collapsible=icon]:hidden">
                     {t(tab.labelKey)}
                   </span>

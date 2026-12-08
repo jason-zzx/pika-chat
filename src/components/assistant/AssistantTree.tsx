@@ -385,7 +385,7 @@ function AssistantList({
             aria-label={t("tree.newAssistant")}
             onClick={onCreate}
           >
-            <PlusIcon aria-hidden="true" />
+            <PlusIcon aria-hidden="true" className="text-icon" />
             <span className="group-data-[collapsible=icon]:hidden">
               {t("tree.newAssistant")}
             </span>
@@ -526,7 +526,7 @@ function ImportTopicItem({ assistantId }: { assistantId: string }) {
         aria-label={t("tree.importTopic")}
         onClick={() => inputRef.current?.click()}
       >
-        {importZip.isPending ? <Loader2Icon className="animate-spin" /> : <UploadIcon />}
+        {importZip.isPending ? <Loader2Icon className="animate-spin text-icon" /> : <UploadIcon className="text-icon" />}
         <span className="group-data-[collapsible=icon]:hidden">
           {importZip.isPending ? t("tree.importing") : t("tree.importTopic")}
         </span>
@@ -630,7 +630,7 @@ function AssistantPane({
                   useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
                 }}
               >
-                <PlusIcon />
+                <PlusIcon className="text-icon" />
                 <span className="group-data-[collapsible=icon]:hidden">
                   {t("tree.newTopic")}
                 </span>
@@ -649,7 +649,7 @@ function AssistantPane({
                 aria-label={t("tree.profile")}
                 className="group-hover/menu-item:bg-sidebar-accent group-hover/menu-item:text-sidebar-accent-foreground"
               >
-                <UserRoundIcon />
+                <UserRoundIcon className="text-icon" />
                 <span className="group-data-[collapsible=icon]:hidden">
                   {t("tree.profile")}
                 </span>
@@ -999,7 +999,10 @@ function TopicRow({
         >
           <StarIcon
             aria-hidden="true"
-            className={cn(topic.isFavorite && "fill-current")}
+            className={cn(
+              "text-icon",
+              topic.isFavorite && "fill-current text-primary",
+            )}
           />
         </SidebarMenuAction>
         <DropdownMenu
@@ -1021,7 +1024,7 @@ function TopicRow({
               />
             }
           >
-            <MoreHorizontalIcon aria-hidden="true" />
+            <MoreHorizontalIcon aria-hidden="true" className="text-icon" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="right">
             {openedByLongPress ? (

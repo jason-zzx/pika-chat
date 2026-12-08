@@ -1,7 +1,8 @@
 import { cn } from "@/lib/utils";
 
-/** Brand fills for the in-page mark. The app icon keeps its own field. */
-const EYE = "#35564A";
+/** Same field and fills as src/app/icon.svg. The field is what keeps the
+ * cream fur legible on light surfaces (~1.1:1 against them without it). */
+const FIELD = "#35564A";
 const FUR = "#F6E4C8";
 const INNER_EAR = "#C97B56";
 
@@ -17,6 +18,7 @@ export default function PikaMark({ className }: PikaMarkProps) {
       className={cn("size-8 shrink-0", className)}
       aria-hidden="true"
     >
+      <rect width="32" height="32" rx="7" fill={FIELD} />
       <g fill={FUR}>
         <circle cx="10.4" cy="8.2" r="5.15" />
         <circle cx="21.6" cy="8.2" r="5.15" />
@@ -25,8 +27,8 @@ export default function PikaMark({ className }: PikaMarkProps) {
       </g>
       <circle cx="10.4" cy="7.55" r="2.35" fill={INNER_EAR} />
       <circle cx="21.6" cy="7.55" r="2.35" fill={INNER_EAR} />
-      <circle cx="12.15" cy="16.6" r="1.55" fill={EYE} />
-      <circle cx="19.85" cy="16.6" r="1.55" fill={EYE} />
+      <circle cx="12.15" cy="16.6" r="1.55" fill={FIELD} />
+      <circle cx="19.85" cy="16.6" r="1.55" fill={FIELD} />
     </svg>
   );
 }

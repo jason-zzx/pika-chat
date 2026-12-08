@@ -176,9 +176,7 @@ export default function AboutVersionCard({
       <div className="flex flex-col divide-y divide-border">
         <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40">
-              <PikaMark className="size-7" />
-            </div>
+            <PikaMark className="size-11" />
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-base font-semibold tracking-tight">

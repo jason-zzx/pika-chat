@@ -74,7 +74,7 @@ export default function SidebarUserMenu({
           }
           aria-label={t("userMenu.accountMenu", { name })}
         >
-          <CircleUserRoundIcon aria-hidden="true" />
+          <CircleUserRoundIcon aria-hidden="true" className="text-icon" />
           <span className="truncate group-data-[collapsible=icon]:hidden">
             {name}
           </span>
@@ -122,7 +122,7 @@ export default function SidebarUserMenu({
         className="shrink-0 justify-center not-group-data-[collapsible=icon]:mr-1.5 not-group-data-[collapsible=icon]:size-7 not-group-data-[collapsible=icon]:rounded-full not-group-data-[collapsible=icon]:p-0 not-group-data-[collapsible=icon]:text-sidebar-foreground/60 not-group-data-[collapsible=icon]:hover:bg-sidebar-foreground/10 not-group-data-[collapsible=icon]:hover:text-sidebar-foreground not-group-data-[collapsible=icon]:md:mr-1 not-group-data-[collapsible=icon]:md:size-6"
         onClick={() => setOpenMobile(false)}
       >
-        <SettingsIcon aria-hidden="true" />
+        <SettingsIcon aria-hidden="true" className="text-icon" />
         <span className="sr-only">{t("userMenu.settings")}</span>
       </SidebarMenuButton>
     </div>

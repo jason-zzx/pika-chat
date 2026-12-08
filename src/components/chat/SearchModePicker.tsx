@@ -8,6 +8,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useSearchProviders } from "@/components/search/use-search-providers";
 import { useIsGuest } from "@/hooks/use-is-guest";
 import { usePikaNative } from "@/hooks/use-pika-native";
+import { TOGGLE_ACTIVE_CLASS } from "@/components/chat/ComposerSelectTrigger";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -106,12 +107,9 @@ export default function SearchModePicker({
                 size="icon-sm"
                 className={cn(
                   "size-9 bg-transparent md:size-7 [&_svg]:size-5 md:[&_svg]:size-4",
-                  // Active: highlight the icon itself in primary (near-black in
-                  // light mode) instead of filling the button; inactive is a
-                  // lighter muted tint.
                   mode === "off"
                     ? "text-muted-foreground/70"
-                    : "text-primary hover:text-primary aria-expanded:text-primary",
+                    : TOGGLE_ACTIVE_CLASS,
                 )}
               />
             }

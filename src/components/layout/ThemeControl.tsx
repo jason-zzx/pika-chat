@@ -47,7 +47,7 @@ export default function ThemeControl({
         aria-label={t("theme.current", { theme: currentLabel })}
         onClick={onCycle}
       >
-        <Icon aria-hidden="true" />
+        <Icon aria-hidden="true" className="text-icon" />
         <span className="truncate group-data-[collapsible=icon]:hidden">
           {currentLabel}
         </span>

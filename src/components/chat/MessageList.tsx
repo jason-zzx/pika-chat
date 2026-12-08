@@ -950,11 +950,11 @@ export default function MessageList({
               type="button"
               variant="secondary"
               size="icon-lg"
-              className="pointer-events-auto rounded-full"
+              className="pointer-events-auto rounded-full bg-bubble hover:bg-[color-mix(in_oklab,var(--bubble),var(--primary)_15%)]"
               aria-label={t("scrollToLatest")}
               onClick={scrollToBottom}
             >
-              <ArrowDownIcon aria-hidden="true" className="size-5" />
+              <ArrowDownIcon aria-hidden="true" className="size-5 text-icon" />
             </Button>
           </div>
         </div>
