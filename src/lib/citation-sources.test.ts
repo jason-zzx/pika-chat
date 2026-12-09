@@ -106,4 +106,32 @@ describe("collectCitationSources", () => {
 
     expect(collectCitationSources(parts)).toBeUndefined();
   });
+
+  it("sorts collected sources ascending by num even when persisted parts are inverted", () => {
+    const parts = [
+      searchOutputPart({
+        provider: "tavily",
+        query: "first",
+        results: [
+          { title: "Three", url: "https://3.example", snippet: "s", num: 3 },
+          { title: "Four", url: "https://4.example", snippet: "s", num: 4 },
+        ],
+      }),
+      searchOutputPart({
+        provider: "tavily",
+        query: "second",
+        results: [
+          { title: "One", url: "https://1.example", snippet: "s", num: 1 },
+          { title: "Two", url: "https://2.example", snippet: "s", num: 2 },
+        ],
+      }),
+    ] satisfies ChatUIMessage["parts"];
+
+    expect(collectCitationSources(parts)).toEqual([
+      { num: 1, title: "One", url: "https://1.example", provider: "tavily" },
+      { num: 2, title: "Two", url: "https://2.example", provider: "tavily" },
+      { num: 3, title: "Three", url: "https://3.example", provider: "tavily" },
+      { num: 4, title: "Four", url: "https://4.example", provider: "tavily" },
+    ]);
+  });
 });

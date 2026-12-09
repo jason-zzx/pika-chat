@@ -172,7 +172,6 @@ function SearchToolBody({
         <ul className="flex flex-col">
           {output.results.map((result) => {
             const host = hostnameOf(result.url);
-            const letterSource = host.length > 0 ? host : result.title;
             const published = formatPublishedDate(result.publishedDate, format);
             return (
               <li key={result.url}>
@@ -189,9 +188,9 @@ function SearchToolBody({
                 >
                   <span
                     aria-hidden="true"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-muted-foreground md:text-xs"
+                    className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-sm font-medium tabular-nums text-muted-foreground md:text-xs"
                   >
-                    {letterSource.charAt(0).toUpperCase()}
+                    {result.num ?? (host || result.title).charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate">{result.title}</span>

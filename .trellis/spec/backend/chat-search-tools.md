@@ -121,11 +121,17 @@ parts → UI — change them together.
   follow-up turn, permanently wedging the topic. Never call bare
   `convertToModelMessages` in a streaming route.
 - **Source numbering + citation instruction** (R14): `buildSearchTools`
-  owns a per-request counter shared by both tools; every served
-  `searchWeb` result and the `fetchPage` page is stamped with `num`
-  (execution order, from 1, unique within the turn; error outputs carry
-  no nums). `num` is OPTIONAL in the output zod schemas — pre-R14 rows
-  parse and simply yield no citations.
+  owns a per-request counter shared by both tools via
+  `createSourceNumbering().inOrder()`, ordering `num` assignment by
+  call-invocation order while keeping concurrent tool calls parallel
+  (failed or aborted calls release their slot without consuming numbers);
+  every served `searchWeb` result and the `fetchPage` page is stamped with
+  `num` (from 1, unique within the turn; error outputs carry no nums). `num`
+  is OPTIONAL in the output zod schemas — pre-R14 rows parse and simply
+  yield no citations. `collectCitationSources` sorts collected sources
+  ascending by `num`, and `SearchToolCall` shows `result.num` in each
+  result item's circular badge (falling back to the host initial for
+  pre-R14 rows without `num`).
 - **Result dates are passed through, never synthesized** (`publishedDate`
   on `SearchWebResult`, OPTIONAL like `num` so older rows still parse):
   exa reports ISO `publishedDate`, tavily reports `published_date` on the

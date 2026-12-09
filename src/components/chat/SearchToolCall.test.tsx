@@ -235,4 +235,46 @@ describe("SearchToolCall", () => {
       screen.getByRole("button", { name: /Searching the web/ }),
     ).toHaveAttribute("aria-expanded", "true");
   });
+
+  it("shows citation numbers in result badges and falls back to host initial when unnumbered", () => {
+    renderWithIntl(
+      <SearchToolCall
+        part={donePart({
+          provider: "tavily",
+          query: "pika chat repo",
+          results: [
+            {
+              title: "Numbered Six",
+              url: "https://six.example.com/a",
+              snippet: "six",
+              num: 6,
+            },
+            {
+              title: "Numbered Seven",
+              url: "https://seven.example.com/b",
+              snippet: "seven",
+              num: 7,
+            },
+            {
+              title: "Legacy Unnumbered",
+              url: "https://github.com/example/legacy",
+              snippet: "legacy",
+            },
+          ],
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Searched the web/ }));
+
+    const sixLink = screen.getByRole("link", { name: /Numbered Six/ });
+    expect(within(sixLink).getByText("6")).toBeInTheDocument();
+    expect(within(sixLink).queryByText("S")).not.toBeInTheDocument();
+
+    const sevenLink = screen.getByRole("link", { name: /Numbered Seven/ });
+    expect(within(sevenLink).getByText("7")).toBeInTheDocument();
+
+    const legacyLink = screen.getByRole("link", { name: /Legacy Unnumbered/ });
+    expect(within(legacyLink).getByText("G")).toBeInTheDocument();
+  });
 });

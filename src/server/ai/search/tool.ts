@@ -37,22 +37,34 @@ export const FORCED_STEP_DIRECTIVE =
 
 /**
  * Per-request source numbering (R14): every served searchWeb result and the
- * fetchPage page get a `num` from one counter shared across both tools, so
- * nums are unique within the turn in execution order, starting at 1. Error
- * outputs carry no nums.
+ * fetchPage page get a `num` from one counter shared across both tools,
+ * ordered by call-invocation order while allowing concurrent requests to run
+ * in parallel. Failed or aborted calls release their slot without consuming
+ * numbers. Error outputs carry no nums.
  */
-type SourceNumbering = { next: () => number };
-
-export function createSourceNumbering(): SourceNumbering {
+export function createSourceNumbering() {
   let nextNum = 1;
+  let tail = Promise.resolve();
   return {
-    next: () => {
-      const num = nextNum;
-      nextNum += 1;
-      return num;
+    inOrder: async <T, R>(
+      work: () => Promise<T>,
+      stamp: (value: T, next: () => number) => R,
+    ): Promise<R> => {
+      const prev = tail;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      tail = prev.then(() => promise);
+      try {
+        const result = await work();
+        await prev;
+        return stamp(result, () => nextNum++);
+      } finally {
+        resolve();
+      }
     },
   };
 }
+
+type SourceNumbering = ReturnType<typeof createSourceNumbering>;
 
 function appendForcedStepDirective(
   instructions: Instructions | undefined,
@@ -140,14 +152,14 @@ export function createSearchWebTool(
         call: createSearchAdapter(credential, { signal: abortSignal }),
       }));
       try {
-        const { provider, value } = await runChain(chain, query, {
-          signal: abortSignal,
-        });
-        return {
-          provider,
-          query,
-          results: value.map((result) => ({ ...result, num: numbering.next() })),
-        };
+        return await numbering.inOrder(
+          () => runChain(chain, query, { signal: abortSignal }),
+          ({ provider, value }, next) => ({
+            provider,
+            query,
+            results: value.map((result) => ({ ...result, num: next() })),
+          }),
+        );
       } catch (error) {
         if (error instanceof ChainError) {
           // Providers and counts only — never the query or keys.
@@ -206,10 +218,10 @@ export function createFetchPageTool(
             : [];
         });
       try {
-        const { provider, value } = await runChain(chain, url, {
-          signal: abortSignal,
-        });
-        return { provider, num: numbering.next(), ...value };
+        return await numbering.inOrder(
+          () => runChain(chain, url, { signal: abortSignal }),
+          ({ provider, value }, next) => ({ provider, num: next(), ...value }),
+        );
       } catch (error) {
         if (error instanceof ChainError) {
           // Providers and counts only — never the URL or keys.

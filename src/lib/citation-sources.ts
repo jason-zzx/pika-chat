@@ -13,8 +13,8 @@ export type CitationSource = {
 };
 
 /**
- * Walks the message's tool parts in part order and builds the turn's source
- * list. Only completed, successful outputs contribute; error outputs carry
+ * Walks the message's tool parts and builds the turn's source list sorted by
+ * `num`. Only completed, successful outputs contribute; error outputs carry
  * no nums, and pre-R14 persisted results (no `num` field) are skipped.
  * Returns undefined when nothing is resolvable so callers can keep the
  * plain Markdown render path.
@@ -57,5 +57,5 @@ export function collectCitationSources(
       }
     }
   }
-  return sources.length > 0 ? sources : undefined;
+  return sources.length > 0 ? sources.sort((a, b) => a.num - b.num) : undefined;
 }

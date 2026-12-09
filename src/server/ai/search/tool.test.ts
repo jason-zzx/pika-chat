@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { searchWebToolInputSchema } from "@/lib/schemas/search-provider";
 import {
   buildSearchTools,
   createFetchPageTool,
@@ -9,18 +10,22 @@ import {
 import type { SearchProviderCredential } from "@/server/services/search-provider.service";
 
 function stubFetch(
-  handler: (url: string) => Response,
+  handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
 ): void {
-  const mock = ((input: RequestInfo | URL) => {
+  const mock = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string"
         ? input
         : input instanceof URL
           ? input.href
           : input.url;
-    return Promise.resolve(handler(url));
+    return Promise.resolve(handler(url, init));
   }) as typeof fetch;
   vi.stubGlobal("fetch", mock);
+}
+
+function queryFromInit(init?: RequestInit): string {
+  return searchWebToolInputSchema.parse(JSON.parse(String(init?.body))).query;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -284,5 +289,179 @@ describe("source numbering (R14)", () => {
       error: "fetch_failed",
       attemptedProviders: ["tavily", "exa"],
     });
+  });
+
+  it("numbers concurrent searchWeb calls in invocation order even when later calls resolve first", async () => {
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const started: string[] = [];
+    stubFetch((_, init) => {
+      const query = queryFromInit(init);
+      started.push(query);
+      return query === "first" ? first.promise : second.promise;
+    });
+    const tools = buildSearchTools(credentials.slice(0, 1));
+
+    const firstPromise = tools.searchWeb?.execute?.(
+      { query: "first" },
+      executeOptions,
+    );
+    const secondPromise = tools.searchWeb?.execute?.(
+      { query: "second" },
+      executeOptions,
+    );
+
+    // Both HTTP calls must be in flight concurrently before either resolves.
+    await Promise.resolve();
+    expect(started).toEqual(["first", "second"]);
+
+    second.resolve(
+      jsonResponse({
+        results: [
+          { title: "S1", url: "https://s1.example", content: "s1" },
+          { title: "S2", url: "https://s2.example", content: "s2" },
+        ],
+      }),
+    );
+    await Promise.resolve();
+    first.resolve(
+      jsonResponse({
+        results: [
+          { title: "F1", url: "https://f1.example", content: "f1" },
+          { title: "F2", url: "https://f2.example", content: "f2" },
+        ],
+      }),
+    );
+
+    const [firstOutput, secondOutput] = await Promise.all([
+      firstPromise,
+      secondPromise,
+    ]);
+    expect(firstOutput).toMatchObject({
+      query: "first",
+      results: [{ num: 1 }, { num: 2 }],
+    });
+    expect(secondOutput).toMatchObject({
+      query: "second",
+      results: [{ num: 3 }, { num: 4 }],
+    });
+  });
+
+  it("orders concurrent searchWeb and fetchPage calls by invocation order when fetch finishes first", async () => {
+    const searchDeferred = Promise.withResolvers<Response>();
+    const fetchDeferred = Promise.withResolvers<Response>();
+    stubFetch((url) =>
+      url.includes("/extract") ? fetchDeferred.promise : searchDeferred.promise,
+    );
+    const tools = buildSearchTools(credentials.slice(0, 1));
+
+    const searchPromise = tools.searchWeb?.execute?.(
+      { query: "one" },
+      executeOptions,
+    );
+    const fetchPromise = tools.fetchPage?.execute?.(
+      { url: "https://a.example/page" },
+      executeOptions,
+    );
+
+    fetchDeferred.resolve(
+      jsonResponse({
+        results: [{ url: "https://a.example/page", raw_content: "page text" }],
+        failed_results: [],
+      }),
+    );
+    await Promise.resolve();
+    searchDeferred.resolve(
+      jsonResponse({
+        results: [
+          { title: "A", url: "https://a.example", content: "snippet a" },
+          { title: "B", url: "https://b.example", content: "snippet b" },
+        ],
+      }),
+    );
+
+    const [searchOutput, fetchOutput] = await Promise.all([
+      searchPromise,
+      fetchPromise,
+    ]);
+    expect(searchOutput).toMatchObject({ results: [{ num: 1 }, { num: 2 }] });
+    expect(fetchOutput).toMatchObject({ num: 3 });
+  });
+
+  it("does not leave gaps or let later calls overtake when a middle call fails or an earlier call aborts", async () => {
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const third = Promise.withResolvers<Response>();
+    const aborted = Promise.withResolvers<Response>();
+    const afterAbort = Promise.withResolvers<Response>();
+    const pendingByQuery = new Map([
+      ["one", first],
+      ["two", second],
+      ["three", third],
+      ["abort-me", aborted],
+      ["after-abort", afterAbort],
+    ]);
+    stubFetch((_, init) => {
+      const query = queryFromInit(init);
+      return (
+        pendingByQuery.get(query)?.promise ??
+        Promise.reject(new Error(`unexpected query: ${query}`))
+      );
+    });
+    const tools = buildSearchTools(credentials.slice(0, 1));
+
+    const p1 = tools.searchWeb?.execute?.({ query: "one" }, executeOptions);
+    const p2 = tools.searchWeb?.execute?.({ query: "two" }, executeOptions);
+    const p3 = tools.searchWeb?.execute?.({ query: "three" }, executeOptions);
+
+    // #2 fails first, #3 succeeds second, #1 succeeds last.
+    second.resolve(jsonResponse({ error: "down" }, 500));
+    await Promise.resolve();
+    third.resolve(
+      jsonResponse({
+        results: [
+          { title: "T1", url: "https://t1.example", content: "t1" },
+          { title: "T2", url: "https://t2.example", content: "t2" },
+        ],
+      }),
+    );
+    await Promise.resolve();
+    first.resolve(
+      jsonResponse({
+        results: [
+          { title: "O1", url: "https://o1.example", content: "o1" },
+          { title: "O2", url: "https://o2.example", content: "o2" },
+        ],
+      }),
+    );
+
+    const [out1, out2, out3] = await Promise.all([p1, p2, p3]);
+    expect(out1).toMatchObject({ results: [{ num: 1 }, { num: 2 }] });
+    expect(out2).toEqual({
+      error: "search_failed",
+      attemptedProviders: ["tavily"],
+    });
+    expect(out3).toMatchObject({ results: [{ num: 3 }, { num: 4 }] });
+
+    // An earlier AbortError must also release its slot so a later call finishes.
+    const pAbort = tools.searchWeb?.execute?.(
+      { query: "abort-me" },
+      executeOptions,
+    );
+    const pAfter = tools.searchWeb?.execute?.(
+      { query: "after-abort" },
+      executeOptions,
+    );
+
+    afterAbort.resolve(
+      jsonResponse({
+        results: [{ title: "AA", url: "https://aa.example", content: "aa" }],
+      }),
+    );
+    await Promise.resolve();
+    aborted.reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+
+    await expect(pAbort).rejects.toThrow("aborted");
+    expect(await pAfter).toMatchObject({ results: [{ num: 5 }] });
   });
 });
