@@ -31,6 +31,7 @@ import {
 } from "@/lib/model-vendor";
 import {
   DEFAULT_MODEL_CONTEXT_TOKENS,
+  DEFAULT_MODEL_OUTPUT_TOKENS,
   isReasoningEffortChoice,
   REASONING_EFFORT_CHOICES,
   SEEDED_REASONING_OPTIONS,
@@ -53,6 +54,7 @@ const OUTPUT_MODALITY_ICONS = { text: TypeIcon, image: ImageIcon };
 
 // Hoisted wire tokens (i18next/no-literal-string): dirty-field keys.
 const FIELD_CONTEXT_TOKENS = "contextTokens";
+const FIELD_OUTPUT_TOKENS = "outputTokens";
 const FIELD_OUTPUT_MODALITIES = "outputModalities";
 const FIELD_REASONING = "reasoning";
 const FIELD_VENDOR_KEY = "vendorKey";
@@ -117,6 +119,9 @@ export default function ModelEditorDialog({
   const [contextTokens, setContextTokens] = useState(
     String(model?.contextTokens ?? DEFAULT_MODEL_CONTEXT_TOKENS),
   );
+  const [outputTokens, setOutputTokens] = useState(
+    String(model?.outputTokens ?? DEFAULT_MODEL_OUTPUT_TOKENS),
+  );
   const [inputModalities, setInputModalities] = useState(
     () => new Set(model?.inputModalities ?? ["text"]),
   );
@@ -165,9 +170,13 @@ export default function ModelEditorDialog({
     setReasoningOptions((current) => toggled(current, option, checked));
   }
 
-  function parseContext(): number | null {
-    const parsed = Number(contextTokens);
-    return /^\s*\d+\s*$/.test(contextTokens) && parsed > 0 ? parsed : null;
+  function parsePositiveTokens(value: string): number | null {
+    const parsed = Number(value);
+    return /^\s*\d+\s*$/.test(value) &&
+      Number.isSafeInteger(parsed) &&
+      parsed > 0
+      ? parsed
+      : null;
   }
 
   function orderedModalities(): string[] {
@@ -182,6 +191,7 @@ export default function ModelEditorDialog({
 
   async function handleCreate(
     parsedContext: number,
+    parsedOutput: number,
     modalities: string[],
     outputs: string[],
   ) {
@@ -190,8 +200,11 @@ export default function ModelEditorDialog({
       return;
     }
     const input: AddProviderModelInput = { modelId: trimmedId };
-    if (dirty.has("contextTokens")) {
+    if (dirty.has(FIELD_CONTEXT_TOKENS)) {
       input.contextTokens = parsedContext;
+    }
+    if (dirty.has(FIELD_OUTPUT_TOKENS)) {
+      input.outputTokens = parsedOutput;
     }
     if (dirty.has("inputModalities")) {
       input.inputModalities = modalities;
@@ -213,9 +226,14 @@ export default function ModelEditorDialog({
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const parsedContext = parseContext();
+    const parsedContext = parsePositiveTokens(contextTokens);
     if (parsedContext === null) {
       setError(t("invalidContext"));
+      return;
+    }
+    const parsedOutput = parsePositiveTokens(outputTokens);
+    if (parsedOutput === null) {
+      setError(t("invalidOutputTokens"));
       return;
     }
     const modalities = orderedModalities();
@@ -233,7 +251,7 @@ export default function ModelEditorDialog({
     setError(null);
     try {
       if (isCreate) {
-        await handleCreate(parsedContext, modalities, outputs);
+        await handleCreate(parsedContext, parsedOutput, modalities, outputs);
       } else {
         const options = reasoning
           ? orderedEfforts()
@@ -243,6 +261,7 @@ export default function ModelEditorDialog({
           modelId: model?.modelId ?? "",
           input: {
             contextTokens: parsedContext,
+            outputTokens: parsedOutput,
             inputModalities: modalities,
             outputModalities: outputs,
             reasoning,
@@ -279,6 +298,7 @@ export default function ModelEditorDialog({
         input: { resetFromCatalog: true },
       });
       setContextTokens(String(next.contextTokens));
+      setOutputTokens(String(next.outputTokens));
       setInputModalities(new Set(next.inputModalities));
       setOutputModalities(new Set(next.outputModalities));
       setReasoning(next.reasoning);
@@ -331,17 +351,32 @@ export default function ModelEditorDialog({
               </div>
             ) : null}
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="model-context">{t("contextTokensLabel")}</Label>
-              <Input
-                id="model-context"
-                inputMode="numeric"
-                value={contextTokens}
-                onChange={(event) => {
-                  markDirty(FIELD_CONTEXT_TOKENS);
-                  setContextTokens(event.currentTarget.value);
-                }}
-              />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="model-context">{t("contextTokensLabel")}</Label>
+                <Input
+                  id="model-context"
+                  inputMode="numeric"
+                  value={contextTokens}
+                  onChange={(event) => {
+                    markDirty(FIELD_CONTEXT_TOKENS);
+                    setContextTokens(event.currentTarget.value);
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="model-output">{t("outputTokensLabel")}</Label>
+                <Input
+                  id="model-output"
+                  inputMode="numeric"
+                  value={outputTokens}
+                  onChange={(event) => {
+                    markDirty(FIELD_OUTPUT_TOKENS);
+                    setOutputTokens(event.currentTarget.value);
+                  }}
+                />
+              </div>
             </div>
 
             <fieldset className="flex flex-col gap-2">
