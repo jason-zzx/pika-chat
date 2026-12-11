@@ -234,6 +234,7 @@
       "assistant": "Assistant",
       "thinkingShimmer": "Thinking…",
       "reasoningThinking": "Thinking",
+      "reasoningElapsed": " ({seconds}s)",
       "reasoningThought": "Thought",
       "reasoningThoughtDuration": "Thought ({seconds}s)",
       "tokenLimit": "Output stopped at the token limit.",
