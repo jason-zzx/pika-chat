@@ -733,7 +733,7 @@ describe("MessageItem thinking shimmer", () => {
     expect(shimmer).toHaveClass("bg-clip-text");
     // B5: the sweep must be clearly visible — dim ends against a bright band.
     expect(shimmer).toHaveClass("from-muted-foreground/40");
-    expect(shimmer).toHaveClass("via-foreground");
+    expect(shimmer).toHaveClass("via-primary");
   });
 
   it("replaces the shimmer as soon as a text part arrives", () => {
