@@ -85,6 +85,12 @@ export type PoolEntry = {
    * empty and must be reseeded, while a surviving entry must not be reseeded
    * over its live or newer messages. */
   seededFor: string | null;
+  /** The last history snapshot (`messages` array) the seed effect accounted
+   * for: written into this chat, or passed over because the chat's own
+   * messages were newer. An explicit reseed clears `seededFor` only, so it
+   * waits for the next snapshot instead of writing back the cache it is
+   * refreshing. */
+  seededFrom: ChatUIMessage[] | null;
   temporary: boolean;
   discarded: boolean;
   view: ChatPoolViewHandlers | null;
@@ -198,6 +204,7 @@ function createEntry(chatId: string): PoolEntry {
     stopRequested: false,
     regenActive: 0,
     seededFor: null,
+    seededFrom: null,
     temporary: false,
     discarded: false,
     view: null,
@@ -337,6 +344,14 @@ export function markChatSeeded(entry: PoolEntry, topicId: string): void {
   entry.seededFor = topicId;
 }
 
+/** Record the history snapshot the seed effect accounted for (`seededFrom`). */
+export function markHistorySeen(
+  entry: PoolEntry,
+  messages: ChatUIMessage[],
+): void {
+  entry.seededFrom = messages;
+}
+
 /** Force the next history arrival to reseed this chat (regen/delete paths). */
 export function clearChatSeeded(entry: PoolEntry): void {
   entry.seededFor = null;
@@ -344,9 +359,10 @@ export function clearChatSeeded(entry: PoolEntry): void {
 
 /**
  * True while a send stream or a regeneration owns the chat's messages — the
- * history seed must not clobber them with a stale fetch. Skipping the seed
- * deliberately leaves the seed guard unset: the finish-time invalidation
- * then reseeds once with the persisted (canonical) view.
+ * history seed must not clobber them with a stale fetch, and no reconnect may
+ * open a second consumer beside it. Skipping the seed deliberately leaves the
+ * seed guard unset: the finish-time invalidation then reseeds once with the
+ * persisted (canonical) view.
  */
 export function hasLiveChat(chatId: string): boolean {
   const entry = entries.get(chatId);
@@ -560,15 +576,6 @@ export async function resumeGeneration(
     unmarkTopicStreaming(entry.topicId);
   }
   return "empty";
-}
-
-/** True when this chat already follows the given generation. */
-export function isFollowingGeneration(
-  chatId: string,
-  generationId: string,
-): boolean {
-  const entry = entries.get(chatId);
-  return entry !== undefined && entry.generationId === generationId;
 }
 
 /** Test hook: the reconnect URL the SDK would open for a chat id. */

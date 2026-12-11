@@ -815,6 +815,58 @@ describe("ChatView resumes a server-owned turn (real AI SDK)", () => {
     });
     expect(screen.getByText("A answer")).toBeInTheDocument();
   });
+
+  it("opens no reconnect beside a send that discovery lists before its data-topic", async () => {
+    // Discovery can list the admitted turn before the send's own `data-topic`
+    // names it locally. A reconnect opened then was a second consumer of the
+    // same answer on this chat.
+    vi.mocked(listTopicMessages).mockResolvedValue({
+      messages: [
+        storedMessage("u1", "user", "A question"),
+        storedMessage("a1", "assistant", "A answer"),
+      ],
+    });
+    const server = controllableStream();
+    let active: GenerationSummary[] = [];
+    stubChatFetch(server, { active: () => active });
+
+    renderWithIntl(app("t1"));
+    expect(await screen.findByText("A answer")).toBeInTheDocument();
+    act(() => {
+      composerProps.latest?.onSend?.();
+    });
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith("/api/chat", expect.anything());
+    });
+    active = [generationSummary()];
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: generationKeys.active("account-a"),
+      });
+      // Query hands the result to observers on the next tick; let the view
+      // render it (and run its effects) before the send's chunks arrive.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    act(() => {
+      server.push({ type: "start", messageId: "srv-a2" });
+      server.push({
+        type: "data-topic",
+        data: { topicId: "t1", streamId: "gen-9" },
+      });
+      server.push({ type: "text-start", id: "txt1" });
+      server.push({ type: "text-delta", id: "txt1", delta: "partial" });
+    });
+    expect(await screen.findByText("partial")).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalledWith(
+      jsonGenerationStreamUrl("gen-9"),
+      expect.anything(),
+    );
+
+    await act(async () => {
+      server.close();
+    });
+  });
 });
 
 describe("Stop before the send's data-topic (real AI SDK)", () => {
@@ -1397,5 +1449,43 @@ describe("message actions while a regeneration streams (real AI SDK)", () => {
     await act(async () => {
       regen.close();
     });
+  });
+
+  it("returns to a regeneration that ended away while its history refresh is in flight", async () => {
+    // Returning seeds the cached history, which predates the regeneration; the
+    // finish-time refetch still in flight must replace it. The seed marker
+    // used to block it, leaving the previous version — or the empty
+    // placeholder cached by a mid-turn visit — until a second visit.
+    const { server, regen } = setupRegeneration();
+    const view = await startRegeneration(regen);
+    // Away on another topic, which keeps the pool bridge mounted (this setup's
+    // history mock ignores the topic).
+    view.unmount();
+    const away = renderWithIntl(app("t2"));
+    expect(await screen.findByText("CHECKPOINT")).toBeInTheDocument();
+
+    // Hold the finish-time refetch open; it then reads the default mock.
+    const refresh = Promise.withResolvers<void>();
+    let refreshing = false;
+    vi.mocked(listTopicMessages).mockImplementationOnce(async (topicId) => {
+      refreshing = true;
+      await refresh.promise;
+      return listTopicMessages(topicId);
+    });
+    server.finished = true;
+    await act(async () => {
+      regen.push({ type: "finish" });
+      regen.close();
+    });
+    await waitFor(() => expect(refreshing).toBe(true));
+
+    away.unmount();
+    renderWithIntl(app("t1"));
+    expect(await screen.findByText("A answer")).toBeInTheDocument();
+    await act(async () => {
+      refresh.resolve();
+    });
+    expect(await screen.findByText("A regenerated")).toBeInTheDocument();
+    expect(screen.queryByText("A answer")).toBeNull();
   });
 });

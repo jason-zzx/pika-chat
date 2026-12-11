@@ -70,9 +70,9 @@ describe("resume prefix", () => {
     applyChunk(live, { type: "text-delta", id: "txt-1", delta: "C" });
 
     const prefix = resumePrefixChunks(live);
-    // The handoff frames the topic (so a resumed view keeps its stop handle)
-    // and the stable message id, then the open text part — left open on
-    // purpose so the live deltas below continue it.
+    // A send's POST handoff frames the topic, then the stable message id, then
+    // the open text part — left open on purpose so the live deltas below
+    // continue it.
     expect(prefix[0]).toMatchObject({
       type: "data-topic",
       data: { topicId: "topic-1", streamId: "gen-1" },

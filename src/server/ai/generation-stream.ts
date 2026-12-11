@@ -459,10 +459,18 @@ export function persistableParts(state: LiveStreamState): Part[] {
  * already-finished parts are closed, a part still streaming is left open so
  * the live deltas that follow continue it — the resumed answer reads as one
  * continuous message (`ABC` + `D` = `ABCD`), with no duplicated part or id.
+ *
+ * A send's POST is framed by `data-topic` first. A reconnect passes
+ * `announceTopic` false: it already knows its generation and topic, and its
+ * replay must lead with `start` — the SDK resets the resumed message there, so
+ * a data part written before it is left behind as an extra empty answer.
  */
-export function resumePrefixChunks(state: LiveStreamState): ChatChunk[] {
+export function resumePrefixChunks(
+  state: LiveStreamState,
+  announceTopic = state.announceTopic,
+): ChatChunk[] {
   const chunks: ChatChunk[] = [
-    ...(state.announceTopic
+    ...(announceTopic
       ? ([
           {
             type: "data-topic",

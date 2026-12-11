@@ -837,7 +837,8 @@ describe("generation admission ordering", () => {
       assert(response.body);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      expect(decoder.decode((await reader.read()).value)).toContain('"type":"data-topic"');
+      // A reconnect gets no `data-topic`: its replay leads with `start`, where
+      // the SDK resets the resumed message.
       expect(decoder.decode((await reader.read()).value)).toContain('"type":"start"');
 
       // Revoke the session via Better Auth sign-out.

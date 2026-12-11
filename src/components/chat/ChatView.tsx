@@ -111,8 +111,8 @@ import {
   clearChatSeeded,
   deferStopUntilAnnounced,
   hasLiveChat,
-  isFollowingGeneration,
   markChatSeeded,
+  markHistorySeen,
   noteRegenFinished,
   noteRegenGeneration,
   noteRegenStarted,
@@ -663,31 +663,41 @@ export default function ChatView({
   }, [isTemporary]);
 
   useEffect(() => {
-    if (
-      !activeTopicId ||
-      !history.data ||
-      poolEntry.seededFor === activeTopicId
-    ) {
+    if (!activeTopicId || !history.data) {
       return;
     }
-    if (hasLiveChat(chatId)) {
-      // A background stream/regen owns this chat's messages; seeding stale
-      // history would clobber them. The seed marker is deliberately NOT set:
-      // the finish-time invalidation updates history.data and this effect
-      // then reseeds once with the persisted (canonical) view.
+    const snapshot = history.data.messages;
+    if (poolEntry.seededFor === activeTopicId || hasLiveChat(chatId)) {
+      // The chat's own messages are newer than this snapshot: already seeded,
+      // or a background stream/regen owns them. In the latter case the seed
+      // marker is deliberately NOT set: the finish-time invalidation brings the
+      // persisted (canonical) view and this effect then reseeds once with it.
+      // Either way the snapshot is passed over for good, so a later reseed
+      // that only clears the marker waits for a fresh one.
+      markHistorySeen(poolEntry, snapshot);
       return;
     }
-    markChatSeeded(poolEntry, activeTopicId);
-    setMessages(history.data.messages);
-  }, [history.data, setMessages, activeTopicId, chatId, poolEntry]);
+    if (poolEntry.seededFrom !== snapshot) {
+      setMessages(snapshot);
+      markHistorySeen(poolEntry, snapshot);
+    }
+    // The marker waits for a history fetch still in flight: the mount refresh,
+    // or the finish-time one of a turn that ended while this topic was away.
+    // The cache shows the topic at once, but it can predate that turn — the
+    // previous version, or its empty placeholder from a mid-turn visit — and a
+    // marker set now would block the newer snapshot for the whole visit.
+    if (!history.isFetching) {
+      markChatSeeded(poolEntry, activeTopicId);
+    }
+  }, [
+    history.data,
+    history.isFetching,
+    setMessages,
+    activeTopicId,
+    chatId,
+    poolEntry,
+  ]);
 
-  // Seed BEFORE resume (chat task §6). A reconnecting view must start from the
-  // persisted history — including the placeholder row the server's prefix will
-  // update in place — otherwise the resumed answer replaces the conversation
-  // with just the live turn. `poolEntry.seededFor` is written by the seed
-  // effect above, so this effect only runs after that seed in the same commit.
-  const historySeeded =
-    activeTopicId !== undefined && poolEntry.seededFor === activeTopicId;
   const manualRegen = regen !== null;
   const refetchActiveGenerations = activeGenerations.refetch;
   // A successful discovery refresh must retry a failed reconnect even when
@@ -701,7 +711,16 @@ export default function ChatView({
   // re-attempted, however often discovery still lists them.
   const refusedGenerationIdsRef = useRef(new Set<string>());
   useEffect(() => {
-    if (!activeTopicId || !serverGenerationId || !historySeeded) {
+    // Seed BEFORE resume (chat task §6). A reconnecting view must start from
+    // the persisted history — including the placeholder row the server's
+    // prefix will update in place — otherwise the resumed answer replaces the
+    // conversation with just the live turn. The marker is read here, not in
+    // render: the seed effect above sets it earlier in this same commit.
+    if (
+      !activeTopicId ||
+      !serverGenerationId ||
+      poolEntry.seededFor !== activeTopicId
+    ) {
       return;
     }
     if (manualRegen) {
@@ -709,18 +728,18 @@ export default function ChatView({
       // SDK reconnect as well would consume the same answer twice.
       return;
     }
-    if (
-      isFollowingGeneration(chatId, serverGenerationId) &&
-      // Also a regenerate loop that outlived the view that started it: it
-      // still consumes the turn into this chat.
-      hasLiveChat(chatId)
-    ) {
-      // Already attached. A local error — a dropped connection, not a failed
-      // turn — falls through and re-attempts: the generation target survived
-      // the error for exactly this. Testing for "not error" would miss it: the
-      // transcript marks the turn failed and clearError() flips the status
-      // back to "ready" shortly after. A reconnect still opening also reads
-      // "ready"; resumeGeneration dedupes it via resumeInFlight.
+    if (hasLiveChat(chatId)) {
+      // Something already consumes a turn into this chat: a send (also one
+      // whose `data-topic` has not named its generation yet — discovery can
+      // list an admitted turn first), a regenerate loop that outlived the
+      // view that started it, or a reconnect. A second consumer would write
+      // the same answer twice. A local error — a dropped connection, not a
+      // failed turn — is not busy and falls through to re-attempt: the
+      // generation target survived the error for exactly this. Testing for
+      // "not error" would miss it: the transcript marks the turn failed and
+      // clearError() flips the status back to "ready" shortly after. A
+      // reconnect still opening also reads "ready"; resumeGeneration dedupes
+      // it via resumeInFlight.
       return;
     }
     if (refusedGenerationIdsRef.current.has(serverGenerationId)) {
@@ -757,7 +776,10 @@ export default function ChatView({
   }, [
     activeTopicId,
     serverGenerationId,
-    historySeeded,
+    poolEntry,
+    // Re-runs this effect on the commit where the seed effect sets the marker:
+    // that seed may write no new messages, so nothing else would re-render.
+    history.isFetching,
     manualRegen,
     chatId,
     status,

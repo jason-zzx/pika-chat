@@ -24,7 +24,8 @@ import { loadMessagesByIds } from "@/server/services/message.service";
  *   client can recover it without a second model call.
  * - `resume` — the reconnect GET (`/generations/[id]/stream`). A finished turn
  *   answers 204 with no body: the client refreshes history instead, so the
- *   resume path never re-injects an already seeded answer (chat task §6).
+ *   resume path never re-injects an already seeded answer (chat task §6). A
+ *   live turn's replay leaves out `data-topic` (see `resumePrefixChunks`).
  */
 export type GenerationResponseMode = "follow" | "resume";
 
@@ -76,7 +77,10 @@ export async function respondWithGeneration(input: {
       }
       throw new AppError("INTERNAL", 503, "generation.notRunning");
     }
-    return sse(subscribeToGeneration(live), headers);
+    return sse(
+      subscribeToGeneration(live, { reconnect: input.mode === "resume" }),
+      headers,
+    );
   }
 
   return settledResponse(row, input, headers);

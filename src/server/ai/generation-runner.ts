@@ -905,11 +905,16 @@ function delay(ms: number): Promise<void> {
  * authorized the row, so this only handles the state handoff: the current
  * answer is captured synchronously, then live chunks continue from exactly
  * that point (chat task §6 — no lost or duplicated output at the handoff).
+ * A `reconnect` subscriber gets no `data-topic` (see `resumePrefixChunks`).
  */
 export function subscribeToGeneration(
   entry: LiveGeneration,
+  { reconnect = false } = {},
 ): ReadableStream<ChatChunk> {
-  const prefix = resumePrefixChunks(entry.state);
+  const prefix = resumePrefixChunks(
+    entry.state,
+    !reconnect && entry.state.announceTopic,
+  );
   let detach: (() => void) | null = null;
   return new ReadableStream<ChatChunk>({
     start(c) {
