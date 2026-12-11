@@ -46,7 +46,11 @@ Rules for editing or adding presets:
   preset's own `--primary` at low alpha (`bg-primary/8`, `ring-primary/50`,
   `text-primary`) rather than introducing palette-external colors — every
   preset's primary is already its attention hue, so the emphasis stays
-  theme-fitted without new tokens.
+  theme-fitted without new tokens. The same applies to the selected row in a
+  picker list (`ModelPicker`: `bg-primary/12`, hover `bg-primary/20`), the
+  shimmer's bright band (`via-primary` in `chat/shimmer.ts`), and hovers on
+  neutral floating buttons (scroll-to-latest, quote selection), which mix 15%
+  `--primary` into their surface color.
 - Presets must be recognizable on their large surfaces, not only on the small
   `--primary` touchpoints: `--sidebar` (the inset frame), `--background`,
   `--sidebar-accent` (selected row), `--sidebar-border` and `--bubble` (user
@@ -67,7 +71,7 @@ Icons signal theme and state through three tiers; pick by role, not taste:
 | Tier | Class | Use for |
 |---|---|---|
 | Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), composer attach / compress / chat map, scroll-to-latest |
-| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (composer search mode, explicit reasoning effort, header temporary chat), favorited star, send button |
+| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (composer search mode, explicit reasoning effort, header temporary chat), favorited star, send and stop buttons |
 | Neutral | inherited / `text-muted-foreground` | Structural controls (back, sidebar toggle, search glyph, group chevrons), toggles in their off state, and icons repeated per message or block (message actions, code-block copy/download) |
 
 `text-icon` is not a token: `@theme inline` in `globals.css` derives it as
