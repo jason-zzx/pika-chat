@@ -116,7 +116,7 @@ export default function QuoteSelectionButton({
       variant="secondary"
       size="sm"
       // Same `(hover: none)` query as the touch placement above.
-      className="fixed z-50 shadow-md [@media(hover:none)]:h-9 [@media(hover:none)]:gap-1.5 [@media(hover:none)]:px-3 [@media(hover:none)]:text-base"
+      className="fixed z-50 shadow-md hover:bg-[color-mix(in_oklab,var(--secondary),var(--primary)_15%)] [@media(hover:none)]:h-9 [@media(hover:none)]:gap-1.5 [@media(hover:none)]:px-3 [@media(hover:none)]:text-base"
       // `top` / `left` are written by the layout effect above, before paint.
       // Keep the selection alive through the press; the stored quote is what
       // the click consumes either way.
