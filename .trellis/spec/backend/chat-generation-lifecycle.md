@@ -25,9 +25,9 @@ Primary owners:
 | `POST /api/topics/[id]/messages/[messageId]/regenerate` | Existing body/edit + optional `requestId`; 200 SSE, no `data-topic`; `x-pika-stream-id` and `x-pika-generation-id` identify the generation |
 | `GET /api/chat/generations?active=true` | `{ generations: GenerationSummary[] }`, current account only, no message body |
 | `GET /api/chat/generations?requestId=...` | `{ generation: GenerationSummary }`; mutually exclusive query mode |
-| `GET /api/chat/generations/[id]/stream` | Active: current-state prefix + live chunks. Terminal: 204, refetch history. Deleted target: 410 |
+| `GET /api/chat/generations/[id]/stream` | Active: current-state prefix (leads with `start`, never `data-topic`) + live chunks. Terminal: 204, refetch history. Deleted target: 410 |
 | `POST /api/chat/stop` | Existing `{ streamId }`; value is the durable generation ID, not an HTTP connection |
-| `subscribeToGeneration(entry): ReadableStream<ChatChunk>` | Current-state prefix + live chunks; stream/reader cancellation detaches only this subscriber |
+| `subscribeToGeneration(entry, { reconnect? }): ReadableStream<ChatChunk>` | Current-state prefix + live chunks; a send's POST prefix starts with `data-topic`, a `reconnect` prefix omits it; stream/reader cancellation detaches only this subscriber |
 | `startGenerationRunner(): Promise<void>` | Shared boot/recovery, then queued work; normal admission dispatches immediately |
 | `stopGenerationRunner(): Promise<void>` | Explicit runner stop used by tests; shared promise, abort and await live/starting work within one deadline. Not wired to process signals |
 | `admitTurn(input, prepare, actor, { clock? })` | Sole exported admission entry; receipt/window check then authorized preparation and private transactional acceptance |
@@ -196,6 +196,21 @@ index for queued/running/stopping). `chat_messages` gains nullable
   the same message ID in place. A 204 resume requires canonical history
   refresh/reseed, not replay of an already seeded terminal answer. A duplicate
   POST uses the separate follow mode and may replay the saved answer once.
+  The reconnect replay must lead with `start`: on the first `start` the SDK
+  replaces its resumed-message state, so a data part written before it (the
+  send's `data-topic`) stays behind as an extra empty assistant row. The
+  reconnect already knows its generation, so the resume mode sends none.
+- **The seed marker closes only on a settled fetch.** The seed effect shows the
+  cached history at once but sets `seededFor` only while no history fetch is
+  in flight: the cache of a freshly acquired chat can predate a turn that ended
+  away from the topic (the previous version, or the empty placeholder cached by
+  a mid-turn visit), and a marker set on it blocked the mount/finish-time
+  refetch for the whole visit. `seededFrom` records each snapshot the effect
+  accounted for — written, or passed over while seeded or live — so an explicit
+  reseed (`clearChatSeeded` + invalidate) waits for the next snapshot instead
+  of writing back the cache it refreshes. The resume effect reads `seededFor`
+  inside the effect (the seed effect sets it earlier in the same commit) and
+  re-runs on `history.isFetching`.
 - Keep healthy SPA subscriptions; coalesce reconnects for one pool entry.
   The pool's single `generationId` serves Stop and reconnect; do not mirror it
   as a second pool field. HTTP `streamId` fields/headers remain unchanged.
@@ -206,9 +221,11 @@ index for queued/running/stopping). `chat_messages` gains nullable
   dropped connection names an earlier turn, and a new send can only start once
   that turn is no longer active (discovery's `serverActive` blocks sending).
   A network error is not a failed server generation and must not trigger POST.
-  A regenerate loop that outlived its view (topic switched away and back) still
-  follows the turn: the returning view must not open an SDK reconnect beside
-  it (`isFollowingGeneration` + `hasLiveChat`). The view's regen state records
+  The view never opens an SDK reconnect on a busy chat (`hasLiveChat`): a send
+  whose `data-topic` has not named its generation yet (discovery can list the
+  admitted turn first), a regenerate loop that outlived its view (topic
+  switched away and back), or a running reconnect already consumes the turn,
+  and a second consumer writes the answer twice. The view's regen state records
   its `topic`, and every reader uses `regen = regenState?.topic ===
   activeTopicId ? regenState : null`: leaving a session-created topic keeps
   ChatView mounted while the loop keeps writing the state, and a raw read would
@@ -260,8 +277,9 @@ index for queued/running/stopping). `chat_messages` gains nullable
   focus handling and default `refetchIntervalInBackground: false`, not a second
   visibility listener calling `refetch()` (which bypasses `enabled`). Hidden-page
   interval fetches are suppressed; this is not a promise that all timers stop.
-  Fetch inactive history eagerly after finish so a later mount cannot seed
-  stale content.
+  Fetch inactive history eagerly after finish so a later mount usually seeds
+  fresh content; a return before that fetch lands is covered by the seed
+  marker waiting for it.
 
 ### Startup/shutdown and deployment
 
@@ -342,7 +360,11 @@ index for queued/running/stopping). `chat_messages` gains nullable
   dev/start without installing signal hooks; direct runner-stop tests do not
   establish framework exit behavior.
 - Pool/ChatView/account tests: seed-before-resume, 204 reseed, one reconnect,
-  retained target after network failure, account-key isolation. Real QueryClient
+  retained target after network failure, account-key isolation, no reconnect
+  beside a send that discovery lists before its `data-topic`, and a return
+  (remounted view) to a regeneration that ended away while the finish-time
+  history fetch is still in flight. Topic switches in these tests remount the
+  view, as the route segment does in the app. Real QueryClient
   tests cover hidden suppression, one return-visible fetch, resumed active
   polling, idle rediscovery, and disabled/anonymous queries staying inactive.
 - `env.test.ts` imports real instrumentation in its runner-boot case:
