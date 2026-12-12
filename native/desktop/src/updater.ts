@@ -23,7 +23,8 @@ function supportsAutoInstall(): boolean {
 
 // Dialogs have no parent window: an update can finish downloading while the window is hidden in the
 // tray, and a dialog attached to a hidden window may never appear.
-export function createUpdater(t: Strings, beforeInstall: () => Promise<void>) {
+export function createUpdater(t: Strings, beforeInstall: () => Promise<void>, afterFailedInstall: () => void) {
+  let installing = false;
   const message = (text: string, buttons: string[], type: "info" | "error" = "info") =>
     dialog.showMessageBox({ type, message: text, buttons, defaultId: 0, cancelId: buttons.length - 1 });
 
@@ -36,6 +37,10 @@ export function createUpdater(t: Strings, beforeInstall: () => Promise<void>) {
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("error", (error) => {
     console.error("updater:", error);
+    if (installing) {
+      installing = false;
+      afterFailedInstall();
+    }
     void reportFailure();
   });
   autoUpdater.on("update-downloaded", async (info) => {
@@ -44,6 +49,7 @@ export function createUpdater(t: Strings, beforeInstall: () => Promise<void>) {
     // The installer starts inside quitAndInstall and force-kills every "Pika Chat" process within
     // ~2.6 s, the local server included, and its open files block the overwrite on Windows: stop the
     // server first.
+    installing = true;
     await beforeInstall();
     autoUpdater.quitAndInstall();
   });
