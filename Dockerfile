@@ -2,6 +2,7 @@ FROM docker.io/library/node:22-alpine AS deps
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 FROM docker.io/library/node:22-alpine AS builder
