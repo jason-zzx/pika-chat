@@ -439,6 +439,11 @@ export default function MessageList({
     // taller than the viewport) so container resizes stay exact.
     const spacer = container.clientHeight - userEl.offsetHeight - 48;
     spacerLeftRef.current = spacer;
+    // The reserve is sized from this height, so a container change already
+    // in this layout (the composer shrinking as the send clears its input)
+    // must not reach the ResizeObserver as a Δ as well: added on top, it
+    // pushes the sent message's top out of view by the composer shrink.
+    containerHeightRef.current = container.clientHeight;
     setSendTurn({ userId: tailUserId, spacer: Math.max(0, spacer) });
   }, [sendSignal, tailUserId]);
 
