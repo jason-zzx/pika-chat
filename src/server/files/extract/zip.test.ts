@@ -26,6 +26,13 @@ describe("archiveInflateFailure", () => {
     expect(await archiveInflateFailure(await deflatedZeros(2 * MIB), 4 * MIB)).toBeNull();
   });
 
+  it("refuses a buffer without the ZIP signature", async () => {
+    expect(await archiveInflateFailure(Buffer.from("\0PK\x03\x04"), MIB)).toMatchObject({
+      status: "failed",
+      error: "not a ZIP container",
+    });
+  });
+
   it("reports a corrupt archive instead of throwing", async () => {
     const corrupt = Buffer.concat([
       Buffer.from([0x50, 0x4b, 0x03, 0x04]),

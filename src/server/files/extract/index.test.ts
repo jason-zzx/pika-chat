@@ -41,6 +41,19 @@ describe("extractDocument", () => {
     expect(result.text).toContain("routed notes");
   });
 
+  it("refuses an office or ebook buffer that is not a ZIP before any parser runs", async () => {
+    // A leading NUL used to skip the archive bound, then reach a parser that
+    // reads the bytes after it anyway.
+    const shifted = Buffer.concat([Buffer.from([0]), buildDocx(["smuggled"])]);
+    expect(await extractDocument(shifted, DOCX_MEDIA_TYPE, "notes.docx")).toMatchObject({
+      status: "failed",
+      error: "not a ZIP container",
+    });
+    expect(
+      await extractDocument(Buffer.from("plain"), "application/epub+zip", "book.epub"),
+    ).toMatchObject({ status: "failed", error: "not a ZIP container" });
+  });
+
   it("routes epub to the ebook extractor", async () => {
     const result = await extractDocument(
       buildEpub([{ id: "c1", body: "<p>routed epub</p>" }]),
