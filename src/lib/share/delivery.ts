@@ -1,3 +1,5 @@
+import { truncateForHost } from "@/lib/truncate-for-host";
+
 /** How exported files and share links leave the page. Inside a native shell
  * only the `pikaNative` bridge counts: Android WebView has no Web Share and
  * Electron cannot rely on it. */
@@ -44,7 +46,11 @@ export async function shareLink(input: {
   url: string;
 }): Promise<void> {
   if (window.pikaNative) {
-    window.pikaNative.shareLink?.(input);
+    // The native hosts reject titles over 500 and drop the whole share.
+    window.pikaNative.shareLink?.({
+      ...input,
+      title: truncateForHost(input.title, 500),
+    });
     return;
   }
   await webShare(input);

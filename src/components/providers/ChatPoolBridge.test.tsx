@@ -157,6 +157,20 @@ describe("ChatPoolBridge reply notification", () => {
     );
   });
 
+  it("truncates a long topic title to the host limit", async () => {
+    setup({ hidden: true, focused: false });
+    vi.mocked(getTopic).mockResolvedValue({
+      ...sampleTopic,
+      title: `${"t".repeat(199)}😀tail`,
+    });
+    chatControl.onFinish?.({ isError: false });
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({ title: `${"t".repeat(199)}…` }),
+      ),
+    );
+  });
+
   it("releases native keep-alive on unmount", () => {
     const { unmount } = setup({ hidden: true, focused: false });
     noteSendStarted("t1");

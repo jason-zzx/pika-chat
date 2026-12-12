@@ -28,6 +28,35 @@ describe("assignZipNames", () => {
   });
 });
 
+describe("assignZipNames truncation", () => {
+  it("never splits a surrogate pair, so the link encoding cannot throw", () => {
+    const names = assignZipNames([
+      { url: "/api/files/1", filename: `${"a".repeat(119)}😀.png` },
+      { url: "/api/files/2", filename: `${"😀".repeat(200)}.png` },
+    ]);
+    for (const name of names.values()) {
+      expect(() => encodeURIComponent(name)).not.toThrow();
+      expect(Array.from(name).length).toBeLessThanOrEqual(120);
+      expect(name.endsWith(".png")).toBe(true);
+    }
+    expect(names.get("/api/files/1")).toBe(`${"a".repeat(116)}.png`);
+  });
+
+  it("keeps the extension of a long name", () => {
+    const name = assignZipNames([
+      { url: "/api/files/1", filename: `${"n".repeat(200)}.pdf` },
+    ]).get("/api/files/1");
+    expect(name).toBe(`${"n".repeat(116)}.pdf`);
+  });
+
+  it("truncates the whole name when its suffix is too long to be an extension", () => {
+    const name = assignZipNames([
+      { url: "/api/files/1", filename: `a.${"x".repeat(200)}` },
+    ]).get("/api/files/1");
+    expect(name).toBe(`a.${"x".repeat(118)}`);
+  });
+});
+
 describe("buildShareZip", () => {
   afterEach(() => vi.unstubAllGlobals());
 

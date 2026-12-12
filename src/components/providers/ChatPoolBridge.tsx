@@ -15,6 +15,7 @@ import { isDefaultTopicTitle } from "@/i18n/defaults";
 import { useActiveGenerations } from "@/hooks/use-active-generations";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { assistantTopicHref } from "@/lib/assistant-path";
+import { truncateForHost } from "@/lib/truncate-for-host";
 import { listTopicMessages } from "@/lib/api/chat";
 import { getTopic, waitForTopicTitle } from "@/lib/api/topic";
 import type { TopicDetail } from "@/lib/schemas/topic";
@@ -118,7 +119,11 @@ export default function ChatPoolBridge() {
         return;
       }
       window.pikaNative?.notify({
-        title: isDefaultTopicTitle(topic.title) ? tRoot("title") : topic.title,
+        // The hosts reject titles over 200 and would drop the notification.
+        title: truncateForHost(
+          isDefaultTopicTitle(topic.title) ? tRoot("title") : topic.title,
+          200,
+        ),
         body: isError ? tNotify("failed") : tNotify("finished"),
         path: assistantTopicHref(topic.assistantId, topicId),
       });
