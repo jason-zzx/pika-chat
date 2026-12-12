@@ -7,3 +7,5 @@ allowBuilds:
   unrs-resolver: false
 minimumReleaseAgeExclude:
   - '@types/node@22.20.7'
+patchedDependencies:
+  unpdf@1.9.1: patches/unpdf@1.9.1.patch
