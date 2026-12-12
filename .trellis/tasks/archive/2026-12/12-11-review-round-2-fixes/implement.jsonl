@@ -1,0 +1,15 @@
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Extraction bounds, direct upload states, cancel/hold and sweep rules (D1.1-D1.3)"}
+{"file": ".trellis/spec/backend/provider-configs.md", "reason": "Model metadata catalog fill and hydration (D1.5), output token fields (D3.3)"}
+{"file": ".trellis/spec/backend/temporary-chat.md", "reason": "Temporary topic purge and title route rules (D1.4, D3.5)"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "Guest quotas and CLIENT_IP_HEADER contract (D1.4, D2.1)"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Better Auth configuration rules (D2.1)"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Persisted parts, checkpoints and replay (D2.2)"}
+{"file": ".trellis/spec/backend/chat-message-translation.md", "reason": "Translation model call contract (D3.3)"}
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "ZIP export naming (D3.4)"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend test and lint conventions"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Header band and safe-area border rule (D2.3)"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "AppShell safe-area padding contract (D2.3)"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "Mutation hook conventions (D3.2)"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend test and lint conventions"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Desktop temp dirs, updater flow, release workflow (D2.4, D2.5, D3.6)"}
+{"file": ".trellis/tasks/12-11-review-round-2-fixes/research/pdf-bomb.md", "reason": "Chosen bounded PDF extraction approach and measurements (D1.1)"}
