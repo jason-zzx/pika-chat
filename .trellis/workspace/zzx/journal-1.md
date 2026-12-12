@@ -1596,3 +1596,36 @@ Re-verified all 17 P3 review items (ZIP '?' was already sanitized; '#' and unbal
 ### Status
 
 [OK] **Completed**
+
+
+## Session 60: Second full-project review: 18 fixes
+<!-- trellis-session: v=2 fp=64ff8bbb56ac3dfb -->
+
+**Date**: 2026-12-12
+**Task**: Second full-project review: 18 fixes
+**Branch**: `fix/review-round-2`
+
+### Summary
+
+Ran a second full-project bug review (six parallel area reviews, every finding re-verified by reading code) and confirmed 18 defects; corrected one review claim (Next fills a missing x-forwarded-for with the socket address, so direct exposure has per-client buckets; D2.1 downgraded to P2). Planned task 12-11-review-round-2-fixes with user decisions: CLIENT_IP_HEADER in every mode, kept out of README/.env.example; step-start for new turns only; Docker push waits for every build; reasoning timer survives topic switches only; PDF bound option A. PDF research (prototypes under memory caps after an earlier agent took the machine down via tmpfs): pdf.js decodes Flate through native DecompressionStream and /Contents arrays in parallel, so per-stream caps, raw pre-scans and worker resourceLimits all fail; chose a pnpm patch on unpdf 1.9.1 debiting one process-global 100 MiB budget in both decode paths, serialized sequential extraction stopping at MAX_EXTRACTED_CHARS (measured no slower; long PDFs faster). Implemented by four parallel Sonnet agents, checked by Opus (fixed D3.6 reconnect via the shell, D3.4 long-suffix names, early budget stop), ponytail pass (-11 lines). Specs updated in 16 files. Final: typecheck/lint clean, 1997/1997 tests, desktop typecheck + 10/10, pnpm build standalone. Not verified at runtime: Docker build, D2.3 on device, D3.6 in Electron, D2.4 until next tag. Patch file is ~790 KB (whole minified line); kept pnpm patch by user choice.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2965f7c` | fix(files): bound PDF extraction with a decoded-size budget |
+| `4de61c1` | fix(files): refuse non-ZIP office files and hold deletes while a POST policy is live |
+| `ff5c940` | fix(docker): default attachment storage to the data volume |
+| `90822f2` | fix(ai): persist step boundaries, share the catalog fetch, cap translation output |
+| `f2a4bf9` | fix(demo): drop the uncounted title POST and rate-limit on CLIENT_IP_HEADER in every mode |
+| `62df5be` | fix(chat): skip temporary topics with an active turn in the idle purge |
+| `9392b3b` | fix(chat): keep the reasoning timer across a remount |
+| `22fd3a8` | fix(ui): keep the top safe-area at md and wider, one preference save at a time |
+| `1ae4df6` | fix(share): code-point-safe ZIP names and host-sized native titles |
+| `30701e3` | fix(native): per-user desktop temp dirs and local mode after a failed update |
+| `28b22eb` | ci(release): push the image only with a matching version and every build |
+| `16cea25` | docs(spec): record round-2 review fix contracts |
+
+### Status
+
+[OK] **Completed**
