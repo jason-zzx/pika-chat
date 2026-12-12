@@ -94,6 +94,38 @@ describe("ModelPreferencesScreen", () => {
     });
   });
 
+  it("disables every picker while a save is in flight", async () => {
+    let finishSave: () => void = () => undefined;
+    vi.mocked(updateModelPreferences).mockReturnValue(
+      new Promise((resolve) => {
+        finishSave = () => resolve({});
+      }),
+    );
+    renderScreen();
+
+    const triggers = await screen.findAllByRole("button", {
+      name: "Select a model",
+    });
+    await vi.waitFor(() => expect(triggers[0]).toBeEnabled());
+    fireEvent.click(triggers[0] as HTMLElement);
+    fireEvent.click(await screen.findByText("gpt-4o"));
+
+    await vi.waitFor(() => {
+      for (const trigger of screen.getAllByRole("button", {
+        name: /Select a model|gpt-4o/,
+      })) {
+        expect(trigger).toBeDisabled();
+      }
+    });
+
+    finishSave();
+    await vi.waitFor(() => {
+      expect(
+        screen.getAllByRole("button", { name: "Select a model" })[0],
+      ).toBeEnabled();
+    });
+  });
+
   it("shows the stored preferences in the pickers", async () => {
     vi.mocked(getModelPreferences).mockResolvedValue({
       chat: { providerConfigId: "cfg-own", modelId: "local-llama" },

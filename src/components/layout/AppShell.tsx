@@ -45,9 +45,12 @@ export default function AppShell({
             themePreference={themePreference}
           />
           {/* The desktop sidebar is always visible (collapsible="icon") and pads
-            the left inset itself; only the mobile layout pads it here. The top
-            inset is a --sidebar border so InsetHeader's band runs under the status bar. */}
-          <SidebarInset className="min-h-0 overflow-hidden border-t-[length:env(safe-area-inset-top)] border-t-sidebar pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pl-0 md:group-data-[chrome=desktop]/sidebar-wrapper:mt-0! md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0">
+            the left inset itself; only the mobile layout pads it here. Below md
+            the top inset is a --sidebar border so InsetHeader's band runs under
+            the status bar; from md up the inset floats with an m-2 margin, whose
+            top grows by the inset so the --sidebar wrapper fills the status bar
+            like the sidebar panel does. The desktop shell has no inset (mt-0!). */}
+          <SidebarInset className="min-h-0 overflow-hidden border-t-[length:env(safe-area-inset-top)] border-t-sidebar pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pl-0 md:group-data-[chrome=desktop]/sidebar-wrapper:mt-0! md:peer-data-[variant=inset]:mt-[calc(env(safe-area-inset-top)+0.5rem)] md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0">
             {user.isGuest ? <DemoBanner /> : null}
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {children}
