@@ -91,6 +91,13 @@ height):
   reply out of view. `spacerLeftRef` stores the **unclamped** value (the send
   effect no longer floors it), so a sent message taller than the keyboard-open
   viewport gets the exact reserve back when the viewport grows.
+- The send effect sizes the reserve from the live `clientHeight` and must
+  set `containerHeightRef` to that same height. The send commit also clears
+  the composer (draft, chips, quote), so the container can already be taller
+  when the effect measures it; without the resync the observer later applies
+  that growth as Δ on top of a reserve that already includes it, and the
+  sent message's top lands above the viewport by the composer shrink (long
+  multi-line drafts lose up to ~120px).
 - A view that sat at the bottom is re-landed there: the follow branch
   (`pinned && follow`) **or** a measured pre-resize distance-to-bottom
   `< BOTTOM_THRESHOLD` (`scrollHeight − prevScrollTopRef − old height`, read
