@@ -90,12 +90,20 @@ Below `md` only (`max-md:bg-sidebar max-md:border-sidebar-border`),
 `InsetHeader` sits on the sidebar surface: the sidebar is off-canvas there, so
 this band is what carries the preset. From `md` up it stays the plain panel
 header — the visible sidebar frame already carries the preset. Its actions
-hover with `bg-sidebar-accent` at every width. `AppShell` gives `SidebarInset`
-its top safe-area inset as a `--sidebar` border
+hover with `bg-sidebar-accent` at every width. Below `md`, `AppShell` gives
+`SidebarInset` its top safe-area inset as a `--sidebar` border
 (`border-t-[length:env(safe-area-inset-top)]`) instead of padding, so the band
 continues under the Android shell's edge-to-edge status bar; every mobile app
 page opens with an `InsetHeader` (chat views, and the settings layout's
-`md:hidden` one).
+`md:hidden` one). From `md` up that border cannot carry the inset:
+`md:peer-data-[variant=inset]:border` (later and more specific) resets every
+side to 1px, which put `InsetHeader` under the status bar on landscape phones
+and tablets. There the floating inset's `m-2` top margin grows instead,
+`md:peer-data-[variant=inset]:mt-[calc(env(safe-area-inset-top)+0.5rem)]`, so
+the `--sidebar` wrapper fills the status-bar area like the sidebar panel's own
+`pt-[env(safe-area-inset-top)]`. The desktop shell keeps
+`md:group-data-[chrome=desktop]/sidebar-wrapper:mt-0!` (its inset is 0 and the
+card sits flush under the titlebar).
 
 ## Preference persistence
 

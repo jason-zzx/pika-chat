@@ -55,13 +55,18 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
     active session and shell cleanup.
 - **No auto-titling**: `prepareSendTurn` and `prepareRegenerateTurn` set
   `titleCandidate = false` when creating or targeting a temporary topic;
-  `titleTopicFromFirstMessage` returns early when `topic.temporary` is true.
+  `titleTopicFromFirstMessage` (called only by the runner's title task — there
+  is no title POST route) returns early when `topic.temporary` is true.
 - **24h idle sweep**: `purgeIdleTemporaryTopics(now)` finds
-  `temporary = true AND updated_at < now - 24h` across all users and deletes
-  each via shared `deleteTopicCore` (re-checking `temporary = true` and the
-  cutoff inside the immediate transaction, marking generations target-deleted,
-  deleting the row, aborting the local producer, and releasing unreferenced
-  attachment files).
+  `temporary = true AND updated_at < now - 24h AND NOT EXISTS` a
+  `chat_generations` row for the topic in `queued` / `running` / `stopping`,
+  across all users, and deletes each via shared `deleteTopicCore` (re-checking
+  the same predicate inside the immediate transaction, marking generations
+  target-deleted, deleting the row, aborting the local producer, and releasing
+  unreferenced attachment files). `topics.updated_at` moves only at creation
+  and at a turn's finalization (`acceptTurn` never touches it), so a turn that
+  outlives the cutoff would otherwise be aborted mid-run; the first hourly run
+  after it finalizes re-evaluates the topic.
 - **Web URL-less lifecycle**:
   - Temporary chats stay on the current draft URL (`/` or `/assistant/:a`):
     `ChatView` skips `window.history.replaceState` and
@@ -98,7 +103,6 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
 |---|---|
 | `PATCH /api/topics/:id` (rename) on temporary topic | 404 `topic.notFound` |
 | `PATCH /api/topics/:id/favorite` on temporary topic | 404 `topic.notFound` |
-| `POST /api/topics/:id/title` on temporary topic | 200 no-op (default title preserved, no LLM call) |
 | Direct `GET /assistant/:a/:t` for temporary topic | 307 redirect to `/assistant/:a` |
 | `DELETE /api/topics/:id` already deleted by page or shell | 404 treated as success by best-effort / shell callers |
 
@@ -107,9 +111,10 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
 - Good: toggle temporary on `/` or `/assistant/:a` → send multi-turn messages
   with attachments → URL stays on draft route, sidebar/search/counts stay
   clean → reload lands cleanly on an empty draft and deletes the topic + files.
-- Base: user sends a follow-up on a temporary chat (refreshing `updatedAt`);
-  hourly sweep keeps temporary topics active within 24h and removes those idle
-  for >24h together with unreferenced files.
+- Base: user sends a follow-up on a temporary chat (its finalization refreshes
+  `updatedAt`); hourly sweep keeps temporary topics active within 24h, skips
+  one whose turn is still queued/running/stopping, and removes those idle for
+  >24h together with unreferenced files.
 - Bad: promoting a temporary chat to `/assistant/:a/:t` via `history.replaceState`
   — reload races `GET /assistant/:a/:t` against the `keepalive` `DELETE` and
   strands the user on a 404 / load-failed view, while leaking an ephemeral id
@@ -119,14 +124,16 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
 
 - `topic.service.integration.test.ts`: list/favorites exclusion, rename &
   favorite 404, `purgeIdleTemporaryTopics` removes >24h with files and keeps
-  <24h and normal topics.
+  <24h and normal topics, and skips a stale topic with an active generation
+  until that generation ends.
 - `search.service.integration.test.ts`: excludes temporary topics from both
   title and message search.
 - `assistant.service.integration.test.ts`: excludes temporary topics from
   `topicCount`.
 - `generation-runner.integration.test.ts`, `generation-turn.test.ts`,
   `title.service.test.ts`: no auto-titling across initial send, follow-up,
-  regenerate, or direct title endpoint; `sendRequestHash` distinction.
+  regenerate, or a direct `titleTopicFromFirstMessage` call;
+  `sendRequestHash` distinction.
 - `import-postgres.test.ts`: v0.4.2 PostgreSQL import skips `topics.temporary`
   and defaults imported rows to `0`.
 - `page.test.ts`, `TemporaryTopicGuard.test.tsx`, `ChatView.test.tsx`,

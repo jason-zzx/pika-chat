@@ -179,7 +179,10 @@ share paths avoids a general open-redirect parser.
   caches the environment).
 - `src/lib/share/return-path.test.ts` (`//evil`, `/s/a/b`, absolute URLs,
   `/settings`, query strings rejected); `export-zip.test.ts` (naming +
-  real archive contents); `image-card.test.ts` (scale bounds).
+  real archive contents, emoji names never split, long names keep the
+  extension, an over-long suffix truncates the whole name);
+  `delivery.test.ts` (native `shareLink` title truncated to 500);
+  `image-card.test.ts` (scale bounds).
 
 ### 7. Wrong vs Correct
 
@@ -219,7 +222,7 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
 |---|---|---|
 | Copy / `.md` | `sharesToMarkdown({ …, fileHref })` | `fileHref = absoluteFileHref(origin)` → `${origin}/api/files/<id>` |
 | `.html` | `HtmlExportHost` → `serializeExportHtml` | width 960, live components, buttons stripped |
-| ZIP | `export-zip.ts` `buildShareZip` | `<title>.md` + `files/`; `assignZipNames` sanitizes and dedupes case-insensitively (`a.png`, `a (2).png`); Markdown links `files/<encodeURIComponent(name)>` with `(`/`)` → `%28`/`%29` (`encodeURI` left `#`, and an unbalanced paren ends a Markdown link); bytes via `${url}?relay=1`; `jszip` imported dynamically |
+| ZIP | `export-zip.ts` `buildShareZip` | `<title>.md` + `files/`; `assignZipNames` sanitizes, truncates and dedupes case-insensitively (`a.png`, `a (2).png`). Truncation counts **code points** (`Array.from`), never UTF-16 units: a split surrogate pair made `encodeURIComponent` throw `URIError` and failed the whole export. Names over 120 code points keep their extension (stem cut to `120 − extension`); a suffix too long to fit (≥ 120 units from the last dot) is not an extension, and the whole name is cut to 120; Markdown links `files/<encodeURIComponent(name)>` with `(`/`)` → `%28`/`%29` (`encodeURI` left `#`, and an unbalanced paren ends a Markdown link); bytes via `${url}?relay=1`; `jszip` imported dynamically |
 | Image card | `ImageCardHost` → `ExportResultDialog` (with `previewUrl`) | 480 CSS px, `SharedConversation variant="card"` (no date, "Pika Chat" footer, no link / QR), `modern-screenshot` `domToCanvas` with explicit `width` / `height`, PNG encoded in `encode-png.worker.ts`; `imageCardScale(h) = min(2, √(16 777 216 / (480·h)), 32 767 / h)`, `< 1` → "too long" toast |
 
 - **Export stage** (`ExportStage.tsx`): both hosts render inside a fixed,
@@ -269,7 +272,9 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
 - **Delivery** (`src/lib/share/delivery.ts`): `saveBlob(name, blob)` (native
   `saveFile` when present, else `<a download>`), `canShareLink` / `shareLink`,
   `canShareFile` / `shareFile`. Inside a native shell only `pikaNative` methods
-  count (see `guides/native-shell.md`); in browsers `navigator.share` /
+  count (see `guides/native-shell.md`); `shareLink` passes the title through
+  `truncateForHost(title, 500)` first, because both hosts reject a longer title
+  and drop the whole share (topic titles have no length limit). In browsers `navigator.share` /
   `navigator.canShare({ files })`. `AbortError` (sheet dismissed) is swallowed.
   `navigator.share` needs a fresh user activation, so file sharing is offered
   only from a dialog shown **after** generation (`ExportResultDialog`: image
