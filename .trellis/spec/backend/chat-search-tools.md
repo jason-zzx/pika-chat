@@ -119,7 +119,10 @@ parts → UI — change them together.
   (retained-versions contract), and converting such a part yields a
   tool-call with no matching tool result — strict vendors then 400 every
   follow-up turn, permanently wedging the topic. Never call bare
-  `convertToModelMessages` in a streaming route.
+  `convertToModelMessages` in a streaming route. Step order on replay depends
+  on the persisted `step-start` parts (see
+  [Chat Generation Lifecycle](./chat-generation-lifecycle.md) "Current state,
+  persistence and cancellation").
 - **Source numbering + citation instruction** (R14): `buildSearchTools`
   owns a per-request counter shared by both tools via
   `createSourceNumbering().inOrder()`, ordering `num` assignment by

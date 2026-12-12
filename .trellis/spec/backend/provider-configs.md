@@ -205,6 +205,44 @@ turned on with an empty list. Without overrides the row stays
 wins over the catalog and marks `metadataSource: "user"`; untouched fields
 keep catalog values and the untouched row keeps its non-user source.
 
+## models.dev catalog fetch (`loadCatalog`)
+
+Every catalog fill goes through `loadCatalog` (`src/server/ai/model-catalog.ts`,
+`GET https://models.dev/api.json`, `FETCH_TIMEOUT_MS` 20 s). That includes
+`hydrateUnsourcedModels`, which `resolveAvailableModels` and the provider
+list run on every call. Models the catalog never knows (ollama, vLLM,
+llama.cpp…) stay `metadataSource: "default"` and are re-hydrated each time, so
+the fetch is on the hot path of sends (resolved twice before admission),
+`/api/models`, `/api/providers`, title, translation, assistant and preference
+saves.
+
+### Contract
+
+- Success is cached for `CACHE_TTL_MS` (24 h).
+- A failure (network, timeout, non-2xx, unparseable body) is memoized in the
+  same `cache` as `{ fetchedAt, catalog: null }`, whose TTL is
+  `CATALOG_RETRY_MS` (15 min) instead of 24 h: `loadCatalog` returns `null`
+  without fetching until then. A `null` catalog means every lookup misses —
+  the same fill as an unknown model.
+- Concurrent callers share one in-flight fetch (`inflight`, cleared in
+  `finally`).
+- `hydrateUnsourcedModels` fills all its targets with one
+  `fillMetadataForModelIds(ids)` call (one catalog load per batch), never one
+  `fillMetadataForModelId` per row.
+- `resetModelCatalogCache()` clears the cache (success or failure) and the
+  in-flight promise (tests).
+- Why: before this, only success was cached and each `default` model awaited
+  its own fetch in sequence; with models.dev unreachable, three such models
+  added ~60 s to every resolution and ~120 s before a send was admitted.
+  Residual (accepted): the first request after each retry window can still wait
+  one `FETCH_TIMEOUT_MS`.
+
+### Tests
+
+`model-catalog.test.ts` "catalog failure memo": one failing fetch shared by
+concurrent batch and single lookups, no new fetch inside the window, a
+successful fetch after it.
+
 ## Image-only output (`outputModalities`)
 
 Landed with `11-27-image-gen-fixes`. `outputModalities` decides the execution

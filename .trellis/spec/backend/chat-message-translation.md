@@ -46,11 +46,17 @@ message **version row** (versions are independent, per
 - The translation model is one-shot `generateText` with the caller's
   `translation` model preference when set (`resolveModelPreference`, see
   [model-preferences.md](./model-preferences.md)), else the client-supplied
-  pair in the request body (same pattern as title generation); with neither
+  pair in the request body; with neither
   the request 400s `model.notAvailable`. It is not a chat turn — so it does
   **not** assemble instructions through `buildChatInstructions`. The prompt demands
   output-only translation, markdown/code-block preservation, and a verbatim
   return when the source is already in the target language.
+- The call carries the same output cap a chat turn with that model and actor
+  would: `maxOutputTokens: resolvedMaxOutputTokens(handle.selected,
+  actor.isGuest)` — `min(outputTokens, contextTokens)`, further capped at
+  `DEMO_MAX_OUTPUT_TOKENS` for a guest. `handle.selected` is the
+  `AvailableModel` entry `createChatModelHandle` already matched (the handle
+  returns it), so the pair is not resolved twice.
 - `listTopicMessages` → `metadataFromRow` exposes `translations` for **both**
   roles (see the metadata spec), so the block survives reload and locale
   switches of the UI chrome do not affect it.
@@ -85,7 +91,8 @@ message **version row** (versions are independent, per
 - `languages.test.ts`: exactly 8 entries, codes in sync with the zod enum.
 - `translation.service.integration.test.ts`: cache hit calls `generateText`
   once total, multi-language merge, sibling version untouched, ownership 404,
-  empty text, provider-error mapping.
+  empty text, provider-error mapping, `maxOutputTokens` = the model's limit
+  for a member and the demo cap for a guest.
 - `MessageItem.test.tsx`: persisted translation block renders with its language
   label and markdown; collapse/expand (body hidden, `aria-expanded` flips,
   language label stays, two languages independent); the in-flight placeholder

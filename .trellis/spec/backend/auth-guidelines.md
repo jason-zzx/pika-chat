@@ -119,6 +119,26 @@ user. Existing chat SSE responses are authorized on connection only, without
 periodic session checks; revocation rejects new requests/reconnects but need not
 close a previously authorized stream. See [Chat Generation Lifecycle](./chat-generation-lifecycle.md).
 
+## Client IP for rate limits
+
+Better Auth keys its rate limits (sign-in and two-factor: 3 per 10 s) and the
+demo guest IP cap on the client IP. `createAuthInstance()` sets
+`advanced.ipAddress.ipAddressHeaders = [CLIENT_IP_HEADER]` **whenever
+`CLIENT_IP_HEADER` is set, in every mode**; demo mode only makes it required
+(boot check in `src/instrumentation.ts`). Unset, Better Auth reads
+`x-forwarded-for`: Next fills a missing XFF with the socket address, so a
+directly exposed app still gets per-client buckets, but a client-sent XFF is
+kept (rotating it bypasses the limits) and a proxy that does not forward XFF,
+or a multi-hop chain (Better Auth returns null for ≥ 2 entries), puts every
+client in one bucket. The header must be a single value the proxy overwrites
+(see [Demo Mode](./demo-mode.md) operator notes). Like the rest of demo mode's
+settings it stays out of `README*` and `.env.example`; this spec and
+`demo-mode.md` are its only documentation.
+
+Tests: `client-ip-header.integration.test.ts` (demo off) — set, `getIP`
+returns the configured header's value over a conflicting XFF; unset, Better
+Auth's default (XFF) is kept.
+
 ## Disabled paths
 
 `disabledPaths` in `src/server/auth/index.ts` makes each listed path a

@@ -49,6 +49,13 @@ getFileStorage(): FileStorage          // singleton; S3-compatible when S3_BUCKE
 extractDocument(buffer: Buffer, mediaType: string, filename?: string): Promise<ExtractionResult>
 // ExtractionResult = { status: "ok" | "empty" | "failed"; text: string; truncated: boolean; error?: string }
 
+// extract/zip.ts — run by extractDocument before every office/ebook parser
+archiveInflateFailure(buffer: Buffer, maxBytes = 100 MiB): Promise<ExtractionResult | null>
+  // null = a ZIP within the bound; `failed` for a non-ZIP buffer, an overflow, or a corrupt archive
+
+// extract/pdf.ts — see "Scenario: PDF inflate budget" below
+extractPdf(buffer: Buffer): Promise<ExtractionResult>   // queued: one PDF extraction at a time
+
 // ai/attachments.ts
 resolveAttachmentsForModel(
   messages: ChatUIMessage[],
@@ -96,7 +103,7 @@ presignFile({ filename, mediaType, sizeBytes }, actor): Promise<{ fileId, post }
   // type, per-file limit, quota and guest upload unit against the DECLARED size;
   // inserts a `pending` row reserving sizeBytes, signs an exact-size POST policy
 completeFile({ fileId }, actor): Promise<UploadedFile>
-  // pending: reads the real bytes, rejects + cleans up oversize / size mismatch,
+  // pending: reads the real bytes, rejects a size mismatch (removeFileOrHold),
   //   marks `complete`, extracts, returns the POST /api/files shape
   // complete: returns the stored row as-is (idempotent: no read, no quota, no counter)
   // cancelled: 404 file.notFound
@@ -155,7 +162,14 @@ proxied body and truncates it at `proxyClientMaxBodySize` (10 MB).
 its 100 MiB default. The parsers inflate whole entries and only
 truncate text afterwards, so a ~1 MB zip bomb would otherwise exhaust the heap
 and kill the process. A corrupt archive is reported as `failed`, not thrown.
-The epub spine is de-duplicated so a repeated chapter is parsed once.
+The bound **fails closed**: a buffer without the `PK\x03\x04` signature is
+`failed` ("not a ZIP container") before any parser sees it. `office` and
+`ebook` are only docx/xlsx/pptx/epub, all ZIP, so nothing legitimate is lost;
+letting a non-ZIP buffer pass skipped the bound, and JSZip (inside mammoth)
+accepts prepended bytes, so `"\0" + bomb.docx` inflated 300 MB. The
+per-extractor `isZipContainer` checks stay for direct extractor calls.
+The epub spine is de-duplicated so a repeated chapter is parsed once. PDFs have
+their own bound — see "Scenario: PDF inflate budget" below.
 
 ```json
 { "id": "…", "url": "/api/files/<id>", "filename": "report.pdf",
@@ -275,7 +289,10 @@ provider-delete retry queue. Guests spend their daily `upload` unit at
 
 **Upload state (`files.upload_state`).** Every write path except presign
 inserts `complete` (the column default). Direct uploads move
-`pending → complete` (complete) or `pending → cancelled` (delete). Only
+`pending → complete` (complete) or `pending → cancelled` (delete, or a
+size-mismatched complete while the policy lives); with direct access on, a
+`complete` row younger than the policy also moves to `cancelled` when it is
+deleted (the hold below). Only
 `complete` rows are readable: `getFilesForActor` / `getFileForActor` filter on
 it, so `GET /api/files/[id]` and `resolveOwnedFileParts` (send, edit,
 image-reference) answer `file.notFound` for unverified bytes — and a cancelled
@@ -286,7 +303,7 @@ state.
 | State | `size_bytes` | Listed | complete | DELETE |
 |---|---|---|---|---|
 | `pending` | declared size (reserved) | yes | finalizes (real size must equal declared) | → `cancelled`, size kept, row **and object** kept for the sweep; 204 |
-| `complete` | real size | yes | returns the stored row; no read, quota, counter, or deletion | 409 if referenced, else object → row → provider copies |
+| `complete` | real size | yes | returns the stored row; no read, quota, counter, or deletion | 409 if referenced; else `removeFileOrHold`: direct on and `createdAt` within `PRESIGN_EXPIRES_SEC` → `cancelled` (held), otherwise object → row → provider copies |
 | `cancelled` | declared size, counted only during the hold | no | 404 `file.notFound` | 204 no-op |
 
 **Why a cancelled row keeps its bytes:** the S3 policy cannot be revoked, so
@@ -295,6 +312,21 @@ the row. Releasing the quota at cancel time let presign → DELETE → POST stor
 any number of uncounted objects. The hold covers the policy lifetime plus the
 same again for an upload already in flight at expiry; after it `usageBytes`
 drops the row and the sweep may delete object + row.
+
+**Removing a file that a live policy created holds it too.** The policy's
+conditions are only bucket, key and exact size, so presign → POST → complete →
+DELETE → POST with the same policy used to land an object with no row: never
+counted by `usageBytes`, never found by the sweep, repeatable without bound.
+`removeFileOrHold(file)` (`file.service.ts`) is the single removal step for
+`deleteFile`'s complete branch, `deleteFilesIfUnreferenced`, and
+`completeFile`'s size-mismatch rejection: with `isS3DirectAccessEnabled()` and
+`now − createdAt < PRESIGN_EXPIRES_SEC` it sets `upload_state = 'cancelled'`
+(row and object kept) and returns `false`; otherwise it deletes the object,
+then the row, and returns `true`. Callers run `deleteProviderFileReferences`
+only on `true` — a held file's provider copies go with the sweep. Accepted
+trade-off: a file deleted within 15 min of its upload leaves the list at once
+but its size stays counted until 30 min after the upload. Relay mode (no POST
+policy exists) and older files are removed immediately.
 
 The orphan sweep takes unreferenced rows older than the 24 h TTL in every
 state, plus `cancelled` rows past the hold, deleting the object first (a late
@@ -344,6 +376,10 @@ persisted message part references it.
 **Environment**: storage backend is selected by env. With no `S3_*`
 variables, `FILE_STORAGE_DIR` (optional, default `.data/files`) selects local
 disk and the production compose file must mount a persistent volume there.
+The Docker image sets `FILE_STORAGE_DIR=/data/files` beside
+`DATABASE_PATH=/data/files/pika-chat.db`, both on the volume mountpoint it
+prepares; without it a plain `docker run` (the compose files set it) wrote
+attachments to `/app/.data/files` in the container layer.
 Setting `S3_BUCKET` switches to S3-compatible object storage (`S3_ENDPOINT`, `S3_REGION` default `us-east-1`, `S3_ACCESS_KEY_ID` /
 `S3_SECRET_ACCESS_KEY`); a custom `S3_ENDPOINT` automatically switches
 requests to path-style URLs, which is what MinIO/RustFS-style endpoints on a
@@ -408,7 +444,7 @@ a hard error, not a degraded text part.
 | presign: missing / non-positive / non-integer `sizeBytes` | `VALIDATION_FAILED` | 400 | `validation.failed` |
 | presign: guest over `DEMO_DAILY_UPLOADS` | `RATE_LIMITED` | 429 | `demo.uploadLimit`, no row |
 | direct upload never landed (object missing at complete) | `NOT_FOUND` | 404 | `file.uploadFailed` |
-| direct upload landed with a size other than the declared one (policy bypassed; presign already held the declared size to the limit) | `VALIDATION_FAILED` | 400 | `file.uploadFailed`, object **and** row removed |
+| direct upload landed with a size other than the declared one (policy bypassed; presign already held the declared size to the limit) | `VALIDATION_FAILED` | 400 | `file.uploadFailed`; row held as `cancelled` while the policy lives, else object **and** row removed |
 | complete on a `cancelled` row | `NOT_FOUND` | 404 | `file.notFound` |
 | `GET /api/files/[id]` or a message part naming a `pending` / `cancelled` row | `NOT_FOUND` | 404 | `file.notFound` |
 | unsupported media type / no file field | `VALIDATION_FAILED` | 400 | `file.unsupportedType` |
@@ -438,7 +474,10 @@ a hard error, not a degraded text part.
 
 - `extract/*` unit + fixtures: text-layer PDF, scanned PDF (`empty`), encrypted
   PDF (`failed`), docx with a table (assert a GFM `| --- |` row), xlsx (CSV per
-  sheet), text truncation flag.
+  sheet), text truncation flag; `zip.test.ts` / `index.test.ts`: a buffer
+  without the ZIP signature (`"\0" + docx`, a plain-text "epub") is `failed`
+  "not a ZIP container" before any parser runs. PDF bombs: see the PDF
+  inflate budget scenario.
 - `attachments.test.ts`: four categories × advertised/not-advertised matrix;
   assert the input messages are not mutated; `empty` only raises
   `file.noTextLayer` for pdf/office (an empty `.txt` passes through).
@@ -511,6 +550,164 @@ return { ...result, text: sanitizeExtractedText(result.text) };
 
 ---
 
+## Scenario: PDF inflate budget (vendor patch on unpdf)
+
+### 1. Scope / Trigger
+
+Any change to `src/server/files/extract/pdf.ts`, an `unpdf` version bump,
+`patches/unpdf@1.9.1.patch`, the `patchedDependencies` entry in
+`pnpm-workspace.yaml`, or the Dockerfile `deps` stage. pdf.js (bundled in
+`unpdf/dist/pdfjs.mjs`) decodes every stream whole with no size cap and has no
+option or hook to add one: a 1.5 MB one-page PDF inflated 1.5 GB (4.8 GB RSS,
+event loop blocked 5.2 s), and a bomb at the 20 MiB upload limit OOM-kills the
+process. Reachable by members and demo guests through `POST /api/files`,
+`completeFile` and conversation import (`extractAndCache`). Evidence and
+rejected options: task `12-11-review-round-2-fixes`, `research/pdf-bomb.md`.
+
+### 2. Signatures
+
+```ts
+// pnpm-workspace.yaml
+patchedDependencies:
+  unpdf@1.9.1: patches/unpdf@1.9.1.patch   // ~790 KB: the bundle is a few very long
+                                           // lines, so the one hunk carries whole lines
+
+// extract/pdf.ts
+declare global { var __pikaPdfInflateBudget: number | undefined }  // remaining decoded bytes
+const PDF_INFLATE_BUDGET_BYTES = 100 * 1024 * 1024;               // same as the archive bound
+extractPdf(buffer: Buffer): Promise<ExtractionResult>              // chained on a module-level queue
+```
+
+### 3. Contracts
+
+- **Two debit points in the patch** (`dist/pdfjs.mjs`), each throwing
+  `Error("PDF inflates beyond the extraction limit")` once
+  `(globalThis.__pikaPdfInflateBudget -= n) < 0`:
+  - native Flate path, `asyncGetBytesFromDecompressionStream`: every
+    `DecompressionStream` chunk debits `e.byteLength` in the
+    `for await (let e of n)` loop before it is pushed. pdf.js collects the
+    whole stream there (and decodes a `/Contents` array's streams in parallel),
+    never passing through `ensureBuffer`;
+  - sync pure-JS path, `DecodeStream.ensureBuffer`: debits the growth
+    `n - t.byteLength` before `new Uint8Array(n)`. LZW, RunLength,
+    ASCIIHex/85, predictors, decryption and the native path's fallback all
+    land here.
+
+  Every decoded byte — any filter, after decryption — debits one budget.
+- **Global contract.** Only `extractPdf` writes
+  `globalThis.__pikaPdfInflateBudget`: 100 MiB before `getDocumentProxy` (xref
+  and object streams count too), `undefined` again once the outcome is read.
+  Unset, `undefined - n` is `NaN` and `NaN < 0` is false, so any other pdf.js
+  use in the process is unaffected.
+- **Serialized.** The budget is process-global, so `extractPdf` chains each
+  call on a module-level promise; concurrent PDF extractions queue (a bomb must
+  not exhaust its neighbour's budget). This is the only cost: extractions no
+  longer overlap.
+- **Sequential pages, early stop.** Pages are read one at a time
+  (`pdf.getPage(n)` → `getTextContent()`, items joined with `hasEOL` newlines,
+  pages trimmed, empty pages skipped, joined with a blank line) instead of
+  unpdf's `extractText`, which loads every page with `Promise.all`. The loop
+  stops once the joined length passes `MAX_EXTRACTED_CHARS` (100 000; the text
+  is truncated there anyway) or the budget is already negative.
+  `pdf.loadingTask.destroy()` runs in `finally`. Sequential reading measured as
+  fast as the old parallel read (300 pages: 209 vs 203 ms) and the early stop
+  makes long PDFs faster.
+- **The post-check decides, not the throw.** After the loop a negative budget
+  returns `extractionFailure("PDF inflates beyond the extraction limit")`
+  whatever pdf.js returned: pdf.js catches the native-path throw (falling back
+  to the sync path) and `ignoreErrors` may swallow the sync throw as a
+  truncated page. Any other error → `failed` with its message; no text →
+  `empty`. Measured on the prototype: every bomb variant refused at ≤ 247 MB
+  RSS, ≤ 0.7 s, ≤ 232 ms event-loop lag.
+- **Docker.** The `deps` stage copies `patches/` with `package.json`,
+  `pnpm-lock.yaml` and `pnpm-workspace.yaml` before
+  `pnpm install --frozen-lockfile`; without it the install cannot apply the
+  patch.
+- **Upgrading unpdf.** The patch is keyed to the exact version and matches
+  minified text, so pnpm refuses to install once unpdf changes (unused or
+  non-applying patch). Regenerate it: `pnpm patch unpdf@<new>`, re-apply both
+  debit points in `dist/pdfjs.mjs` (find the `for await` chunk loop in
+  `asyncGetBytesFromDecompressionStream` and `ensureBuffer`'s
+  `new Uint8Array(n)`), `pnpm patch-commit`, update the `patchedDependencies`
+  key and the comment on `__pikaPdfInflateBudget`, then run
+  `pdf-bomb.test.ts` and a Docker build. Never drop the patch to get an upgrade
+  through: the budget would then never move, the post-check would pass, and
+  extraction would be unbounded again.
+
+### 4. Validation & Error Matrix
+
+| Input | `extractPdf` result |
+|---|---|
+| one stream decoding past 100 MiB | `failed`, "PDF inflates beyond the extraction limit" |
+| many pages whose streams add up past 100 MiB | same; no page is read after the budget runs out |
+| one page whose `/Contents` array adds up past 100 MiB | same |
+| ordinary PDF | `ok`, the same per-page text as before |
+| text past `MAX_EXTRACTED_CHARS` | `ok`, `truncated: true`, later pages never decoded |
+| no text layer (scanned) | `empty` |
+| encrypted / corrupt | `failed` with the parser's message |
+| a bomb queued between ordinary PDFs | the neighbours extract normally |
+
+A refused PDF still uploads: the row stores `extraction_status = 'failed'`, a
+pdf-capable model still gets the native file, and a text-only model gets
+`file.unreadable`.
+
+### 5. Good / Base / Bad Cases
+
+- Good: a 300-page text PDF stops after its first 100 000 characters (~30 ms,
+  against ~209 ms for reading every page).
+- Base: a three-page text PDF extracts exactly as before.
+- Bad: raising the budget or adding a bypass "for big documents" — legitimate
+  text needs far less than 100 MiB decoded before `MAX_EXTRACTED_CHARS` stops
+  the loop.
+
+### 6. Tests Required
+
+- `extract/pdf-bomb.test.ts`: bombs generated in-process (zlib-deflated
+  spaces, exact xref offsets so pdf.js stays on its strict parser, each under
+  1 MB on disk and just over the budget so the suite's memory stays low):
+  a single 105 MiB stream, three pages × 40 MiB, a `/Contents` array of
+  3 × 40 MiB — each `failed` with the exact message; an ordinary multi-page PDF
+  still extracts and leaves `__pikaPdfInflateBudget` `undefined`;
+  `Promise.all([ok, bomb, ok])` extracts both neighbours (serialization).
+- The existing PDF fixtures (text layer, scanned `empty`, encrypted `failed`)
+  prove ordinary behaviour unchanged.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```ts
+// unpdf's extractText decodes every page at once and pdf.js inflates each
+// stream whole: no bound at all. A per-stream cap (patching ensureBuffer
+// alone) did nothing either: Flate goes through the native
+// DecompressionStream path, and a /Contents array is many streams.
+const pdf = await getDocumentProxy(new Uint8Array(buffer));
+const { text } = await extractText(pdf, { mergePages: false });
+```
+
+#### Correct
+
+```ts
+// One budget debited by both patched decode paths, one extraction at a time,
+// pages in order, outcome decided after the loop.
+globalThis.__pikaPdfInflateBudget = PDF_INFLATE_BUDGET_BYTES;
+const pdf = await getDocumentProxy(new Uint8Array(buffer));
+try {
+  for (let n = 1; n <= pdf.numPages; n++) {
+    if ((globalThis.__pikaPdfInflateBudget ?? 0) < 0) break;
+    const content = await (await pdf.getPage(n)).getTextContent();
+    // … append the page, break once past MAX_EXTRACTED_CHARS
+  }
+} finally {
+  await pdf.loadingTask.destroy();
+}
+if ((globalThis.__pikaPdfInflateBudget ?? 0) < 0) {
+  return extractionFailure("PDF inflates beyond the extraction limit");
+}
+```
+
+---
+
 ## Scenario: S3 direct access and provider-side file cleanup
 
 ### 1. Scope / Trigger
@@ -546,13 +743,17 @@ above. The direct pair is `presignFile` + `completeFile` behind
   unfinished direct upload both counts toward the quota and is reclaimable by
   the existing 24 h orphan sweep — no S3 list-and-diff mechanism. Delete
   cancels instead of removing (see "Upload state" above): removing the row
-  would let the still-valid policy land an object no sweep can find.
-- **Cleanup order on a rejected complete.** Delete the object first, then the
-  row, so a failed object delete leaves the row for the sweep to retry. Same
-  rule as `deleteFile`. Only a `pending` row is ever discarded this way — a
+  would let the still-valid policy land an object no sweep can find. The same
+  holds for a completed file younger than the policy (`removeFileOrHold`).
+- **Cleanup on a rejected complete.** A size mismatch goes through
+  `removeFileOrHold`: while the policy lives the row becomes `cancelled`
+  (declared size still counted, object left for the sweep); after it the
+  object goes first, then the row, so a failed object delete leaves the row for
+  the sweep to retry. Only a `pending` row is ever rejected this way — a
   `complete` row is returned unchanged, never re-checked or deleted.
 - **Provider delete linkage.** `deleteFile`, `deleteFilesIfUnreferenced` and
-  `sweepOrphanFiles` call `deleteProviderFileReferences` after the local delete.
+  `sweepOrphanFiles` call `deleteProviderFileReferences` after the local delete
+  (for a held file, that is the sweep's delete).
   Only references with `expiresAt === null` (Anthropic; Gemini expires in 48 h
   on its own) are deleted, via
   `DELETE {baseUrl}/files/{id}` (`baseUrl` already ends in `/v1`; appending
@@ -578,10 +779,12 @@ above. The direct pair is `presignFile` + `completeFile` behind
 | presign, declared size over the storage quota | 413 `file.quotaExceeded`, no row, nothing signed |
 | presign, guest over the daily upload limit | 429 `demo.uploadLimit` (the unit is spent at presign, never at complete) |
 | complete, object missing | 404 `file.uploadFailed` (pending row stays for the sweep) |
-| complete, real size ≠ declared | 400 `file.uploadFailed`, object + row removed |
+| complete, real size ≠ declared | 400 `file.uploadFailed`; within `PRESIGN_EXPIRES_SEC` of presign the row → `cancelled` (held, swept with its object after the hold), later object + row removed |
 | complete, row already `complete` | 200, the stored `UploadedFile` (idempotent) |
 | complete, row `cancelled` | 404 `file.notFound` |
 | delete, row `pending` | 204, row → `cancelled`, declared size still counted for `CANCELLED_UPLOAD_HOLD_MS`; sweep removes object + row after the hold |
+| delete (or `deleteFilesIfUnreferenced`), row `complete`, unreferenced, `createdAt` within `PRESIGN_EXPIRES_SEC` | 204, row → `cancelled`: unlisted and unreadable at once, size counted until the hold ends, then the sweep removes object (a re-POSTed one included), row and provider copies |
+| same, older than `PRESIGN_EXPIRES_SEC`, or direct access off | object → row → provider copies, immediately |
 | provider delete: 2xx/404 | resolved, queue entry dropped |
 | provider delete: 401/403 | abandoned + warn (retrying cannot help) |
 | provider delete: 429/5xx/network | queued, retried on the next sweep, 5 attempts max |
@@ -595,8 +798,8 @@ above. The direct pair is `presignFile` + `completeFile` behind
   (size, quota and guest unit checked, bytes reserved), the browser POSTs
   the file straight to the bucket, complete verifies the real size and returns
   the cached extraction, preview/download is a 302 the browser follows to S3,
-  and a later delete removes the local object plus the
-  Anthropic copy in one turn.
+  and a delete once the 900 s policy has expired removes the local object plus
+  the Anthropic copy in one turn (an earlier one is held for the sweep).
 - **Base**: env defaults → relay upload, 20 MiB limit, no presign endpoints, no
   provider deletes for Gemini references.
 - **Bad**: hooking the orphan sweep only into the relay route. With direct
@@ -613,8 +816,14 @@ above. The direct pair is `presignFile` + `completeFile` behind
 - `file.service.direct.integration.test.ts`: presign → direct POST → complete
   round-trip, exact-size policy passed to storage, pending row reserving the
   declared bytes, presign over the size limit / over the quota (pending
-  reservations counted) / guest over the upload limit, real-size oversize and
-  size-mismatch cleanup (object **and** row gone), missing object 404, complete
+  reservations counted) / guest over the upload limit, a size mismatch held as
+  `cancelled` (still counted) within the policy lifetime and swept with its
+  object after the hold, a size mismatch past the policy lifetime removed at
+  once (object **and** row), deleting a fresh completed file through
+  `deleteFile` or `deleteFilesIfUnreferenced` holding it (cancelled, counted,
+  unlisted; an object re-landed behind it swept with the row after the hold),
+  one older than the policy or with direct access off (`isS3DirectAccessEnabled`
+  mocked false) removed immediately, missing object 404, complete
   idempotent on a completed + referenced file at an exactly-full quota (no
   deletion, no guest unit), delete of a pending row cancelling it and freeing
   the quota (not listed, complete → 404, a late object swept with the row),
@@ -668,8 +877,8 @@ await assertUploadQuota(actor, data.byteLength);
 ```ts
 const data = await getFileStorage().get(file.storageKey);   // actual bytes
 if (data.byteLength !== file.sizeBytes) {                   // declared ≤ limit
-  await getFileStorage().delete(file.storageKey);           // object first
-  await db.delete(files).where(eq(files.id, file.id));      // then the row
+  // cancelled while the policy can still land an object, else object → row
+  await removeFileOrHold(file);
   throw new AppError("VALIDATION_FAILED", 400, "file.uploadFailed");
 }
 await db.update(files).set({ uploadState: "complete" })
@@ -714,9 +923,12 @@ await db.update(files).set({ uploadState: "complete" })
   complete counts the file's own bytes twice, and a rejection there used to
   delete an already-completed, referenced file. Likewise the guest upload unit
   is spent at presign only — a repeated complete must cost nothing.
-- **Deleting a pending row on DELETE.** The policy stays valid for 900 s, so
-  the object could land after the row is gone and no sweep would ever find it.
-  Cancel it (`size_bytes = 0`, row kept) and let the sweep remove both.
+- **Deleting a row its policy can still write behind.** The policy stays valid
+  for 900 s, so an object could land after the row is gone and no sweep would
+  ever find it — a pending row on DELETE, and in direct mode a completed one
+  younger than the policy (delete, message cleanup, size-mismatched complete).
+  Cancel it (declared `size_bytes` kept, row kept; `deleteFile`'s pending
+  branch, `removeFileOrHold` for the rest) and let the sweep remove both.
 - **Filtering the file list by `mediaType` alone.** Browsers report
   `application/octet-stream` for pptx/epub/txt often enough that
   `classifyFile` falls back to the extension; a type-only predicate then hides

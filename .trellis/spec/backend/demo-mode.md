@@ -25,8 +25,11 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 
 **Gating rule** — keep both halves:
 
-- Process-level code (plugin registration, auth hooks, IP header config,
-  purge scheduling, sign-in UI) checks `isDemoMode()`.
+- Process-level code (plugin registration, auth hooks, purge scheduling,
+  sign-in UI) checks `isDemoMode()`. The one exception is the client-IP header:
+  `CLIENT_IP_HEADER`, when set, keys Better Auth's IP in every mode (see
+  [Auth Guidelines](./auth-guidelines.md) "Client IP for rate limits"); demo
+  only makes it required.
 - Request/turn code checks `actor.isGuest`. Guests can only exist when the
   anonymous plugin is registered, so without the flag every guest branch is
   inert. Do **not** add `isDemoMode()` checks inside request paths.
@@ -69,8 +72,8 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 | Concern | Rule |
 |---|---|
 | Guest creation | `POST /api/auth/sign-in/anonymous`; `databaseHooks.user.create.before` fills `username` (`users.username` is NOT NULL, the plugin omits it). Refused (403 `SETUP_REQUIRED`, no IP slot used) while `getInstanceState().needsSetup` — a guest row would otherwise be the first user and lock `/setup` |
-| IP | Read from `CLIENT_IP_HEADER` only (single value, proxy-overwritten). better-auth `getIP` returns null for multi-hop XFF; `trustedProxyHeaders` does not affect client IP |
-| Model calls | Counted inside `acceptTurn` tx after the duplicate-receipt return → rollback refunds. Send/regenerate/edit/image count. A guest's translation (cache miss only) and **manual** compression (only when there is something to compress) each run `consumeGuestModelTurnQuota` in a small tx right before the model call. Title generation and in-turn auto-compression do not count: they are bounded by counted turns |
+| IP | Read from `CLIENT_IP_HEADER` only (single value, proxy-overwritten), via `advanced.ipAddress.ipAddressHeaders` — set whenever the variable is, demo or not. better-auth `getIP` returns null for multi-hop XFF; `trustedProxyHeaders` does not affect client IP |
+| Model calls | Counted inside `acceptTurn` tx after the duplicate-receipt return → rollback refunds. Send/regenerate/edit/image count. A guest's translation (cache miss only) and **manual** compression (only when there is something to compress) each run `consumeGuestModelTurnQuota` in a small tx right before the model call. Title generation and in-turn auto-compression do not count: they are bounded by counted turns. That holds only because no HTTP route calls the title model: the runner's post-turn task (started by a counted turn) is the sole caller of `titleTopicFromFirstMessage`; the old `POST /api/topics/[id]/title` let rename-to-default + POST repeat uncounted calls and was removed (`GET` only waits for the task). Any new route that reaches a model must count or be member-only |
 | Concurrency | Immediate SQLite write transaction (`{ behavior: "immediate" }`) + at most one active generation per guest (409 `demo.busy`) |
 | Search/fetch | Both tools consume one `search` counter before the provider call; over limit → tool output `{ error: "limit_reached", attemptedProviders: [] }` |
 | Uploads | `uploadFile` (skipped when `skipSizeLimit`, i.e. generated images), `presignFile` for direct uploads, and one unit per share fork (inside the write tx, so a failed write refunds it) |

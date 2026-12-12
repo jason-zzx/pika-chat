@@ -61,17 +61,17 @@ the whole set; a `null` slot clears it.
 
 | Scenario | Preference usable | Preference unset/stale |
 |---|---|---|
-| Title generation (`title.service.ts`) | preference pair | request-body pair → truncated-text title |
+| Title generation (`title.service.ts`, runner task only) | preference pair | the turn's pair passed by the runner → truncated-text title |
 | Translation (`translation.service.ts`) | preference pair | request-body pair → 400 `model.notAvailable` |
 | Manual compression (`/api/topics/[id]/compress`) | preference pair | request-body pair → 400 `model.notAvailable` |
 | Auto-compression (`/api/chat` route) | preference pair (threshold still uses the SESSION model's `contextTokens`) | session model handle |
 | Composer model pick (`resolve-composer-model.ts`) | third chain level | two-level chain (topic last assistant pair → assistant default) |
 | New-assistant prefill (`AssistantEditorDialog`, create mode) | `chat` slot prefills the default-model field | no prefill |
 
-The three route schemas that carry a client pair
-(`generateTopicTitleSchema`, `translateMessageRequestSchema`,
-`compressTopicSchema`) declare the pair fields **optional**; the clients
-keep sending them as the fallback.
+The two route schemas that carry a client pair
+(`translateMessageRequestSchema`, `compressTopicSchema`) declare the pair
+fields **optional**; the clients keep sending them as the fallback. Title
+generation has no route (only the runner's post-turn task names topics).
 
 ### 5. Good / Base / Bad Cases
 
@@ -98,13 +98,20 @@ keep sending them as the fallback.
   threshold unchanged), `resolve-composer-model.test.ts` (third chain
   level), `AssistantEditorDialog.test.tsx` (create-mode prefill, stale
   preference not prefilled), `ModelPreferencesScreen.test.tsx` (four rows,
-  save-on-change, per-slot clear, reset-all, zh-CN).
+  save-on-change, per-slot clear, reset-all, zh-CN, every picker disabled
+  while a save is in flight).
 
 ## Settings UI (`/settings/models`)
 
 Independent settings page (not part of General): four `SettingsRow`s with
 `ModelPicker` (`allowClear` = per-slot reset), save-on-change via the
 optimistic `useUpdateModelPreferences` mutation (cache snaps, rolls back on
-error, failure toast `Errors.actions.saveDefaultModel`), and a "Reset all"
+error, failure toast `Errors.actions.saveDefaultModel`). Every picker is
+disabled while the query is pending **or a save is in flight**
+(`preferences.isPending || update.isPending`): each save is built from the
+cache and the rollback restores that one mutation's `previous`, so two
+overlapping failed saves left the first one's unsaved optimistic value on
+screen. With saves serialized, any sequence of failures ends on the server's
+stored preferences. There is also a "Reset all"
 button clearing all four slots. `SettingsNav` gains a `settingsNav.models`
 tab after General; copy lives in `Settings.Models.*` (en + zh-CN).

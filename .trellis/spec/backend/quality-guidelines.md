@@ -75,6 +75,16 @@ where a test genuinely needs a hybrid stub (the direct-upload tests do this
 for presign URLs); that override is the documented escape hatch, not a
 precedent for skipping the fake.
 
+**The developer's `.env` must not switch integration tests into another
+mode.** `vitest.integration.env.ts` loads `.env`, then pins
+`DATABASE_PATH=":memory:"` and deletes `DATABASE_URL`, the `POSTGRES_*`
+variables and `S3_DIRECT_ACCESS`. A dev `.env` with `S3_DIRECT_ACCESS=1`
+otherwise ran every relay-path delete test through the direct-mode hold. A
+test that needs a mode mocks its switch per file instead
+(`file.service.direct.integration.test.ts` hoists a `vi.fn` for
+`isS3DirectAccessEnabled` in its `./limits` mock). Add any new env switch that
+changes a code path to that delete list.
+
 E2E is deferred past phase 1. Do not add a Playwright suite without deciding
 that as a scoped piece of work.
 

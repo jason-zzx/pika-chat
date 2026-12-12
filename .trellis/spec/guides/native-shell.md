@@ -55,6 +55,15 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   report through `noteRegenFinished(topic, terminal, regenStreamId)` with the stream's last
   terminal chunk (`finish` / `error` notify, `abort` or none stays silent). Always handle it being
   absent (undefined in a browser). No Web Notification fallback.
+- **Title limits are the web's job.** Both hosts validate strictly (`notify.title ≤ 200`,
+  `shareLink.title ≤ 500`; desktop zod in `main.ts`, Android `RemoteBridge.kt`) and drop the
+  whole call when a title is longer, while topic titles have no length limit. The web side
+  truncates at the call site with `truncateForHost(text, maxUnits)`
+  (`src/lib/truncate-for-host.ts`): `ChatPoolBridge` notify title to 200, `delivery.ts`
+  `shareLink` title to 500. It counts **UTF-16 units** (what zod `.max` and Kotlin
+  `String.length` count), ends in `…`, and never splits a surrogate pair. Hosts keep their
+  validators, so no shell release is needed; a new bridge method with a host-side length limit
+  truncates the same way.
 - Server switching: the sidebar brand row (`AssistantTree`), the account menu
   (`SidebarUserMenu`, "Switch server…" + shortcut) and the auth layout chip
   (`DesktopServerChip`) render only when the bridge exists. On desktop, `showServerMenu`
@@ -140,8 +149,13 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   - **Electron**: `preload-remote.ts` exposes `shareLink` / `shareFile` only on `darwin`;
     `main.ts` `native:shareLink` / `native:shareFile` are guarded by `fromRemote(event)` and zod (`z.url()` on the active server origin; file name without path separators / control
     characters and not `.` / `..`, `data: z.instanceof(ArrayBuffer)`). Files go to
-    `tmpdir()/pika-share/sh-XXXX/<name>` (cleared at startup, not on quit: a share target may
-    still be reading the file), then
+    `<userData>/share/sh-XXXX/<name>` (cleared at startup, not on quit: a share target may
+    still be reading the file; `will-download` saves likewise under
+    `<userData>/downloads/dl-XXXX/`). Both directories are computed in `start()` under
+    `app.getPath("userData")`, never `tmpdir()`: on multi-user Linux a shared `/tmp/pika-chat`
+    owned by another account made the startup `rmSync` throw EACCES before any window existed
+    (the app kept the single-instance lock and never showed), and a foreign directory created
+    later was silently reused. Then
     `new ShareMenu({ urls | filePaths }).popup({ window })`. An `ArrayBuffer` crosses
     `contextBridge` + IPC intact (verified on Electron 45.5.0). No `saveFile`: Blob downloads
     already go through `will-download`. Windows / Linux have no share API, so no methods.
@@ -375,6 +389,19 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   installer starts inside that call and force-kills every `Pika Chat.exe`
   (utility processes included) within ~2.6 s, and the server's open files would
   block the overwrite.
+- Failed install: electron-updater (6.8.11) quits only when the install
+  succeeds; a failed one (cancelled pkexec, missing dpkg/apt, an AppImage
+  without `APPIMAGE`) reports through the `error` event and leaves the app
+  running against the server `beforeInstall` already stopped.
+  `createUpdater(t, beforeInstall, afterFailedInstall)` sets `installing`
+  before awaiting `beforeInstall()`; the `error` handler clears it and calls
+  `afterFailedInstall()` before the failure dialog. `main.ts` passes a callback
+  that, when the active remote is local, reconnects through the shell like a
+  server switch: `showShell("?connect=local", { dropRemote: true })` — the
+  restart may pick another port, `connect()` signs in and attaches a fresh view
+  only while the shell is shown, and a restart failure lands on the shell's
+  error view. The temporary chat `beforeQuit` deleted stays deleted
+  (accepted).
 - Packaging: `native/desktop/scripts/build-server.mjs` copies `.next/standalone`,
   `.next/static`, `public`, and `src/server/db/migrations`, flattening pnpm's
   `.pnpm` store into a plain `node_modules` (conflicting versions nested under
@@ -435,13 +462,19 @@ own), so `allowBuilds` needs only `esbuild`.
 
 - Single source of truth: root `package.json` `version`. The desktop build
   injects it (esbuild `define`, electron-builder `extraMetadata.version`).
-  The release job fails when `v<package.json version>` differs from the tag.
-- `release.yml`: `build-desktop` (ubuntu/windows/macos matrix, needs
-  `quality-gate`) uploads one artifact per OS; `create-release` needs
-  `[build-and-push, build-desktop]` and attaches everything, so one tag yields
-  one release with the Docker image and desktop installers. Tags containing
-  `-` are prereleases. `workflow_dispatch` on a branch only builds artifacts
-  for testing: `build-and-push` (manifest tags incl. `latest`) is gated on
+  The tag check ("Verify tag matches package.json version", `github.ref_type == 'tag'` only)
+  runs once, in `quality-gate`, so a mismatched tag builds nothing past it.
+- `release.yml`: `build-docker`, `build-desktop` (ubuntu/windows/macos matrix) and
+  `build-android` each need `quality-gate`. `build-and-push` (the multi-arch manifest and the
+  `X.Y.Z` / `vX.Y.Z` / `X.Y` tags, plus `latest` unless the tag is a prerelease) needs
+  `[build-docker, build-desktop, build-android]`, and `create-release` needs
+  `[build-and-push, build-desktop, build-android]` and attaches everything, so one tag yields
+  the Docker image and one GitHub Release with the desktop installers and the APK together or
+  not at all: a failed native build pushes no image tags. The image now publishes after the
+  native builds, and a flaky native runner holds it until re-run; the per-arch
+  `docker-digest-*` artifacts are kept 7 days (was 1) so a re-run still finds them. Tags
+  containing `-` are prereleases. `workflow_dispatch` on a branch only builds artifacts
+  for testing: `build-and-push` is gated on
   `github.ref_type == 'tag'` and `create-release` needs it, so both skip; otherwise a branch
   run would publish `:latest` and a "Latest" release named after the branch
   that electron-updater auto-installs. `ci.yml` has a `native` job (typecheck, tests, bundle).
