@@ -773,6 +773,8 @@ function MessageItem({
               streaming={streaming}
               ended={ended}
               reasoningMs={durationMs}
+              messageId={message.id}
+              blockIndex={blockIndex}
             />
           );
         }

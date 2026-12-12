@@ -16,7 +16,14 @@ type ReasoningBlockProps = {
    * (with its own duration when known) even while the turn keeps streaming. */
   ended: boolean;
   reasoningMs?: number;
+  /** With `blockIndex`, keys the phase start so the live timer continues
+   * when the block remounts mid-phase (switching topics and back). */
+  messageId: string;
+  blockIndex: number;
 };
+
+// Phase start times by `${messageId}:${blockIndex}`, outliving remounts.
+const phaseStarts = new Map<string, number>();
 
 // Distance from the bottom (px) within which the view still counts as
 // pinned; beyond it the user scrolled up to read and must not be yanked
@@ -28,6 +35,8 @@ export default function ReasoningBlock({
   streaming,
   ended,
   reasoningMs,
+  messageId,
+  blockIndex,
 }: ReasoningBlockProps) {
   const t = useTranslations("Chat.MessageItem");
   const contentId = useId();
@@ -38,18 +47,23 @@ export default function ReasoningBlock({
   const open = userOpen ?? autoOpen;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followingRef = useRef(true);
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const phaseKey = `${messageId}:${blockIndex}`;
+  const [elapsedMs, setElapsedMs] = useState(
+    () => Date.now() - (phaseStarts.get(phaseKey) ?? Date.now()),
+  );
 
-  // Live timer from the moment this phase's first reasoning arrives (block
-  // mount) until the phase ends; the ended label shows the server duration.
+  // Live timer from the moment this phase's first reasoning arrives until the
+  // phase ends; the ended label shows the server duration.
   useEffect(() => {
     if (ended) {
+      phaseStarts.delete(phaseKey);
       return;
     }
-    const startMs = Date.now();
+    const startMs = phaseStarts.get(phaseKey) ?? Date.now();
+    phaseStarts.set(phaseKey, startMs);
     const id = setInterval(() => setElapsedMs(Date.now() - startMs), 100);
     return () => clearInterval(id);
-  }, [ended]);
+  }, [ended, phaseKey]);
 
   // Re-arm following when a new stream starts or the block re-opens, so
   // the view pins to the latest output again.
