@@ -123,19 +123,17 @@ describe.each([
   {
     label: "Context tokens",
     field: "contextTokens" as const,
-    error: "Context size must be a positive number of tokens.",
-    raw: " 128000 ",
-    parsed: 128000,
+    error:
+      "Context size must be a positive number of tokens, e.g. 128000, 128k or 1m.",
   },
   {
     label: "Max output tokens",
     field: "outputTokens" as const,
-    error: "Max output must be a positive number of tokens.",
-    raw: " 16384 ",
-    parsed: 16384,
+    error:
+      "Max output must be a positive number of tokens, e.g. 8192, 8k or 1m.",
   },
-])("ModelEditorDialog $label", ({ label, field, error, raw, parsed }) => {
-  it.each(["128k", "128,000", "1e6", "0", "12.5", ""])(
+])("ModelEditorDialog $label", ({ label, field, error }) => {
+  it.each(["1e6", "0", "0k", "12.5", "1.2345k", "k", "128kb", ""])(
     "rejects %j without submitting",
     async (value) => {
       renderDialog(baseModel);
@@ -149,7 +147,16 @@ describe.each([
     },
   );
 
-  it("saves a plain integer, ignoring surrounding whitespace", async () => {
+  it.each([
+    [" 16384 ", 16384],
+    ["128,000", 128_000],
+    ["128，000", 128_000],
+    ["1 048 576", 1_048_576],
+    ["128k", 128_000],
+    ["128K", 128_000],
+    ["1.1k", 1100],
+    ["1.5M", 1_500_000],
+  ])("saves %j as %i", async (raw, parsed) => {
     updateMock.mockResolvedValue(baseModel);
     renderDialog(baseModel);
     fireEvent.change(screen.getByLabelText(label), {
@@ -171,13 +178,13 @@ describe.each([
       target: { value: "custom-model" },
     });
     fireEvent.change(screen.getByLabelText(label), {
-      target: { value: String(parsed) },
+      target: { value: "200k" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(addMock).toHaveBeenCalledTimes(1));
     expect(addMock.mock.calls[0]?.[1]).toEqual({
       modelId: "custom-model",
-      [field]: parsed,
+      [field]: 200_000,
     });
   });
 });

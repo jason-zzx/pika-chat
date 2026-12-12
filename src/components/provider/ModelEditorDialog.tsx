@@ -170,13 +170,23 @@ export default function ModelEditorDialog({
     setReasoningOptions((current) => toggled(current, option, checked));
   }
 
+  // Accepts "128000", "128,000", "1 048 576", "128k", "1.5M". k/m are
+  // decimal (128k = 128000), matching how vendors advertise limits. The
+  // fraction is shifted as digits, not multiplied, so 1.1k is exactly 1100.
   function parsePositiveTokens(value: string): number | null {
-    const parsed = Number(value);
-    return /^\s*\d+\s*$/.test(value) &&
-      Number.isSafeInteger(parsed) &&
-      parsed > 0
-      ? parsed
-      : null;
+    const match = /^(\d+)(?:\.(\d+))?([km])?$/.exec(
+      value.toLowerCase().replace(/[\s,，_]/g, ""),
+    );
+    if (!match) {
+      return null;
+    }
+    const scale = match[3] === "k" ? 3 : match[3] === "m" ? 6 : 0;
+    const fraction = match[2] ?? "";
+    if (fraction.length > scale) {
+      return null;
+    }
+    const parsed = Number(`${match[1]}${fraction.padEnd(scale, "0")}`);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
   }
 
   function orderedModalities(): string[] {
@@ -356,7 +366,6 @@ export default function ModelEditorDialog({
                 <Label htmlFor="model-context">{t("contextTokensLabel")}</Label>
                 <Input
                   id="model-context"
-                  inputMode="numeric"
                   value={contextTokens}
                   onChange={(event) => {
                     markDirty(FIELD_CONTEXT_TOKENS);
@@ -369,7 +378,6 @@ export default function ModelEditorDialog({
                 <Label htmlFor="model-output">{t("outputTokensLabel")}</Label>
                 <Input
                   id="model-output"
-                  inputMode="numeric"
                   value={outputTokens}
                   onChange={(event) => {
                     markDirty(FIELD_OUTPUT_TOKENS);
