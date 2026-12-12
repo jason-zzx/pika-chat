@@ -25,12 +25,16 @@ export function assignZipNames(
       (file.filename ?? "")
         .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
         .trim()
-        .replace(/^\.+/, "")
-        .slice(0, 120) || "file";
+        .replace(/^\.+/, "") || "file";
     const dot = clean.lastIndexOf(".");
-    const stem = dot > 0 ? clean.slice(0, dot) : clean;
-    const extension = dot > 0 ? clean.slice(dot) : "";
-    let name = clean;
+    // A suffix too long to fit is no extension: the whole name is truncated.
+    const extension = dot > 0 && clean.length - dot < 120 ? clean.slice(dot) : "";
+    // Truncate the stem by code points: a UTF-16 slice can leave half a
+    // surrogate pair, which encodeURIComponent rejects.
+    const stem = Array.from(extension ? clean.slice(0, dot) : clean)
+      .slice(0, 120 - Array.from(extension).length)
+      .join("");
+    let name = `${stem}${extension}`;
     for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
       name = `${stem} (${n})${extension}`;
     }
