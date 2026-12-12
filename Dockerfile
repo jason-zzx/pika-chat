@@ -27,6 +27,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV DATABASE_PATH=/data/files/pika-chat.db
+ENV FILE_STORAGE_DIR=/data/files
 
 # Attachment volume mountpoint: created here with nextjs ownership so the
 # named volume (docker-compose.*.yml) is writable by the unprivileged
