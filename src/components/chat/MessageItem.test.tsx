@@ -1961,9 +1961,9 @@ describe("MessageItem usage stats", () => {
     );
 
     const trigger = screen.getByRole("button", {
-      name: /Token usage and speed: ↑1\.2K ↓350 · 140\.0 tok\/s/,
+      name: /Token usage and speed: ↑1\.2k ↓350 · 140\.0 tok\/s/,
     });
-    expect(trigger).toHaveTextContent("↑1.2K ↓350 · 140.0 tok/s");
+    expect(trigger).toHaveTextContent("↑1.2k ↓350 · 140.0 tok/s");
 
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
@@ -1981,6 +1981,27 @@ describe("MessageItem usage stats", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+  });
+
+  it("shows counts from 1,000 in k with one decimal, also in zh-CN", () => {
+    renderWithIntl(
+      <MessageItem
+        message={assistantMessage("Answer", {
+          modelId: "gpt-5.2",
+          usage: {
+            inputTokens: 123_456,
+            outputTokens: 1000,
+            durationMs: 1000,
+            outputMs: 400,
+          },
+        })}
+      />,
+      { locale: "zh-CN" },
+    );
+
+    expect(
+      screen.getByRole("button", { name: /Token 用量与速度/ }),
+    ).toHaveTextContent("↑123.5k ↓1.0k · 2.5k tok/s");
   });
 
   it("omits cache rows when cacheReadTokens is unreported and shows 0/0% when 0", async () => {

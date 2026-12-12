@@ -22,15 +22,15 @@ export default function MessageUsage({ usage }: MessageUsageProps) {
     return null;
   }
 
-  const compact = new Intl.NumberFormat(locale, {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  });
   const grouped = new Intl.NumberFormat(locale);
-  const tpsFormat = new Intl.NumberFormat(locale, {
+  const oneDecimal = new Intl.NumberFormat(locale, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
+  // Locale-independent "k" from 1,000 on: compact notation would switch to
+  // 万 at 10,000 in zh-CN.
+  const short = (value: number, below: Intl.NumberFormat) =>
+    value < 1000 ? below.format(value) : `${oneDecimal.format(value / 1000)}k`;
 
   const missing = t("missing");
   const tps = usage.outputMs
@@ -43,12 +43,11 @@ export default function MessageUsage({ usage }: MessageUsageProps) {
 
   const compactIn =
     usage.inputTokens !== undefined
-      ? compact.format(usage.inputTokens)
+      ? short(usage.inputTokens, grouped)
       : missing;
-  const compactOut = compact.format(usage.outputTokens);
-  const tokens = `↑${compactIn} ↓${compactOut}`;
+  const tokens = `↑${compactIn} ↓${short(usage.outputTokens, grouped)}`;
   const tpsLabel =
-    tps !== undefined ? t("tps", { tps: tpsFormat.format(tps) }) : null;
+    tps !== undefined ? t("tps", { tps: short(tps, oneDecimal) }) : null;
   const fullSummary = tpsLabel ? `${tokens} · ${tpsLabel}` : tokens;
 
   const seconds = (ms?: number) =>
