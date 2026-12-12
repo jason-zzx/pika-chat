@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, notExists, sql, type SQL } from "drizzle-orm";
 
 import {
   type RenameTopicInput,
@@ -11,7 +11,13 @@ import {
 import { newTopicId } from "@/lib/id";
 import type { Actor } from "@/server/auth/actor";
 import { getDb, type DbTransaction } from "@/server/db/client";
-import { assistants, chatMessages, topicColumns, topics } from "@/server/db/schema";
+import {
+  assistants,
+  chatGenerations,
+  chatMessages,
+  topicColumns,
+  topics,
+} from "@/server/db/schema";
 import { insertWithShortId } from "@/server/db/short-id-insert";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
@@ -224,12 +230,32 @@ export async function deleteTopic(id: string, actor: Actor): Promise<void> {
   logger.info({ userId: actor.userId, topicId: id }, "topic deleted");
 }
 
-/** Deletes temporary topics inactive for more than 24h across all users. */
+/**
+ * Deletes temporary topics inactive for more than 24h across all users. A
+ * topic with an active generation is skipped: `updatedAt` only moves at
+ * creation and finalization, so a long turn can outlive the cutoff; the run
+ * after it ends re-evaluates the topic.
+ */
 export async function purgeIdleTemporaryTopics(
   now: Date = new Date(),
 ): Promise<number> {
   const db = getDb();
   const cutoff = new Date(now.getTime() - TEMPORARY_TOPIC_TTL_MS);
+  const idle = and(
+    eq(topics.temporary, true),
+    lt(topics.updatedAt, cutoff),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(chatGenerations)
+        .where(
+          and(
+            eq(chatGenerations.topicId, topics.id),
+            inArray(chatGenerations.status, ["queued", "running", "stopping"]),
+          ),
+        ),
+    ),
+  );
   const stale = await db
     .select({
       id: topics.id,
@@ -237,17 +263,13 @@ export async function purgeIdleTemporaryTopics(
     })
     .from(topics)
     .innerJoin(assistants, eq(assistants.id, topics.assistantId))
-    .where(and(eq(topics.temporary, true), lt(topics.updatedAt, cutoff)));
+    .where(idle);
 
   let purged = 0;
   for (const row of stale) {
     const removed = await deleteTopicCore(
       row.id,
-      and(
-        eq(topics.id, row.id),
-        eq(topics.temporary, true),
-        lt(topics.updatedAt, cutoff),
-      ),
+      and(eq(topics.id, row.id), idle),
       { userId: row.ownerId },
     );
     if (removed) {

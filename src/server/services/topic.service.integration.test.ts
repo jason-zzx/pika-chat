@@ -3,7 +3,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { newTopicId } from "@/lib/id";
+import { newId, newTopicId } from "@/lib/id";
 import { requireActor } from "@/server/auth/actor";
 import {
   adminCredentials,
@@ -20,6 +20,7 @@ import {
   accounts,
   appSettings,
   assistants,
+  chatGenerations,
   chatMessages,
   files,
   providerConfigs,
@@ -58,6 +59,7 @@ const db = getDb();
 
 async function resetState(): Promise<void> {
   await db.delete(files);
+  await db.delete(chatGenerations);
   await db.delete(chatMessages);
   await db.delete(topics);
   await db.delete(assistants);
@@ -613,5 +615,39 @@ describe("topic.service", () => {
 
     // Clean up remaining stored file so the test harness sees empty storage.
     await deleteTopic(freshTemp.id, otherAdminActor);
+  });
+
+  it("purgeIdleTemporaryTopics skips a topic with an active generation until it ends", async () => {
+    const { userActor } = await seedActors();
+    const assistant = await createAssistant({ name: "User", icon: "✨" }, userActor);
+    const now = new Date("2026-11-24T12:00:00.000Z");
+    const staleAt = new Date(now.getTime() - TEMPORARY_TOPIC_TTL_MS - 60_000);
+
+    const statuses = ["queued", "running", "stopping"] as const;
+    const busy = [];
+    for (const status of statuses) {
+      const topic = await createTopicForChat(
+        { assistantId: assistant.id, temporary: true },
+        userActor,
+        DEFAULT_TITLE,
+      );
+      await db.insert(chatGenerations).values({
+        id: newId(),
+        userId: userActor.userId,
+        kind: "send",
+        status,
+        topicId: topic.id,
+      });
+      busy.push(topic);
+    }
+    await db.update(topics).set({ updatedAt: staleAt });
+
+    expect(await purgeIdleTemporaryTopics(now)).toBe(0);
+    for (const topic of busy) {
+      expect(await findTopicForActor(topic.id, userActor)).not.toBeNull();
+    }
+
+    await db.update(chatGenerations).set({ status: "completed" });
+    expect(await purgeIdleTemporaryTopics(now)).toBe(3);
   });
 });
