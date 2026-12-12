@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3] - 2026-12-12
+
+### Feats
+
+- **Model Max Output Tokens & Shorthand Token Inputs**: Added a **Max output tokens** field to the model editor dialog (synced with **Reset from catalog**), and updated both **Context tokens** and **Max output tokens** to accept thousands separators and decimal `k`/`m` suffixes (such as `128,000`, `1 048 576`, `128k`, or `1.5M`, dropping `inputMode="numeric"` so mobile keyboards can enter suffixes).
+- **Live Reasoning Timer & Thinking Shimmer**: Kept the shimmer sweep on active reasoning headers and added a live elapsed timer (`0.1s` precision) that persists phase start times across topic switches and remounts before switching to the server duration once reasoning ends.
+- **Locale-Consistent `k` Usage Formatting**: Inline message usage counts (input/output tokens and TPS) now display exact values below `1,000` and one-decimal lowercase `k` from `1,000` upward (e.g. `12.3k`) across all locales instead of switching to locale compact units (`万` in `zh-CN` / uppercase `K` in English), while keeping exact grouped numbers in the detail card.
+- **Expanded Theme Accents**: Carried `--primary` onto the composer **Stop** button (matching **Send**), the selected row in the model picker, the thinking shimmer highlight, and the **Quote** selection button hover surface.
+
+### Fixes
+
+- **PDF Decompression Bomb & Office Archive Hardening**: Patched `unpdf@1.9.1` (`patches/unpdf@1.9.1.patch`, bundled into the Docker deps stage) to debit every decoded stream byte against a 100 MiB process-global budget and serialized page-by-page PDF extraction with early termination at `MAX_EXTRACTED_CHARS`; Office/EPUB extraction now also rejects buffers lacking a valid ZIP signature so prepended bytes cannot bypass the zip-bomb check into `mammoth`.
+- **S3 Direct-Upload Policy Hold**: In `S3_DIRECT_ACCESS` mode, deleting a file or rejecting it at completion while its presigned POST policy is still live now marks the row `cancelled` instead of removing it immediately, keeping its bytes counted toward quota until the orphan sweep cleans up both object and row after the hold window.
+- **Docker Default Attachment Storage**: Set `FILE_STORAGE_DIR=/data/files` in `Dockerfile` so standalone `docker run` deployments without Compose store attachments on the persistent data volume instead of the ephemeral container layer.
+- **Reverse-Proxy `CLIENT_IP_HEADER` Rate Limiting & Unused Title Endpoint Removal**: Applied Better Auth `CLIENT_IP_HEADER` rate-limit keying whenever the header is configured, and removed the unused `POST /api/topics/[id]/title` endpoint.
+- **Multi-Step Tool Order, Catalog Caching & Translation Output Cap**: Saved assistant messages now preserve `step-start` boundaries so multi-step tool answers replay in chronological order (`assistant` → `tool` → `assistant`); `models.dev` catalog fetches deduplicate in-flight requests, cache failures for 15 minutes, and load once per hydration batch so an unreachable catalog no longer stalls every model resolution by 20 s; and message translation now applies the model's `maxOutputTokens` limit.
+- **Concurrent Search Citation Ordering & Badges**: Ordered citation numbering across concurrent `searchWeb` and `fetchPage` calls by invocation order while still running requests in parallel (releasing slots cleanly on failed/aborted calls), sorted collected citation sources by number, and displayed assigned citation numbers directly on search result badges.
+- **Chat Cache Reseed, Duplicate Reconnects & Long-Message Scroll**: Returning to a topic whose regeneration finished while away now completes reseeding once the in-flight history fetch settles instead of showing a blank or stale version until a second visit; active sends no longer open a duplicate SDK reconnect stream before `data-topic` arrives, and reconnect replays omit `data-topic` so resuming does not leave an extra empty assistant row; and `MessageList` now syncs its tracked container height when sizing the send reserve so composer shrink does not push a long sent message's top above the viewport.
+- **Temporary Chat Active-Turn Purge Guard**: Excluded temporary topics with a running generation from the 24-hour idle purge so long turns started near the cutoff are not aborted and deleted mid-answer.
+- **Tablet/Landscape Safe Area & Serialized Model Preference Saves**: Preserved the top safe-area inset at `md` and wider viewports in `AppShell` so landscape phones and tablets no longer tuck headers under edge-to-edge status bars, and kept model preference pickers disabled while a save is in flight so overlapping failed saves cannot roll back onto an unsaved choice.
+- **Code-Point-Safe ZIP Names & Native Title Limits**: Truncated ZIP export entry names by Unicode code point while preserving extensions so long emoji filenames do not split surrogate pairs and fail the export, and truncated notification and share-link titles to native host limits (200 and 500 UTF-16 units) so the native shells do not drop them.
+- **Desktop Multi-User Temp Dirs & Failed-Update Local Recovery**: Moved Desktop download and share temp directories from the shared system `tmpdir` into per-user `userData` (`downloads` and `share`) so other accounts on multi-user Linux machines cannot own the directory or block startup, and reconnected local mode through the shell if an auto-update install fails after stopping the local server.
+
+### Dev
+
+- **Atomic Release Pipeline & Test Isolation**: Consolidated the tag-vs-`package.json` version check into `quality-gate`, made multi-arch Docker manifest publishing (`build-and-push`) wait for the Desktop and Android builds so the image and GitHub Release publish together or not at all (keeping Docker digest artifacts for 7 days for retries), and cleared `S3_DIRECT_ACCESS` in `vitest.integration.env.ts` so integration tests do not inherit a local `.env` setting.
+
+### Chore
+
+- **README & Screenshots Refresh**: Updated `README.md` and `README.zh-CN.md` with chat sharing/export, mid-generation editing, and 8 theme presets, and refreshed UI screenshots.
+
 ## [1.1.2] - 2026-12-08
 
 ### Feats
