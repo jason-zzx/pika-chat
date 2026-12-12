@@ -336,6 +336,37 @@ describe("fillMetadataForModelIds", () => {
   });
 });
 
+describe("catalog failure memo", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shares one failing fetch between concurrent callers and skips retries inside the window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const failingFetch = vi.fn(async () => {
+      throw new Error("network down");
+    });
+    globalThis.fetch = failingFetch;
+
+    await Promise.all([
+      fillMetadataForModelIds(["a", "b", "c"]),
+      fillMetadataForModelId("d"),
+      fillMetadataForModelId("e"),
+    ]);
+    expect(failingFetch).toHaveBeenCalledTimes(1);
+
+    await fillMetadataForModelId("f");
+    expect(failingFetch).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+    globalThis.fetch = vi.fn(async () => jsonResponse(catalogPayload()));
+    await expect(fillMetadataForModelId("gpt-5")).resolves.toMatchObject({
+      metadataSource: "catalog",
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("image family normalization", () => {
   function imagePayload() {
     return {

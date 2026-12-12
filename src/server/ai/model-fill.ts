@@ -6,7 +6,7 @@ import {
   type ModelMetadataFields,
   type ProviderModel,
 } from "@/lib/schemas/provider";
-import { fillMetadataForModelId } from "@/server/ai/model-catalog";
+import { fillMetadataForModelIds } from "@/server/ai/model-catalog";
 import { getDb } from "@/server/db/client";
 import { providerModels } from "@/server/db/schema";
 
@@ -70,12 +70,13 @@ export async function hydrateUnsourcedModels(
   }
 
   const db = getDb();
+  const fills = await fillMetadataForModelIds(targets.map((row) => row.modelId));
   const filled = new Map<string, StoredProviderModel>();
   for (const row of rows) {
     filled.set(row.id, row);
   }
   for (const row of targets) {
-    const fill = await fillMetadataForModelId(row.modelId);
+    const fill = fills.get(row.modelId)!;
     if (row.metadataSource === "default" && fill.metadataSource !== "catalog") {
       continue;
     }

@@ -478,16 +478,22 @@ describe("generation executor", () => {
       },
     });
 
-    // Framing parts never persist, and the feedback the answer already earned
+    // Step boundaries persist, and the feedback the answer already earned
     // survives a crash instead of only its text.
     expect(checkpointContentOf(state)).toEqual({
-      parts: [{ type: "text", text: "par<tool_call>leaked</tool_call>" }],
+      parts: [
+        { type: "step-start" },
+        { type: "text", text: "par<tool_call>leaked</tool_call>" },
+      ],
       reasoningMs: 1_234,
       usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 },
       finishReason: "length",
     });
     // The persistence markup safety net applies to tool-mode turns only.
-    expect(checkpointContentOf(state, true).parts).toEqual([{ type: "text", text: "par" }]);
+    expect(checkpointContentOf(state, true).parts).toEqual([
+      { type: "step-start" },
+      { type: "text", text: "par" },
+    ]);
   });
 
   it.each(["topic", "assistant"] as const)("cleans a finalized generated image when %s is deleted", async (target) => {
