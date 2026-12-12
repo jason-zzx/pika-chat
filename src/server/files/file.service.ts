@@ -49,6 +49,7 @@ import { logger } from "@/server/logger";
 import { extractDocument } from "./extract";
 import {
   CANCELLED_UPLOAD_HOLD_MS,
+  isS3DirectAccessEnabled,
   maxFileBytes,
   PRESIGN_EXPIRES_SEC,
 } from "./limits";
@@ -58,7 +59,7 @@ import {
 } from "./provider-delete";
 import { consumeDemoQuota } from "@/server/services/demo-usage.service";
 import { assertUploadQuota, usageBytes } from "./quota";
-import { getFileStorage, type FileStorage } from "./storage";
+import { getFileStorage } from "./storage";
 
 /** Persisted attachment row, including the extraction cache. */
 export type FileRecord = typeof files.$inferSelect;
@@ -191,17 +192,33 @@ function isObjectMissing(error: unknown): boolean {
 }
 
 /**
- * Removes a direct upload rejected at {@link completeFile} — the object first,
- * then the row, so a failed object delete leaves the row for the orphan sweep
- * to retry instead of a row pointing at nothing.
+ * Removes a stored attachment, returning whether it is really gone.
+ *
+ * With direct access on, a file created within the presigned policy lifetime
+ * may still receive an object (the policy cannot be revoked), so deleting it
+ * immediately would let delete → re-POST store bytes no row accounts for. Such
+ * a file is cancelled instead: row and object stay for
+ * `CANCELLED_UPLOAD_HOLD_MS` (counted by `usageBytes`, hidden from lists and
+ * reads) and the orphan sweep removes both afterwards. Otherwise the object
+ * goes first, then the row, so a failed object delete leaves the row for the
+ * sweep to retry instead of a row pointing at nothing.
  */
-async function discardRejectedDirectUpload(
-  storage: FileStorage,
-  storageKey: string,
-  fileId: string,
-): Promise<void> {
-  await storage.delete(storageKey);
-  await getDb().delete(files).where(eq(files.id, fileId));
+async function removeFileOrHold(
+  file: Pick<FileRecord, "id" | "storageKey" | "createdAt">,
+): Promise<boolean> {
+  if (
+    isS3DirectAccessEnabled() &&
+    Date.now() - file.createdAt.getTime() < PRESIGN_EXPIRES_SEC * 1000
+  ) {
+    await getDb()
+      .update(files)
+      .set({ uploadState: "cancelled", updatedAt: new Date() })
+      .where(eq(files.id, file.id));
+    return false;
+  }
+  await getFileStorage().delete(file.storageKey);
+  await getDb().delete(files).where(eq(files.id, file.id));
+  return true;
 }
 
 /**
@@ -466,7 +483,7 @@ export async function completeFile(
 
   // Presign capped the declared size at the limit, so equality is the gate.
   if (data.byteLength !== file.sizeBytes) {
-    await discardRejectedDirectUpload(storage, file.storageKey, fileId);
+    await removeFileOrHold(file);
     throw new AppError("VALIDATION_FAILED", 400, "file.uploadFailed");
   }
 
@@ -774,10 +791,11 @@ export async function deleteFile(id: string, actor: Actor): Promise<void> {
   if (isFileReferenced(id)) {
     throw new AppError("CONFLICT", 409, "file.inUse");
   }
-  // Object first: a storage failure aborts with the row still present and
-  // retryable, rather than leaving a row that points at nothing.
-  await getFileStorage().delete(file.storageKey);
-  await getDb().delete(files).where(eq(files.id, id));
+  if (!(await removeFileOrHold(file))) {
+    // Held for the sweep, which also removes the provider copies.
+    logger.info({ userId: actor.userId, fileId: id }, "attachment held for sweep");
+    return;
+  }
   logger.info({ userId: actor.userId, fileId: id }, "attachment deleted");
   // The local row is gone; the provider copy (if any) is now an orphan. This
   // never throws and never blocks the delete that already succeeded.
@@ -805,6 +823,7 @@ export async function deleteFilesIfUnreferenced(
         .select({
           id: files.id,
           storageKey: files.storageKey,
+          createdAt: files.createdAt,
           providerReferences: files.providerReferences,
         })
         .from(files)
@@ -814,8 +833,9 @@ export async function deleteFilesIfUnreferenced(
       if (!row || isFileReferenced(id)) {
         continue;
       }
-      await getFileStorage().delete(row.storageKey);
-      await db.delete(files).where(eq(files.id, id));
+      if (!(await removeFileOrHold(row))) {
+        continue;
+      }
       logger.info(
         { userId: actor.userId, fileId: id },
         "attachment cleaned up with its message",

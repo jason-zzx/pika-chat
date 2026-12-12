@@ -15,15 +15,16 @@ import type { ExtractionResult } from "./types";
  * text afterwards, so a ~1 MB zip bomb would otherwise exhaust the heap and
  * kill the process; 100 MiB is far above any legitimate document. Streams each
  * entry and stops at the limit, so the check never holds more than one inflate
- * chunk. A non-zip buffer passes (its extractor reports "not a … container");
- * a corrupt archive is reported rather than thrown.
+ * chunk. A non-zip buffer is refused (every office/ebook format is a ZIP, and a
+ * parser fed anything else would run unbounded); a corrupt archive is reported
+ * rather than thrown.
  */
 export async function archiveInflateFailure(
   buffer: Buffer,
   maxBytes = 100 * 1024 * 1024,
 ): Promise<ExtractionResult | null> {
   if (!isZipContainer(buffer)) {
-    return null;
+    return extractionFailure("not a ZIP container");
   }
   let total = 0;
   try {
