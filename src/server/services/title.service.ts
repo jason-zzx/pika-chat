@@ -89,13 +89,13 @@ export async function titleTopicFromFirstMessage(
 
   let generated: string | null = null;
   if (text.trim().length > 0) {
-    // The user's title-model preference wins unconditionally; the
-    // client-supplied pair (the first message's model) is the fallback, and
-    // with neither the topic just gets the truncated-text title.
+    // The user's title-model preference wins unconditionally; the turn's own
+    // pair (passed by the runner) is the fallback, and with neither the topic
+    // just gets the truncated-text title.
     const preference = await resolveModelPreference(actor, "title");
     const pair = preference ?? pairOrNull(input);
     if (pair) {
-      // A fallback pair is the composer's current model; when that is an
+      // A fallback pair is the turn's model; when that is an
       // image-output model, generateText is guaranteed to fail, so skip
       // straight to the truncated-text fallback instead of paying for the
       // call and its timeout. An explicit title preference is honored

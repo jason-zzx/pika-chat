@@ -49,11 +49,3 @@ export const compressTopicSchema = z.object({
   modelId: z.string().min(1).optional(),
 });
 export type CompressTopicInput = z.infer<typeof compressTopicSchema>;
-
-/** Title generation: the pair is optional — the server prefers the caller's
- * `title` model preference and falls back to the truncated-text title when
- * neither is set. */
-export const generateTopicTitleSchema = z.object({
-  providerConfigId: z.string().min(1).optional(),
-  modelId: z.string().min(1).optional(),
-});
