@@ -33,6 +33,14 @@ jobs:
           node-version: 22
           cache: 'pnpm'
 
+      - name: Verify tag matches package.json version
+        if: github.ref_type == 'tag'
+        run: |
+          if [ "v$(node -p "require('./package.json').version")" != "${{ github.ref_name }}" ]; then
+            echo "Tag ${{ github.ref_name }} does not match package.json version" >&2
+            exit 1
+          fi
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -114,13 +122,16 @@ jobs:
           name: docker-digest-${{ matrix.slug }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
-          retention-days: 1
+          # build-and-push waits for the native builds; keep the digests long enough to re-run a failed one.
+          retention-days: 7
 
   build-and-push:
     name: Push Multi-Arch Docker Manifest
-    needs: build-docker
-    # A manual dispatch on a branch only builds artifacts for testing: this job
-    # (`latest`) and create-release, which needs it, require a version tag.
+    # Publishing the image tags (`latest`) waits for the desktop and Android builds, so a failed
+    # native build cannot leave a published image without a release. A manual dispatch on a branch
+    # only builds artifacts for testing: this job and create-release, which needs it, require a
+    # version tag.
+    needs: [build-docker, build-desktop, build-android]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -227,15 +238,6 @@ jobs:
             pnpm-lock.yaml
             native/pnpm-lock.yaml
 
-      - name: Verify tag matches package.json version
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: |
-          if [ "v$(node -p "require('./package.json').version")" != "${{ github.ref_name }}" ]; then
-            echo "Tag ${{ github.ref_name }} does not match package.json version" >&2
-            exit 1
-          fi
-
       - name: Install rpm tooling
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm
@@ -310,14 +312,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
-
-      - name: Verify tag matches package.json version
-        if: github.ref_type == 'tag'
-        run: |
-          if [ "v$(node -p "require('./package.json').version")" != "${{ github.ref_name }}" ]; then
-            echo "Tag ${{ github.ref_name }} does not match package.json version" >&2
-            exit 1
-          fi
 
       - name: Build web assets and sync Capacitor
         run: |
