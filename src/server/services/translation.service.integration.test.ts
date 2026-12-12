@@ -189,6 +189,7 @@ describe("translateMessage", () => {
     createChatModelHandle.mockResolvedValue({
       model: {},
       describeError: vi.fn(),
+      selected: { outputTokens: 65536, contextTokens: 128000 },
     });
     generateText.mockResolvedValue({ text: "你好，世界" });
   });
@@ -287,6 +288,22 @@ describe("translateMessage", () => {
 
     expect(again).toEqual({ translation: "你好，世界" });
     expect(generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps the output at the model's limit, and at the demo cap for a guest", async () => {
+    const { actor } = await setupTopicWithMessage();
+
+    await translateMessage({ messageId: "m2", targetLang: "zh-CN", ...INPUT }, actor);
+    await translateMessage(
+      { messageId: "m2", targetLang: "ja", ...INPUT },
+      { ...actor, isGuest: true },
+    );
+
+    expect(generateText.mock.calls[0]?.[0]).toMatchObject({ maxOutputTokens: 65536 });
+    expect(generateText.mock.calls[1]?.[0]).toMatchObject({
+      maxOutputTokens: getEnv().DEMO_MAX_OUTPUT_TOKENS,
+    });
+    expect(getEnv().DEMO_MAX_OUTPUT_TOKENS).toBeLessThan(65536);
   });
 
   it("counts a guest's translation as a model call, but not a cached one", async () => {
@@ -397,6 +414,7 @@ describe("translateMessage", () => {
     const { actor } = await setupTopicWithMessage();
     createChatModelHandle.mockResolvedValue({
       model: {},
+      selected: { outputTokens: 65536, contextTokens: 128000 },
       describeError: vi.fn(() => ({
         code: "PROVIDER_ERROR",
         kind: "key",

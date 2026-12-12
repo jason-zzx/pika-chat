@@ -11,6 +11,7 @@ import {
   type ChatChunk,
   type LiveStreamState,
 } from "@/server/ai/generation-stream";
+import { replayModelMessages } from "@/server/ai/model-messages";
 
 /**
  * The resume contract (chat task §2/§6, G1): a client that reconnects mid
@@ -287,6 +288,50 @@ describe("single assembly path", () => {
       finishReason: "stop",
       reasoningMs: 2000,
     });
+  });
+});
+
+describe("step boundaries", () => {
+  it("persists step-start so a multi-step tool answer replays assistant, tool, assistant", async () => {
+    const live = state();
+    applyChunk(live, { type: "start", messageId: "msg-1" });
+    applyChunk(live, { type: "start-step" });
+    applyChunk(live, {
+      type: "tool-input-available",
+      toolCallId: "call-1",
+      toolName: "searchWeb",
+      input: { query: "pika" },
+    });
+    applyChunk(live, {
+      type: "tool-output-available",
+      toolCallId: "call-1",
+      output: { results: [] },
+    });
+    applyChunk(live, { type: "finish-step" });
+    applyChunk(live, { type: "start-step" });
+    applyChunk(live, { type: "text-start", id: "t-1" });
+    applyChunk(live, { type: "text-delta", id: "t-1", delta: "Found it." });
+    applyChunk(live, { type: "text-end", id: "t-1" });
+    applyChunk(live, { type: "data-topic", data: { topicId: "topic-1", streamId: "gen-1" } });
+
+    const parts = persistableParts(live);
+    expect(parts.map((part) => part.type)).toEqual([
+      "step-start",
+      "tool-searchWeb",
+      "step-start",
+      "text",
+    ]);
+
+    const replayed = await replayModelMessages([
+      { id: "u1", role: "user", parts: [{ type: "text", text: "search" }] },
+      { id: "msg-1", role: "assistant", parts: parts as ChatUIMessage["parts"] },
+    ]);
+    expect(replayed.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+    ]);
   });
 });
 
