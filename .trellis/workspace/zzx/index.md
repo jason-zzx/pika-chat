@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 59
-- **Last Active**: 2026-12-06
+- **Total Sessions**: 60
+- **Last Active**: 2026-12-12
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1598 | Active |
+| `journal-1.md` | ~1631 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 60 | 2026-12-12 | Second full-project review: 18 fixes | `2965f7c`, `4de61c1`, `ff5c940`, `90822f2`, `f2a4bf9`, `62df5be`, `9392b3b`, `22fd3a8`, `1ae4df6`, `30701e3`, `28b22eb`, `16cea25` | `fix/review-round-2` |
 | 59 | 2026-12-06 | P3 minor fixes for the full-project review | `785284d`, `b5d0a22`, `a249070`, `d1161dc`, `6c6d71a`, `0ba01cd`, `29a2eab`, `61c624e` | `fix/review-bug-fixes` |
 | 58 | 2026-12-03 | Keep the composer usable while a reply generates | `5f279eb` | `main` |
 | 57 | 2026-12-02 | Chat share phase 3: importable ZIP, import and fork | `69885ec`, `c8bc245`, `e18a928` | `feat/chat-share` |

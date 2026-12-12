@@ -234,6 +234,7 @@
       "assistant": "助手",
       "thinkingShimmer": "思考中…",
       "reasoningThinking": "思考中",
+      "reasoningElapsed": "（{seconds} 秒）",
       "reasoningThought": "已思考",
       "reasoningThoughtDuration": "已思考（{seconds} 秒）",
       "tokenLimit": "输出在 token 上限处停止。",

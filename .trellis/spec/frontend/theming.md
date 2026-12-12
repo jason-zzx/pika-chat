@@ -46,7 +46,11 @@ Rules for editing or adding presets:
   preset's own `--primary` at low alpha (`bg-primary/8`, `ring-primary/50`,
   `text-primary`) rather than introducing palette-external colors — every
   preset's primary is already its attention hue, so the emphasis stays
-  theme-fitted without new tokens.
+  theme-fitted without new tokens. The same applies to the selected row in a
+  picker list (`ModelPicker`: `bg-primary/12`, hover `bg-primary/20`), the
+  shimmer's bright band (`via-primary` in `chat/shimmer.ts`), and hovers on
+  neutral floating buttons (scroll-to-latest, quote selection), which mix 15%
+  `--primary` into their surface color.
 - Presets must be recognizable on their large surfaces, not only on the small
   `--primary` touchpoints: `--sidebar` (the inset frame), `--background`,
   `--sidebar-accent` (selected row), `--sidebar-border` and `--bubble` (user
@@ -67,7 +71,7 @@ Icons signal theme and state through three tiers; pick by role, not taste:
 | Tier | Class | Use for |
 |---|---|---|
 | Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), composer attach / compress / chat map, scroll-to-latest |
-| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (composer search mode, explicit reasoning effort, header temporary chat), favorited star, send button |
+| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (composer search mode, explicit reasoning effort, header temporary chat), favorited star, send and stop buttons |
 | Neutral | inherited / `text-muted-foreground` | Structural controls (back, sidebar toggle, search glyph, group chevrons), toggles in their off state, and icons repeated per message or block (message actions, code-block copy/download) |
 
 `text-icon` is not a token: `@theme inline` in `globals.css` derives it as
@@ -86,12 +90,20 @@ Below `md` only (`max-md:bg-sidebar max-md:border-sidebar-border`),
 `InsetHeader` sits on the sidebar surface: the sidebar is off-canvas there, so
 this band is what carries the preset. From `md` up it stays the plain panel
 header — the visible sidebar frame already carries the preset. Its actions
-hover with `bg-sidebar-accent` at every width. `AppShell` gives `SidebarInset`
-its top safe-area inset as a `--sidebar` border
+hover with `bg-sidebar-accent` at every width. Below `md`, `AppShell` gives
+`SidebarInset` its top safe-area inset as a `--sidebar` border
 (`border-t-[length:env(safe-area-inset-top)]`) instead of padding, so the band
 continues under the Android shell's edge-to-edge status bar; every mobile app
 page opens with an `InsetHeader` (chat views, and the settings layout's
-`md:hidden` one).
+`md:hidden` one). From `md` up that border cannot carry the inset:
+`md:peer-data-[variant=inset]:border` (later and more specific) resets every
+side to 1px, which put `InsetHeader` under the status bar on landscape phones
+and tablets. There the floating inset's `m-2` top margin grows instead,
+`md:peer-data-[variant=inset]:mt-[calc(env(safe-area-inset-top)+0.5rem)]`, so
+the `--sidebar` wrapper fills the status-bar area like the sidebar panel's own
+`pt-[env(safe-area-inset-top)]`. The desktop shell keeps
+`md:group-data-[chrome=desktop]/sidebar-wrapper:mt-0!` (its inset is 0 and the
+card sits flush under the titlebar).
 
 ## Preference persistence
 

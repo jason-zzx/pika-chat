@@ -95,7 +95,7 @@ export default function ModelPreferencesScreen() {
                   )}
                   onChange={(pick) => handleChange(row.purpose, pick)}
                   allowClear
-                  disabled={preferences.isPending}
+                  disabled={preferences.isPending || update.isPending}
                 />
               }
             />

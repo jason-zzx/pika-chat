@@ -24,7 +24,7 @@ import {
   verifications,
 } from "@/server/db/schema";
 
-const { mockStorageRoot, presignCalls, maxFileBytes } = vi.hoisted(() => ({
+const { mockStorageRoot, presignCalls, maxFileBytes, directAccess } = vi.hoisted(() => ({
   mockStorageRoot: `/tmp/pika-files-direct-${process.pid}-${Date.now()}`,
   presignCalls: [] as Array<{
     key: string;
@@ -34,6 +34,7 @@ const { mockStorageRoot, presignCalls, maxFileBytes } = vi.hoisted(() => ({
   // A 1 MiB ceiling keeps the oversize branch cheap. The env→bytes mapping is
   // covered by limits.test.ts; this file is about the direct-upload lifecycle.
   maxFileBytes: vi.fn(() => 1024 * 1024),
+  directAccess: vi.fn(() => true),
 }));
 
 // A hybrid backend: a real local-disk store for put/get/delete (so the test
@@ -75,7 +76,7 @@ vi.mock("./storage", async (importOriginal) => {
 
 vi.mock("./limits", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./limits")>();
-  return { ...actual, maxFileBytes };
+  return { ...actual, maxFileBytes, isS3DirectAccessEnabled: directAccess };
 });
 
 import { getEnv } from "@/server/env";
@@ -85,6 +86,7 @@ import { createTopicForChat } from "@/server/services/topic.service";
 import {
   completeFile,
   deleteFile,
+  deleteFilesIfUnreferenced,
   getFileForActor,
   listFilesForActor,
   ORPHAN_FILE_TTL_MS,
@@ -92,7 +94,7 @@ import {
   resolveOwnedFileParts,
   sweepOrphanFiles,
 } from "./file.service";
-import { CANCELLED_UPLOAD_HOLD_MS } from "./limits";
+import { CANCELLED_UPLOAD_HOLD_MS, PRESIGN_EXPIRES_SEC } from "./limits";
 import { usageBytes } from "./quota";
 import { getFileStorage } from "./storage";
 
@@ -167,6 +169,7 @@ describe("direct upload", () => {
   beforeEach(async () => {
     presignCalls.length = 0;
     maxFileBytes.mockReturnValue(1024 * 1024);
+    directAccess.mockReturnValue(true);
     await resetState();
   });
 
@@ -371,7 +374,7 @@ describe("direct upload", () => {
     expect(await fileRowCount(owner.userId)).toBe(1);
   });
 
-  it("removes the object and the row when the real size differs from the declared one", async () => {
+  it("holds a wrong-size upload as cancelled while its policy lives, then the sweep removes object and row", async () => {
     const owner = await seedUser("owner");
     const presigned = await presignFile(
       { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
@@ -386,9 +389,109 @@ describe("direct upload", () => {
       messageKey: "file.uploadFailed",
     });
 
-    // Object and row both gone.
+    // The policy may still land another object, so the reservation stays.
+    expect(await fileRow(presigned.fileId)).toMatchObject({
+      uploadState: "cancelled",
+      sizeBytes: 19,
+    });
+    expect(await usageBytes(owner.userId)).toBe(19);
+
+    await db
+      .update(files)
+      .set({ createdAt: new Date(Date.now() - CANCELLED_UPLOAD_HOLD_MS - 60_000) })
+      .where(eq(files.id, presigned.fileId));
+    await sweepOrphanFiles(owner);
     expect(await fileRowCount(owner.userId)).toBe(0);
     await expect(getFileStorage().get(key)).rejects.toThrow();
+  });
+
+  it("removes the object and the row at once when a wrong-size upload's policy has expired", async () => {
+    const owner = await seedUser("owner");
+    const presigned = await presignFile(
+      { filename: "notes.txt", mediaType: "text/plain", sizeBytes: 19 },
+      owner,
+    );
+    const key = `${owner.userId}/${presigned.fileId}.txt`;
+    await getFileStorage().put(key, Buffer.from("short"));
+    await db
+      .update(files)
+      .set({ createdAt: new Date(Date.now() - 2 * PRESIGN_EXPIRES_SEC * 1000) })
+      .where(eq(files.id, presigned.fileId));
+
+    await expect(completeFile(presigned.fileId, owner)).rejects.toMatchObject({
+      messageKey: "file.uploadFailed",
+    });
+
+    expect(await fileRowCount(owner.userId)).toBe(0);
+    await expect(getFileStorage().get(key)).rejects.toThrow();
+  });
+
+  describe("deleting a completed file", () => {
+    it("holds a fresh one as cancelled, counted and hidden, until the sweep after the hold", async () => {
+      const owner = await seedUser("owner");
+      const uploaded = await uploadDirect(owner, "notes.txt", "hello direct upload");
+      const key = `${owner.userId}/${uploaded.id}.txt`;
+
+      await deleteFile(uploaded.id, owner);
+
+      expect(await fileRow(uploaded.id)).toMatchObject({ uploadState: "cancelled" });
+      expect(await usageBytes(owner.userId)).toBe(19);
+      expect(await listFilesForActor(owner, { offset: 0, limit: 50 })).toMatchObject({
+        files: [],
+        totalCount: 0,
+        totalBytes: 19,
+      });
+      // The policy could still re-land an object behind the row.
+      await getFileStorage().put(key, Buffer.from("hello direct upload"));
+
+      await db
+        .update(files)
+        .set({ createdAt: new Date(Date.now() - CANCELLED_UPLOAD_HOLD_MS - 60_000) })
+        .where(eq(files.id, uploaded.id));
+      expect(await usageBytes(owner.userId)).toBe(0);
+      await sweepOrphanFiles(owner);
+      expect(await fileRowCount(owner.userId)).toBe(0);
+      await expect(getFileStorage().get(key)).rejects.toThrow();
+    });
+
+    it("holds a fresh unreferenced one released by deleteFilesIfUnreferenced", async () => {
+      const owner = await seedUser("owner");
+      const uploaded = await uploadDirect(owner, "notes.txt", "hello direct upload");
+
+      await deleteFilesIfUnreferenced([uploaded.id], owner);
+
+      expect(await fileRow(uploaded.id)).toMatchObject({ uploadState: "cancelled" });
+      expect(await usageBytes(owner.userId)).toBe(19);
+    });
+
+    it("removes one older than the policy lifetime immediately", async () => {
+      const owner = await seedUser("owner");
+      const deleted = await uploadDirect(owner, "a.txt", "hello direct upload");
+      const released = await uploadDirect(owner, "b.txt", "hello direct upload");
+      await db
+        .update(files)
+        .set({ createdAt: new Date(Date.now() - (PRESIGN_EXPIRES_SEC + 60) * 1000) });
+
+      await deleteFile(deleted.id, owner);
+      await deleteFilesIfUnreferenced([released.id], owner);
+
+      expect(await fileRowCount(owner.userId)).toBe(0);
+      expect(await usageBytes(owner.userId)).toBe(0);
+      await expect(
+        getFileStorage().get(`${owner.userId}/${deleted.id}.txt`),
+      ).rejects.toThrow();
+    });
+
+    it("removes a fresh one immediately when direct access is off", async () => {
+      const owner = await seedUser("owner");
+      const uploaded = await uploadDirect(owner, "notes.txt", "hello direct upload");
+      directAccess.mockReturnValue(false);
+
+      await deleteFile(uploaded.id, owner);
+
+      expect(await fileRowCount(owner.userId)).toBe(0);
+      expect(await usageBytes(owner.userId)).toBe(0);
+    });
   });
 
   it("cancels a deleted pending upload, holding its quota until the policy expires and the sweep reclaims it", async () => {

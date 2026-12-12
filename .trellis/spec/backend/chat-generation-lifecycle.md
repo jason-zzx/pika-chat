@@ -146,6 +146,17 @@ index for queued/running/stopping). `chat_messages` gains nullable
   every 10s for **crash retention**, never as the live resume source. At most
   one checkpoint write per task; consumption does not await it. A failed
   checkpoint does not cancel inference.
+- Checkpoints and the final write store `persistableParts(state)`
+  (`generation-stream.ts`): every part except framing `data-*` chunks.
+  `step-start` **stays**: `replayModelMessages` → `convertToModelMessages`
+  splits a multi-step assistant message into
+  `assistant[tool-call] → tool[result] → assistant[text]` only at `step-start`;
+  without it every later turn of a `searchMode: "tool"` topic replayed
+  `assistant[tool-call, text] → tool[result]` — the answer before the results
+  it was based on. The stored schema and `uiPartsFromJson` accept the part;
+  `MessageItem` and share export skip it. Answers stored before the fix (since
+  v0.4.0) keep the old replay order: no backfill, no replay-time
+  reconstruction.
 - Finalization stops the checkpoint timer, waits for an in-flight checkpoint,
   then writes message and task outcome in one transaction. Only after the
   durable decision publish finish/abort/error and release live state.
@@ -187,6 +198,10 @@ index for queued/running/stopping). `chat_messages` gains nullable
   shows a real title); the route checks ownership, awaits the topic's
   post-turn tasks, then the
   client refreshes the tree. Single-instance only, like the runner itself.
+  There is no title `POST`: the runner's task is the only caller of
+  `titleTopicFromFirstMessage`, so every title model call is tied to a
+  counted turn (a route that named on demand let a guest repeat rename-to-
+  default + POST without quota — see [Demo Mode](./demo-mode.md)).
 
 ### Client recovery and account boundary
 
@@ -337,6 +352,8 @@ index for queued/running/stopping). `chat_messages` gains nullable
 
 - `generation-stream.test.ts`: current prefix + delta, unfinished tool JSON,
   reasoning/metadata/source identity; no historical replay requirement.
+  "step boundaries": `persistableParts` keeps `step-start`, and the persisted
+  multi-step tool answer replays assistant → tool → assistant.
 - `generation.service.integration.test.ts`: real admission transactions,
   receipts/expiry/deletion, actual preparation ownership, topic exclusivity,
   selected versions, concurrent new/existing-topic receipt winners (incl. a

@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend quality gate: lint, typecheck, test conventions"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend quality gate"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Verify D1.1-D1.3 against extraction and upload contracts"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Verify D2.2 keeps persistence and replay contracts"}
+{"file": ".trellis/spec/backend/provider-configs.md", "reason": "Verify D1.5 catalog behaviour and D3.3 output caps"}
+{"file": ".trellis/spec/backend/temporary-chat.md", "reason": "Verify D1.4 and D3.5"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "Verify guest quota and CLIENT_IP_HEADER rules (D1.4, D2.1)"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Verify D2.3 safe-area behaviour"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify D2.4, D2.5, D3.6"}
+{"file": ".trellis/tasks/12-11-review-round-2-fixes/research/pdf-bomb.md", "reason": "Verify D1.1 matches the chosen approach"}

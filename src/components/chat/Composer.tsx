@@ -419,7 +419,6 @@ export default function Composer({
                   render={
                     <Button
                       type="button"
-                      variant="secondary"
                       size="icon-sm"
                       className={cn(TOOLBAR_ICON_BUTTON_CLASS, "ml-1 rounded-full")}
                       aria-label={t("stop")}

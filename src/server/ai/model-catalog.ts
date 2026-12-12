@@ -21,6 +21,7 @@ import { logger } from "@/server/logger";
 const MODELS_DEV_URL = "https://models.dev/api.json";
 const FETCH_TIMEOUT_MS = 20_000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CATALOG_RETRY_MS = 15 * 60 * 1000;
 
 const catalogModelSchema = z.looseObject({
   reasoning: z.boolean().optional(),
@@ -50,13 +51,16 @@ type Catalog = Record<string, CatalogProvider>;
 
 type CatalogCache = {
   fetchedAt: number;
-  catalog: Catalog;
+  /** `null` records a failed fetch, kept for `CATALOG_RETRY_MS`. */
+  catalog: Catalog | null;
 };
 
 let cache: CatalogCache | null = null;
+let inflight: Promise<Catalog | null> | null = null;
 
 export function resetModelCatalogCache(): void {
   cache = null;
+  inflight = null;
 }
 
 function isTimeoutError(error: unknown): boolean {
@@ -222,11 +226,7 @@ function catalogFromUnknown(parsed: unknown): Catalog | null {
   return catalog;
 }
 
-async function loadCatalog(): Promise<Catalog | null> {
-  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS) {
-    return cache.catalog;
-  }
-
+async function fetchCatalog(): Promise<Catalog | null> {
   let response: Response;
   try {
     response = await fetch(MODELS_DEV_URL, {
@@ -267,8 +267,28 @@ async function loadCatalog(): Promise<Catalog | null> {
     return null;
   }
 
-  cache = { fetchedAt: Date.now(), catalog };
   return catalog;
+}
+
+// A failure is memoized so an unreachable models.dev costs one fetch per
+// window, not one stalled lookup per model resolution.
+async function loadCatalog(): Promise<Catalog | null> {
+  if (
+    cache &&
+    Date.now() - cache.fetchedAt <
+      (cache.catalog ? CACHE_TTL_MS : CATALOG_RETRY_MS)
+  ) {
+    return cache.catalog;
+  }
+  inflight ??= fetchCatalog()
+    .then((catalog) => {
+      cache = { fetchedAt: Date.now(), catalog };
+      return catalog;
+    })
+    .finally(() => {
+      inflight = null;
+    });
+  return inflight;
 }
 
 function lookupFromCatalog(

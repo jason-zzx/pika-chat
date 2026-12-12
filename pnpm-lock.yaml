@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  unpdf@1.9.1: 814be82fd68c85908e436948e48f08256171ac3b6d069468d24233e38ead8d31
+
 importers:
 
   .:
@@ -130,7 +133,7 @@ importers:
         version: 1.4.0
       unpdf:
         specifier: ^1.9.1
-        version: 1.9.1
+        version: 1.9.1(patch_hash=814be82fd68c85908e436948e48f08256171ac3b6d069468d24233e38ead8d31)
       uuid:
         specifier: 14.0.3
         version: 14.0.3
@@ -11365,7 +11368,7 @@ snapshots:
 
   universalify@2.0.1: {}
 
-  unpdf@1.9.1: {}
+  unpdf@1.9.1(patch_hash=814be82fd68c85908e436948e48f08256171ac3b6d069468d24233e38ead8d31): {}
 
   unrs-resolver@1.12.2:
     dependencies:

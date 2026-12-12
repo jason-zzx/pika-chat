@@ -73,6 +73,15 @@ them together or the live and reloaded views disagree.
   column), including crash checkpoints. `metadataFromRow` derives
   `reasoningDurations` from those parts on history load so live, resumed and
   reloaded views converge.
+- Live label while a phase is open: the server sends a duration only when the
+  phase ends, so `ReasoningBlock` counts "Thinking (n.ns)" on the client. The
+  phase start lives in a module-level `Map` keyed by
+  `${messageId}:${blockIndex}` (props from `MessageItem`), seeded by the timer
+  effect when the open phase's block first mounts and deleted when the phase
+  ends, so a remount mid-phase
+  (switching topics and back while the pooled stream runs) continues the
+  count. A reload restarts it from 0 (accepted; no server change). Once ended,
+  the label shows the server duration.
 - Optimistic user message: `sendMessage({ text, metadata: { createdAt: new
   Date().toISOString() } })` (`CreateUIMessage` carries metadata). The server
   persists its own app-clock `turnStartedAt` (captured before
@@ -124,6 +133,9 @@ them together or the live and reloaded views disagree.
 - Component (`MessageItem.test.tsx`): rows appear/disappear with metadata,
   ordering of header/body/model/actions rows, accessible names (button names
   change when a duration renders — update, never delete).
+  `ReasoningBlock.test.tsx` "live timer": a mid-phase remount continues from
+  the original start; an ended phase, and a new phase under the same key,
+  start fresh.
 
 ### 7. Wrong vs Correct
 

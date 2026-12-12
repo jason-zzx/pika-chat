@@ -162,11 +162,12 @@ describe("chat image output: persistence", () => {
 
     expect((await generationRow(generation.id))?.status).toBe("completed");
     const message = await assistantMessage(seed);
-    const [first, image, last] = message?.parts ?? [];
+    const [stepStart, first, image, last] = message?.parts ?? [];
+    expect(stepStart).toEqual({ type: "step-start" });
     expect(first).toMatchObject({ type: "text", text: "A" });
     expect(image).toMatchObject({ type: "file", mediaType: "image/png" });
     expect(last).toMatchObject({ type: "text", text: "B" });
-    expect(message?.parts).toHaveLength(3);
+    expect(message?.parts).toHaveLength(4);
     const part = image as { url: string; filename: string };
     expect(part.url).toMatch(/^\/api\/files\/[\w-]+$/);
     expect(part.filename).toMatch(/^gpt-4o-.*-1\.png$/);
@@ -195,7 +196,12 @@ describe("chat image output: persistence", () => {
 
     expect((await generationRow(generation.id))?.status).toBe("completed");
     const message = await assistantMessage(seed);
-    expect(message?.parts.map((part) => part.type)).toEqual(["text", "file", "text"]);
+    expect(message?.parts.map((part) => part.type)).toEqual([
+      "step-start",
+      "text",
+      "file",
+      "text",
+    ]);
     expect(await db.select().from(files)).toHaveLength(1);
     expect(JSON.stringify(message?.parts)).not.toContain("data:");
   });
@@ -213,7 +219,10 @@ describe("chat image output: persistence", () => {
     const message = await assistantMessage(seed);
     expect(message?.metadata?.errorMessage).toMatch(/^Storage quota exceeded/);
     expect(message?.metadata?.outcome).toBe("failed");
-    expect(message?.parts).toEqual([expect.objectContaining({ type: "text", text: "before" })]);
+    expect(message?.parts).toEqual([
+      { type: "step-start" },
+      expect.objectContaining({ type: "text", text: "before" }),
+    ]);
     expect(await db.select().from(files)).toEqual([]);
     await waitFor(() => provider.aborted >= 1);
   });
@@ -235,6 +244,7 @@ describe("chat image output: persistence", () => {
       "Provider returned an unexpected response",
     );
     expect(message?.parts).toEqual([
+      { type: "step-start" },
       expect.objectContaining({ type: "text", text: "before" }),
     ]);
   });

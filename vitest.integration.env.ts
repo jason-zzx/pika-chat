@@ -12,6 +12,8 @@ for (const key of [
   "POSTGRES_USER",
   "POSTGRES_PASSWORD",
   "POSTGRES_DB",
+  // Direct mode is opt-in per test; a dev .env must not switch relay tests.
+  "S3_DIRECT_ACCESS",
 ]) {
   delete process.env[key];
 }

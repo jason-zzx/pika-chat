@@ -22,7 +22,6 @@ import {
 } from "electron";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -41,8 +40,6 @@ const TITLEBAR_HEIGHT = 34;
 const MAX_LOG_BYTES = 1024 * 1024;
 const TEMPORARY_DELETE_TIMEOUT_MS = 3_000;
 const isMac = process.platform === "darwin";
-const downloadsDir = join(tmpdir(), "pika-chat");
-const shareDir = join(tmpdir(), "pika-share");
 
 const notifyInput = z.object({
   title: z.string().max(200),
@@ -165,6 +162,9 @@ function start() {
   const icon = nativeImage.createFromPath(join(__dirname, "assets", "icon.png"));
   const shellUrl = pathToFileURL(join(__dirname, "shell-ui", "index.html")).href;
 
+  // Per-user on every OS: a shared tmpdir path could be owned or pre-created by another account.
+  const downloadsDir = join(app.getPath("userData"), "downloads");
+  const shareDir = join(app.getPath("userData"), "share");
   rmSync(downloadsDir, { recursive: true, force: true });
   rmSync(shareDir, { recursive: true, force: true });
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
@@ -685,7 +685,13 @@ function start() {
 
   // Local mode needs its server to answer the temporary chat's delete, so the delete comes first.
   const beforeQuit = () => deleteTemporaryTopic().then(localServer.shutdown);
-  const checkForUpdates = createUpdater(t, beforeQuit);
+  // A failed install does not quit, and beforeQuit already stopped the local server. Reconnect through
+  // the shell like a server switch: the restart may pick another port, and connect() only signs in and
+  // attaches a fresh view while the shell is shown (a restart failure then lands on its error view).
+  const afterFailedInstall = () => {
+    if (remote?.server.id === LOCAL_SERVER_ID) showShell(`?connect=${LOCAL_SERVER_ID}`, { dropRemote: true });
+  };
+  const checkForUpdates = createUpdater(t, beforeQuit, afterFailedInstall);
   const manualUpdateCheck = () => {
     showWindow();
     return checkForUpdates();

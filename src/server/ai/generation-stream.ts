@@ -442,12 +442,14 @@ function closeToolInput(state: LiveStreamState, toolCallId: string): void {
   }
 }
 
-/** Persistable parts: framing data chunks never become message content. */
+/**
+ * Persistable parts: framing data chunks never become message content.
+ * `step-start` stays: it is the step boundary replay needs to split a
+ * multi-step tool answer back into assistant/tool messages.
+ */
 export function persistableParts(state: LiveStreamState): Part[] {
   return state.message.parts.filter(
-    (part) =>
-      part.type !== "step-start" &&
-      !part.type.startsWith("data-"),
+    (part) => !part.type.startsWith("data-"),
   ) as Part[];
 }
 

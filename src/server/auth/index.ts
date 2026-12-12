@@ -116,9 +116,9 @@ export function createAuthInstance() {
       ...configuredTrustedOrigins,
     ]),
   );
-  // instrumentation.ts refuses to boot DEMO_MODE without CLIENT_IP_HEADER;
-  // it is only read inside the demo branches below.
-  const ipHeader = currentEnv.CLIENT_IP_HEADER!;
+  // Optional outside demo mode (instrumentation.ts refuses to boot DEMO_MODE
+  // without it); set, it keys every rate limit and the guest IP cap.
+  const ipHeader = currentEnv.CLIENT_IP_HEADER;
 
   return betterAuth({
     appName: "Pika Chat",
@@ -159,7 +159,7 @@ export function createAuthInstance() {
             },
           },
           hooks: {
-            before: demoBeforeHook(ipHeader),
+            before: demoBeforeHook(ipHeader!),
           },
         }
       : {}),
@@ -196,7 +196,7 @@ export function createAuthInstance() {
         generateId: () => newId(),
       },
       trustedProxyHeaders: true,
-      ...(demo ? { ipAddress: { ipAddressHeaders: [ipHeader] } } : {}),
+      ...(ipHeader ? { ipAddress: { ipAddressHeaders: [ipHeader] } } : {}),
     },
     disabledPaths: [
       "/sign-up/email",

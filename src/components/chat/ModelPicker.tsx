@@ -163,7 +163,7 @@ export default function ModelPicker({
               type="button"
               className={cn(
                 "mb-1 w-full rounded-md px-2.5 py-2 text-left text-base hover:bg-accent hover:text-accent-foreground md:px-2 md:py-1.5 md:text-sm",
-                value === null && "bg-accent text-accent-foreground",
+                value === null && "bg-primary/12 hover:bg-primary/20",
               )}
               onClick={() => closeAndSelect(null)}
             >
@@ -209,7 +209,7 @@ export default function ModelPicker({
                         type="button"
                         className={cn(
                           "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-base hover:bg-accent hover:text-accent-foreground md:px-2 md:py-1.5 md:text-sm",
-                          isSelected && "bg-accent text-accent-foreground",
+                          isSelected && "bg-primary/12 hover:bg-primary/20",
                         )}
                         onClick={() => closeAndSelect(pick)}
                       >

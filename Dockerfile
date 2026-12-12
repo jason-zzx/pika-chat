@@ -2,6 +2,7 @@ FROM docker.io/library/node:22-alpine AS deps
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 FROM docker.io/library/node:22-alpine AS builder
@@ -26,6 +27,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV DATABASE_PATH=/data/files/pika-chat.db
+ENV FILE_STORAGE_DIR=/data/files
 
 # Attachment volume mountpoint: created here with nextjs ownership so the
 # named volume (docker-compose.*.yml) is writable by the unprivileged
