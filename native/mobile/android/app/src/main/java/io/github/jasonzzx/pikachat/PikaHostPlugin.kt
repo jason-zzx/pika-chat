@@ -15,6 +15,8 @@ import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -130,7 +132,7 @@ class PikaHostPlugin : Plugin() {
 
         val main = activity as MainActivity
         main.runOnUiThread {
-            if (!RemoteBridge.supportsRequiredFeatures()) {
+            if (!RemoteBridge.supportsRequiredFeatures() || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                 call.reject(context.getString(R.string.webview_unsupported))
                 return@runOnUiThread
             }
@@ -178,15 +180,19 @@ class PikaHostPlugin : Plugin() {
     }
 
     // Main thread only: taking the entry synchronously keeps two flushes from sending twice, and the cookie is read
-    // before removeServer expires it. A failed DELETE is left to the server's 24 h sweep; a 404 means the page
+    // before removeServer clears it. A failed DELETE is left to the server's 24 h sweep; a 404 means the page
     // already deleted the chat.
     fun flushTemporaryTopic() {
         val raw = prefs().getString(KEY_TEMPORARY_TOPIC, null) ?: return
         prefs().edit().remove(KEY_TEMPORARY_TOPIC).apply()
+        // An entry left by an app version before per-server profiles, on a WebView without them: no profile holds
+        // its cookie, and ProfileStore would throw here, at launch.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         // Written only by saveTemporaryTopic, so the shape is trusted.
         val pending = JSONObject(raw)
-        val url = "${pending.getString("origin")}/api/topics/${Uri.encode(pending.getString("topicId"))}"
-        val cookie = CookieManager.getInstance().getCookie(url)
+        val origin = pending.getString("origin")
+        val url = "$origin/api/topics/${Uri.encode(pending.getString("topicId"))}"
+        val cookie = cookiesFor(origin).getCookie(url)
         thread(name = "pika-temporary-topic") {
             runCatching {
                 val conn = openConnection(url, "DELETE", cookie)
@@ -254,14 +260,14 @@ class PikaHostPlugin : Plugin() {
     // Same-origin `/api/files/<id>` on the connected server only; true when a download was started.
     fun downloadAttachment(url: Uri): Boolean {
         if (!isAttachment(url)) return false
-        download(url.toString())
+        download(url.toString(), cookiesFor(originOf(url)!!).getCookie(url.toString()))
         return true
     }
 
     // Same validation as downloadAttachment; true when the file is being fetched to open with another app.
     fun openAttachment(url: Uri): Boolean {
         if (!isAttachment(url)) return false
-        open(url.toString())
+        open(url.toString(), cookiesFor(originOf(url)!!).getCookie(url.toString()))
         return true
     }
 
@@ -293,9 +299,8 @@ class PikaHostPlugin : Plugin() {
     // The route answers 200 with Content-Disposition, or (S3 direct access) 302 to a presigned URL that
     // carries it in `response-content-disposition`. DownloadManager would name the file `<id>.bin` and
     // re-send our cookie to the storage host, so probe first and decide per status.
-    private fun download(url: String) = thread(name = "pika-download") {
+    private fun download(url: String, cookie: String?) = thread(name = "pika-download") {
         runCatching {
-            val cookie = CookieManager.getInstance().getCookie(url)
             val conn = openConnection(url, "HEAD", cookie)
             val code = conn.responseCode
             val disposition = conn.getHeaderField("Content-Disposition")
@@ -323,9 +328,8 @@ class PikaHostPlugin : Plugin() {
 
     // Fetches the file into cacheDir/open (session cookie to the app server only, never to a redirect
     // target) and offers it to other apps. No REQUEST_INSTALL_PACKAGES, so an .apk cannot be installed this way.
-    private fun open(url: String) = thread(name = "pika-open") {
+    private fun open(url: String, cookie: String?) = thread(name = "pika-open") {
         runCatching {
-            val cookie = CookieManager.getInstance().getCookie(url)
             var conn = openConnection(url, "GET", cookie)
             var disposition = conn.getHeaderField("Content-Disposition")
             if (conn.responseCode in 300..399) {
@@ -373,24 +377,15 @@ class PikaHostPlugin : Plugin() {
 
     fun getServers(): List<ServerEntry> = readState().first
 
-    // Cookies only: WebStorage.deleteOrigin is a no-op on current WebViews (verified on 133), so localStorage stays.
+    // The origin's profile holds only that server's data. A profile loaded in this process cannot be deleted
+    // (ProfileStore.deleteProfile throws), so empty it instead. The shell can remove servers on a WebView without
+    // profiles, where none exist.
     private fun clearOriginData(origin: String) {
-        val cm = CookieManager.getInstance()
-        val rawCookies = cm.getCookie(origin)
-        if (!rawCookies.isNullOrEmpty()) {
-            val isSecure = origin.startsWith("https://", ignoreCase = true)
-            for (pair in rawCookies.split(";")) {
-                val eq = pair.indexOf('=')
-                val cookieName = (if (eq >= 0) pair.substring(0, eq) else pair).trim()
-                if (cookieName.isEmpty()) continue
-                val expired = buildString {
-                    append(cookieName).append("=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/")
-                    if (isSecure) append("; Secure")
-                }
-                cm.setCookie(origin, expired)
-            }
-            cm.flush()
-        }
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        val profile = ProfileStore.getInstance().getProfile(origin) ?: return
+        profile.cookieManager.removeAllCookies(null)
+        profile.cookieManager.flush()
+        profile.webStorage.deleteAllData()
     }
 
     private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -421,6 +416,10 @@ class PikaHostPlugin : Plugin() {
         private const val KEY_APPEARANCE_PRESET = "appearance_preset"
         private const val KEY_CONNECTED_SINCE = "connected_since"
         private const val KEY_TEMPORARY_TOPIC = "temporary_topic"
+
+        // One WebView Profile per server origin: the default CookieManager is process-wide and cookies ignore the
+        // port, so two servers on one host would share one session. UI thread only.
+        fun cookiesFor(origin: String): CookieManager = ProfileStore.getInstance().getOrCreateProfile(origin).cookieManager
 
         fun originOf(uri: Uri?): String? {
             val scheme = uri?.scheme?.lowercase() ?: return null

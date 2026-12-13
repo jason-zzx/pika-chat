@@ -19,7 +19,6 @@ import android.provider.MediaStore
 import android.view.View
 import android.widget.Toast
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -184,6 +183,8 @@ class MainActivity : BridgeActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createRemoteWebView(server: ServerEntry): Pair<WebView, RemoteBridge> {
         val wv = WebView(this).apply {
+            // First: setProfile throws once the WebView has been used. See PikaHostPlugin.cookiesFor.
+            WebViewCompat.setProfile(this, server.url)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -201,7 +202,7 @@ class MainActivity : BridgeActivity() {
             }
         }
 
-        val cm = CookieManager.getInstance()
+        val cm = PikaHostPlugin.cookiesFor(server.url)
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(wv, true)
 
@@ -290,7 +291,7 @@ class MainActivity : BridgeActivity() {
         // A server never opened here has no theme cookie, so its sign-in page would render the web default.
         // Seed it with the shell's appearance (the web app's `mode:resolved:preset` format); after sign-in the
         // account's own preference rewrites it.
-        val cookies = CookieManager.getInstance()
+        val cookies = PikaHostPlugin.cookiesFor(server.url)
         if (!Regex("(?:^|;\\s*)pika_theme=").containsMatchIn(cookies.getCookie(server.url).orEmpty())) {
             val appearance = hostPlugin.readAppearance()
             val resolved = if (appearanceIsDark(appearance)) "dark" else "light"
@@ -477,7 +478,7 @@ class MainActivity : BridgeActivity() {
 
     override fun onPause() {
         super.onPause()
-        CookieManager.getInstance().flush()
+        hostPlugin.connectedServer?.let { PikaHostPlugin.cookiesFor(it.url).flush() }
         if (isGenerating && !isChangingConfigurations && !isFinishing) {
             GenerationKeepAliveService.start(this)
         }
