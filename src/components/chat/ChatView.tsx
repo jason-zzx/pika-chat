@@ -66,6 +66,7 @@ import {
   assistantTopicHref,
   parseAssistantPath,
 } from "@/lib/assistant-path";
+import { attachmentLimitFor } from "@/lib/files/constants";
 import { newId } from "@/lib/id";
 import {
   forgetPendingGenerationRequest,
@@ -1051,11 +1052,16 @@ export default function ChatView({
   // stay put (a switch back to a chat model restores them) and cannot block
   // or join the send.
   const sendsAttachments = !imageMode || imageInputMax > 0;
+  // The cap is only enforced when a chip is staged, so chips restored after a
+  // failed send, or kept across a switch to a lower-cap image model, can
+  // exceed it; the server would reject that send.
   const canSend =
     (imageMode
       ? draft.trim().length > 0
       : draft.trim().length > 0 || readyAttachments.length > 0) &&
-    (!sendsAttachments || attachmentsSettled) &&
+    (!sendsAttachments ||
+      (attachmentsSettled &&
+        attachments.length <= attachmentLimitFor(imageInputMax))) &&
     Boolean(resolvedAssistantId) &&
     Boolean(pickedModel) &&
     !inFlight &&

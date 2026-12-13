@@ -850,6 +850,32 @@ describe("ChatView send file parts", () => {
     useComposerStore.setState({ pickedModel: null });
   });
 
+  it("holds the send while the chips exceed the per-message cap", async () => {
+    const chips = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `att-${index}`,
+        filename: `f-${index}.txt`,
+        mediaType: "text/plain",
+        status: "ready" as const,
+        url: `/api/files/file-${index}`,
+      }));
+    // A failed send restores its chips next to ones added meanwhile.
+    attachmentMocks.attachments = chips(6);
+    const view = renderChatView({ assistantId: "a1", topicId: "t1" });
+    await screen.findByRole("article", { name: "You" });
+    expect(composerProps.latest?.canSend).toBe(false);
+
+    attachmentMocks.attachments = chips(5);
+    view.rerender(
+      wrapWithIntl(
+        <QueryClientProvider client={view.client}>
+          <ChatView assistantId="a1" topicId="t1" />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(composerProps.latest?.canSend).toBe(true);
+  });
+
   it("carries sizeBytes on the outgoing file parts so the optimistic card shows the size", async () => {
     attachmentMocks.attachments = [
       {

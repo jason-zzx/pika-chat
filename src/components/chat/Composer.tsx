@@ -138,6 +138,7 @@ export default function Composer({
   const t = useTranslations("Chat.Composer");
   const tCompression = useTranslations("Chat.Compression");
   const tFiles = useTranslations("Files");
+  const tErrors = useTranslations("Errors");
   const models = useAvailableModels();
   const selected = findAvailableModel(models.data, model);
   // Image mode: the picked model generates images instead of chatting —
@@ -216,8 +217,7 @@ export default function Composer({
   }
 
   const attachmentLimit = attachmentLimitFor(imageMode ? imageInputMax : 0);
-  const attachmentCapReached =
-    stagedAttachmentSlotCount(attachments) >= attachmentLimit;
+  const attachmentSlots = stagedAttachmentSlotCount(attachments);
 
   return (
     <form
@@ -240,6 +240,13 @@ export default function Composer({
                   onRetry={() => onRetryAttachment?.(attachment.id)}
                 />
               ))}
+              {/* Restored or model-switched chips can exceed the cap, which
+                  holds the send; say why. */}
+              {attachmentSlots > attachmentLimit ? (
+                <p role="alert" className="w-full text-xs text-destructive">
+                  {tErrors("file.tooMany", { max: attachmentLimit })}
+                </p>
+              ) : null}
             </div>
           ) : null}
           {quote ? (
@@ -336,7 +343,7 @@ export default function Composer({
                         // bg-background).
                         className={cn(TOOLBAR_ICON_BUTTON_CLASS, "bg-transparent")}
                         aria-label={tFiles("attach")}
-                        disabled={locked || attachmentCapReached}
+                        disabled={locked || attachmentSlots >= attachmentLimit}
                         onClick={() => fileInputRef.current?.click()}
                       />
                     }

@@ -685,6 +685,26 @@ describe("Composer image mode", () => {
     expect(
       screen.getByRole("button", { name: "Attach files" }),
     ).toBeDisabled();
+    // At the cap, not over it: no over-cap explanation.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains chips kept across a switch to a lower-cap image model", async () => {
+    renderComposer({
+      model: { configId: "cfg", modelId: "gemini-3-pro-image" },
+      models: [imageModel({ modelId: "gemini-3-pro-image" })],
+      attachments: Array.from({ length: 4 }, (_, index) =>
+        stagedAttachment({
+          id: `ref-${index}`,
+          filename: `ref-${index}.png`,
+          mediaType: "image/png",
+        }),
+      ),
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You can attach at most 3 files to one message",
+    );
   });
 
   it("keeps the regular controls and no image settings for a chat model", async () => {
@@ -851,6 +871,18 @@ describe("Composer attachments", () => {
     expect(
       screen.queryByRole("button", { name: "Retry upload" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("explains an over-cap chip list, e.g. chips restored after a failed send", () => {
+    renderComposer({
+      attachments: Array.from({ length: 6 }, (_, index) =>
+        stagedAttachment({ id: `att-${index}`, filename: `f-${index}.txt` }),
+      ),
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You can attach at most 5 files to one message",
+    );
   });
 
   it("surfaces a failed upload with a visible message and a retry action", () => {
