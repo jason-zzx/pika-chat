@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/search.md", "reason": "Current search contract (ownership, selected-only, text-part scope, caps, snippet, ?m= navigation) that must be preserved and then rewritten"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Custom migrations, statement-breakpoint rule, triggers + UDF precedent (0001), PostgreSQL boot import ordering, empty-DB migration rule"}
+{"file": ".trellis/spec/backend/chat-message-versions.md", "reason": "is_selected / groupId semantics the search filter depends on"}
+{"file": ".trellis/spec/backend/temporary-chat.md", "reason": "Temporary topics must never be searchable"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Testing and code conventions for services"}
+{"file": ".trellis/tasks/12-13-fts5-message-search/research/tokenizer-options.md", "reason": "Tokenizer research, benchmark numbers and rejected options behind the design"}

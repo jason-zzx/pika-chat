@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/search.md", "reason": "Verify the preserved search contract and the updated matching semantics"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Verify the custom migration shape, trigger/UDF handling and spec update for table-recreate hazards"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Review against code and testing conventions"}
+{"file": ".trellis/tasks/12-13-fts5-message-search/research/tokenizer-options.md", "reason": "Latency baselines to compare the benchmark against"}
