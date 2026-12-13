@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
   type OpenPostgresSource,
   type PostgresImportSource,
 } from "./import-postgres";
+import { openSqlite } from "./client";
 import { APP_SETTINGS_ROW_ID } from "./schema/app-settings";
 import { POSTGRES_IMPORT_ROW_ID } from "./schema/postgres-import";
 
@@ -24,7 +25,7 @@ type TableRows = Record<string, Record<string, unknown>[]>;
 const openDbs: Database.Database[] = [];
 
 function freshSqlite(): Database.Database {
-  const sqlite = new Database(":memory:");
+  const sqlite = openSqlite(":memory:");
   sqlite.pragma("foreign_keys = ON");
   migrate(drizzle(sqlite), { migrationsFolder: "./src/server/db/migrations" });
   openDbs.push(sqlite);
@@ -177,6 +178,7 @@ describe("table coverage", () => {
       tables
         .filter(
           (name) =>
+            !name.startsWith("message_search") &&
             !["message_file_refs", "postgres_import", "shares", "share_file_refs"].includes(name),
         )
         .sort(),

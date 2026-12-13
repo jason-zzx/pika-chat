@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 
-import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { expect, it } from "vitest";
 
+import { openSqlite } from "./client";
+
 it("rewrites known image families to image-only, idempotently", () => {
-  const sqlite = new Database(":memory:");
+  const sqlite = openSqlite(":memory:");
   migrate(drizzle(sqlite), { migrationsFolder: "./src/server/db/migrations" });
   const rows: [string, string, string | null][] = [
     ["google/gemini-2.5-flash-image", '["text","image"]', "user"],

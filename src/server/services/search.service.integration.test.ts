@@ -314,7 +314,7 @@ describe("search.service", () => {
     await insertMessage({
       topicId: topic.id,
       role: "assistant",
-      parts: textParts(`${head}needle${tail}`),
+      parts: textParts(`${head} needle ${tail}`),
       createdAt: new Date("2026-01-01T00:00:00Z"),
     });
 
@@ -323,7 +323,7 @@ describe("search.service", () => {
     // 16 chars before the match, the match, then the rest of the 120-char
     // budget after it — plus both ellipses. The match must land inside the
     // first two rendered lines of the sidebar's line-clamp-2 snippet.
-    expect(snippet).toBe(`…${"a".repeat(16)}needle${"b".repeat(98)}…`);
+    expect(snippet).toBe(`…${"a".repeat(15)} needle ${"b".repeat(97)}…`);
     expect(snippet.indexOf("needle")).toBeLessThanOrEqual(30);
   });
 
@@ -418,5 +418,181 @@ describe("search.service", () => {
     const result = await searchForActor(userActor, "lantern");
     expect(result.topics.map((hit) => hit.id)).toEqual([normal.id]);
     expect(result.messages.map((hit) => hit.topicId)).toEqual([normal.id]);
+  });
+
+  describe("indexed matching", () => {
+    async function seedTopic() {
+      const { userActor } = await seedActors();
+      const assistant = await createAssistant(
+        { name: "Owner", icon: "✨" },
+        userActor,
+      );
+      const topic = await createTopicForChat(
+        { assistantId: assistant.id },
+        userActor,
+        DEFAULT_TITLE,
+      );
+      return { userActor, topic };
+    }
+
+    const messageIds = async (
+      actor: Awaited<ReturnType<typeof seedActors>>["userActor"],
+      query: string,
+    ) =>
+      (await searchForActor(actor, query)).messages.map(
+        (hit) => hit.messageId,
+      );
+
+    it("matches CJK as contiguous substrings at any length", async () => {
+      const { userActor, topic } = await seedTopic();
+      const hit = await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("数据库索引的设计"),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      });
+      await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("索取资料并引用"),
+        createdAt: new Date("2026-01-02T00:00:00Z"),
+      });
+
+      expect(await messageIds(userActor, "索")).toContain(hit);
+      expect(await messageIds(userActor, "索引")).toEqual([hit]);
+      expect(await messageIds(userActor, "数据库索引")).toEqual([hit]);
+    });
+
+    it("matches Latin words from the word start only", async () => {
+      const { userActor, topic } = await seedTopic();
+      const hit = await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("query planners are clever"),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      });
+
+      expect(await messageIds(userActor, "plann")).toEqual([hit]);
+      expect(await messageIds(userActor, "lanners")).toEqual([]);
+    });
+
+    it("verifies candidates so punctuation in the query must match exactly", async () => {
+      const { userActor, topic } = await seedTopic();
+      const hit = await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("I write C++ daily"),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      });
+      await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("I write C and Rust"),
+        createdAt: new Date("2026-01-02T00:00:00Z"),
+      });
+
+      expect(await messageIds(userActor, "C++")).toEqual([hit]);
+    });
+
+    it("folds case beyond ASCII without folding diacritics", async () => {
+      const { userActor, topic } = await seedTopic();
+      const cyrillic = await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("МИР во всем мире"),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      });
+      const accented = await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("Élan vital"),
+        createdAt: new Date("2026-01-02T00:00:00Z"),
+      });
+
+      expect(await messageIds(userActor, "мир")).toContain(cyrillic);
+      expect(await messageIds(userActor, "élan")).toEqual([accented]);
+      expect(await messageIds(userActor, "elan")).toEqual([]);
+    });
+
+    it("returns no message hits for a query without word characters, but still searches titles", async () => {
+      const { userActor, topic } = await seedTopic();
+      await db
+        .update(topics)
+        .set({ title: "100% 😀 plan" })
+        .where(eq(topics.id, topic.id));
+      await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("progress at 100% 😀 -> done"),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      });
+
+      for (const query of ["%", "😀", "->", "\0"]) {
+        expect((await searchForActor(userActor, query)).messages).toEqual([]);
+      }
+      expect((await searchForActor(userActor, "%")).topics).toHaveLength(1);
+    });
+
+    it("walks past candidates that fail verification and caps at 20", async () => {
+      const { userActor, topic } = await seedTopic();
+      const real: string[] = [];
+      for (let i = 0; i < 25; i++) {
+        real.push(
+          await insertMessage({
+            topicId: topic.id,
+            role: "user",
+            parts: textParts(`plan b number ${i}`),
+            createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+          }),
+        );
+      }
+      // Newer rows the index returns for "plan b" (tokens plan, b) without the
+      // literal query: more than one verification chunk of them.
+      for (let i = 0; i < 60; i++) {
+        await insertMessage({
+          topicId: topic.id,
+          role: "user",
+          parts: textParts(`plan-b number ${i}`),
+          createdAt: new Date(Date.UTC(2026, 1, 1, 0, i)),
+        });
+      }
+
+      expect(await messageIds(userActor, "plan b")).toEqual(
+        real.slice(5).reverse(),
+      );
+    });
+
+    it("keeps the index in sync with updates, deletes and topic cascades", async () => {
+      const { userActor, topic } = await seedTopic();
+      const id = await insertMessage({
+        topicId: topic.id,
+        role: "assistant",
+        parts: textParts("alpha content"),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      });
+
+      expect(await messageIds(userActor, "alpha")).toEqual([id]);
+
+      await db
+        .update(chatMessages)
+        .set({ parts: textParts("bravo 内容") })
+        .where(eq(chatMessages.id, id));
+      expect(await messageIds(userActor, "alpha")).toEqual([]);
+      expect(await messageIds(userActor, "bravo")).toEqual([id]);
+      expect(await messageIds(userActor, "内容")).toEqual([id]);
+
+      await db.delete(chatMessages).where(eq(chatMessages.id, id));
+      expect(await messageIds(userActor, "bravo")).toEqual([]);
+
+      await insertMessage({
+        topicId: topic.id,
+        role: "user",
+        parts: textParts("charlie"),
+        createdAt: new Date("2026-01-02T00:00:00Z"),
+      });
+      expect(await messageIds(userActor, "charlie")).toHaveLength(1);
+      await db.delete(topics).where(eq(topics.id, topic.id));
+      expect(await messageIds(userActor, "charlie")).toEqual([]);
+    });
   });
 });

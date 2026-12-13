@@ -152,7 +152,7 @@ docker compose -f docker-compose.rustfs.yml up -d
    ```
    编辑 `.env` 文件，保留默认的 `DATABASE_PATH=.data/pika-chat.db`（或按需指定路径），并填入通过 `openssl rand -base64 48` 生成的随机安全密钥。
 
-3. **启动开发服务**（启动时会自动应用 SQLite 迁移，也可随时执行 `pnpm db:migrate`）：
+3. **启动开发服务**（启动时会自动应用 SQLite 迁移）：
    ```bash
    pnpm dev
    ```
@@ -314,11 +314,8 @@ pnpm test
 
 数据库结构演进管理：
 ```bash
-# 根据 Drizzle Schema 变动自动生成 SQL 迁移脚本
+# 根据 Drizzle Schema 变动自动生成 SQL 迁移脚本（应用启动时自动执行待应用的迁移）
 pnpm db:generate
-
-# 执行数据库结构迁移应用
-pnpm db:migrate
 ```
 
 ---
