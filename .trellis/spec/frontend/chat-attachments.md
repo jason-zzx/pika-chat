@@ -78,7 +78,12 @@ a referenced attachment staged via `stageReference` has no local `File`),
   button's `disabled` state.
 - **Send**: ready chips become `FileUIPart`s; text may be empty when at least
   one ready attachment exists. Sending is blocked while any chip is
-  `uploading` or `error` (no silent dropping). A send that fails before the
+  `uploading` or `error` (no silent dropping), and while the chips exceed the
+  current cap (`attachmentLimitFor(imageInputMax)`): the cap is only checked
+  when a chip is staged, so chips restored after a failed send can join ones
+  added meanwhile, and a switch to a lower-cap image model keeps every chip.
+  The server would reject that send with `file.tooMany`, so the composer
+  holds it and explains with a `role="alert"` line under the chips. A send that fails before the
   server accepts the turn (no `data-topic`) restores the chips for retry; once
   `data-topic` arrives the persisted message owns them and a later turn failure
   restores nothing.
@@ -128,6 +133,7 @@ a referenced attachment staged via `stageReference` has no local `File`),
 | `extraction.status === "failed"` | visible "cannot read file" warning on the chip |
 | `extraction.truncated === true` | visible "content will be truncated" warning on the chip |
 | send request fails before `data-topic` | chips restored to the composer; error localized via `apiErrorMessageFromUnknown` |
+| more chips than the current cap (restored next to ones added meanwhile, or kept across a switch to a lower-cap image model) | send held; alert line under the chips, `file.tooMany` with `{max}` |
 | turn fails after `data-topic` | chips stay on the persisted user message; nothing is restored into the draft |
 
 ### 5. Good / Base / Bad Cases

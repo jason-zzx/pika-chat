@@ -173,7 +173,8 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   - **Android**: `RemoteBridge.kt` accepts `{ type: "temporaryTopic", topicId }` (`1..64` string or
     `null`) and persists `{ origin, topicId }` under `SharedPreferences` `temporary_topic` (`PikaHostPlugin`).
     `flushTemporaryTopic()` runs on the main thread (synchronously taking/removing the pref and reading
-    the `CookieManager` cookie before sending `DELETE` on a background thread): called from `onCreate`
+    the origin profile's cookie before sending `DELETE` on a background thread; without `MULTI_PROFILE` it
+    only drops the pref, since `ProfileStore` would throw at launch for an entry an older app version left): called from `onCreate`
     (cleaning up after a swipe-away or system kill) and `destroyRemoteWebView()` (covering server switch,
     `removeServer` *before* `clearOriginData`, URL change, and activity finish). Backgrounding (`onStop`)
     never calls `destroyRemoteWebView` and keeps the temporary chat alive.
@@ -277,11 +278,21 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   fallback. The same two features gate `onCreate`'s shell installs (`RemoteBridge.installTheme`
   on `bridge.webView` and `installShellAppearance`): both throw on an older WebView, which
   crashed the app at launch before the user could see that error; without them the shell
-  keeps the default theme. Removing a server expires that origin's cookies. Web storage is **not** cleared:
-  `WebStorage.deleteOrigin` is a no-op on current WebViews (checked on 133). Known gap
-  (deferred): `CookieManager` is process-wide and cookies are host- not port-scoped, so two
-  servers on one host but different ports share (and overwrite) the session cookie, and
-  removing one logs out both; the fix is one androidx.webkit `Profile` per server.
+  keeps the default theme. `connect` additionally requires `MULTI_PROFILE` (same rejection); the
+  shell installs do not, so the shell keeps its theme on a WebView that only lacks profiles.
+- **One WebView `Profile` per server origin**: the default `CookieManager` is process-wide and
+  cookies are host- not port-scoped, so two servers on one host but different ports would share
+  (and overwrite) one session. `createRemoteWebView` calls `WebViewCompat.setProfile(wv, server.url)`
+  before anything else touches the view (it throws once the WebView has been used), and every
+  native cookie read or write — theme seed, third-party-cookie flag, `onPause` flush, temporary-chat
+  `DELETE`, `open` / `download` — goes through `PikaHostPlugin.cookiesFor(origin)`
+  (`ProfileStore.getOrCreateProfile(origin).cookieManager`, UI thread only, so `open` / `download`
+  read the cookie before starting their thread). Removing a server empties its profile
+  (`removeAllCookies` + `webStorage.deleteAllData()`) instead of deleting it:
+  `ProfileStore.deleteProfile` throws for a profile loaded in this process. Keyed by origin, so a
+  URL edit leaves the old origin's profile behind, and two entries with one origin share a session.
+  Sessions from app versions before profiles stay in the default profile, so upgrading signs every
+  server out once.
 - **Dual WebViews & `pikaNative` injection**: Capacitor's `bridge.webView` stays exclusively
   on `https://localhost` (`shell-ui`) so `PikaHostPlugin` and `CapacitorHttp` never lose the
   bridge. Each `connect` destroys any previous `remoteWebView` (guaranteeing empty history and
