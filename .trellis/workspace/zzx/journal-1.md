@@ -1629,3 +1629,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 61: FTS5 indexed message search
+<!-- trellis-session: v=2 fp=00941cd3b1c2735d -->
+
+**Date**: 2026-12-13
+**Task**: FTS5 indexed message search
+**Branch**: `feat/fts5-message-search`
+
+### Summary
+
+全局消息搜索从 json_each + casefold 线性扫描（10 万条约 1.9s、阻塞事件循环）改为 FTS5 索引。调研原生分词扩展（wangfenjin/simple：无 musl 构建、glibc 门槛、非 CJK 大小写折叠错误；Signal tokenizer 为 AGPL）后否决，改用内置 unicode61 + JS 侧 CJK 单字切分（search_index_text UDF）。迁移 0009：contentless FTS5 表按 chat_messages.rowid 关联，insert/update-of-parts/delete 三触发器同步并在启动时回填。查询两段式：FTS 短语召回候选（created_at desc）→ 50 条一块用 searchableText 精确 casefold 子串校验至 20 条。决定：D1 非 CJK 按词首匹配 + 精确校验；D2 纯符号查询无消息结果；D3 删除 db:migrate（drizzle-kit 连接无 UDF）；D4 性能目标放宽至约 160ms（95% 命中常见词约 108ms、单字母约 138-158ms，无命中 0.5ms）。check（Opus）修复 NUL 致 500、重写 20 条上限测试、候选查询改 owner topic 子查询；真实库副本试迁移 4-7ms、62/62 行入索引。ponytail-review 删去分块内 Map 重排。spec 更新 search.md / database-guidelines.md（含表重建需重建触发器与索引）。2036 tests 全绿。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ba317a1` | feat(search): answer message search from an FTS5 index |
+| `5dcdd4a` | docs(spec): record the FTS5 message search contract and its migration constraints |
+
+### Status
+
+[OK] **Completed**
