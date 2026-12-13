@@ -78,8 +78,12 @@ desktop local mode alike; there is no separate migrate step or script).
 
 ```bash
 pnpm db:generate      # after editing schema/, produces a migration
-pnpm db:migrate       # optional: applies pending migrations without booting the app
 ```
+
+Pending migrations are applied only at boot (`src/instrumentation.ts`, on the
+`openSqlite` connection). There is no `db:migrate` script: `drizzle-kit migrate`
+opens a plain connection without the app's UDFs, and `0009` calls
+`search_index_text`, so it would fail there.
 
 The baseline is `0000`; history before the SQLite switch lives in git only.
 `0001_message_file_refs_triggers.sql` is a custom migration
@@ -94,6 +98,32 @@ see [Chat Attachments](./chat-attachments.md).
 `["image"]` — see [Provider Configs](./provider-configs.md) "Image-only
 output"). Its `LIKE` list is a frozen snapshot of `FAMILY_RULES` on
 2026-11-27; later families are covered by the catalog fill only.
+
+`0009_message_search_fts.sql` is a custom migration creating the contentless
+FTS5 table `message_search` (`unicode61 remove_diacritics 0`), backfilling it
+from `chat_messages`, and adding `AFTER INSERT` / `AFTER UPDATE OF parts` /
+`AFTER DELETE` triggers that keep it in sync — see [Search](./search.md).
+Constraints that follow:
+
+- The FTS rowid **is** `chat_messages`' implicit `rowid` (the primary key is
+  `id TEXT`, so it is not aliased). Never rebuild or renumber `chat_messages`
+  without rebuilding the index.
+- The triggers and the backfill call the `search_index_text` UDF, so **every
+  connection that migrates or writes `chat_messages` must come from
+  `openSqlite`** (`src/server/db/client.ts`) — a raw `new Database()` fails
+  with "no such function". Raw-DB tests use `openSqlite(":memory:")`. The
+  `sqlite3` CLI can read the database but cannot insert or update
+  `chat_messages`.
+- A future migration that recreates `chat_messages` (drizzle's
+  `__new_…` copy / drop / rename) drops these triggers and renumbers the
+  rowids: it must recreate the triggers and rebuild the index with
+  `DELETE FROM message_search` followed by the backfill `INSERT`. drizzle-kit does not model the virtual table or the
+  triggers, so a later `pnpm db:generate` neither reproduces nor drops them.
+- The backfill runs once at boot inside `migrate()` (about 7 s per 100k
+  messages) before the server listens. The boot PostgreSQL import needs no
+  hook: its inserts go through the app connection, so the triggers index them.
+- Tests that list migrated tables (`import-postgres.test.ts`) must skip
+  `message_search*` (the virtual table and its shadow tables).
 
 > **Warning**: the PostgreSQL boot import runs **after** `migrate()` (on the
 > then-empty schema), so a data migration never sees imported rows.
