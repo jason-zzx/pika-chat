@@ -78,8 +78,16 @@ index for queued/running/stopping). `chat_messages` gains nullable
 - Preflight has no business writes. Admission locks the topic, checks the
   prepared history/summary still matches, and atomically writes the user/edit,
   assistant placeholder and task. Stable message/group IDs exist before SSE.
-  Frozen input includes history IDs, prompt, summary, locale and timezone;
-  background execution must not read request-scoped cookies/translations.
+  Frozen input includes history IDs, prompt, summary, locale and timezone,
+  plus the assistant's `temperature` / `topP` / `contextMessageLimit` (omitted
+  when the assistant leaves them null); background execution must not read
+  request-scoped cookies/translations.
+- Assistant sampling settings reach `streamText` as `temperature` / `topP` and
+  are not sent when unset. They are not filtered per model: the claude adapter
+  drops them itself (with a warning) under thinking, for models that reject
+  sampling parameters, and drops `topP` when both are set; openai-compatible
+  forwards them raw, so an upstream that rejects them fails through the normal
+  provider-error path.
 - `prepareSendTurn` / `prepareRegenerateTurn` establish assistant/topic ownership
   for admission. Shared message-service entry points (`appendUserMessage`,
   `appendUserMessageVersion`, `appendAssistantMessage`, `insertAssistantPlaceholder`)

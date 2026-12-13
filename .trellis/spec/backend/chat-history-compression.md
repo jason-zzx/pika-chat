@@ -143,6 +143,22 @@ Endpoints: `POST /api/topics/[id]/compress` (manual) →
   surfaces the error.
 - **Original messages untouched**: compression writes only the `topics` row
   (PRD R4/AC5).
+- **Assistant context message limit replaces compression**: when
+  `assistants.context_message_limit` is set (frozen on the task as
+  `input.contextMessageLimit`), the payload is `applyContextMessageLimit`
+  (`generation-turn.ts`) over the FULL selected history plus the message being
+  answered: that message (always last — the new/edited user message, or for a
+  regenerate the user message at the end of the frozen history) and at most N
+  messages before it. A window that opens on an assistant message starts at the
+  next user message instead, so an odd N can send one fewer. Under a limit the
+  persisted summary is neither used for clipping nor injected, and the turn
+  never auto-compresses (a summary of only the window would mark the
+  unsent messages before it as covered). The summary, boundary and lock stay
+  persisted untouched, and manual compression still works — it takes effect
+  again once the limit is cleared. Both prepare gates
+  (`assertAttachmentsRoutable` in `prepareSendTurn` / `prepareRegenerateTurn`)
+  apply the same window as the executor, so an attachment outside it cannot
+  reject the turn.
 - **Compressed zone is read-mostly**: messages up to and including the boundary
   group reject `deleteMessage` and `resolveRegenerateTarget` with
   `CONFLICT` 409 `message.compressedLocked` (the summary covers them, so
@@ -261,8 +277,13 @@ if (modelHistory.length > 0 && exceedsCompressionThreshold([...modelHistory, use
 
 Compression runs on the `/api/chat` and regenerate paths. Any future route that
 replays history must call the same pair
-(`getTopicSummaryState` → `messagesAfterBoundary` → `historySummary`), or it
-will silently send the untrimmed history.
+(`getTopicSummaryState` → `messagesAfterBoundary` → `historySummary`) — or
+`applyContextMessageLimit` when the assistant sets a limit — or it will
+silently send the untrimmed history.
+
+The client does not know about the context limit: the compression divider,
+its lock and the Composer compress button still show for a limited assistant
+even though its turns ignore the summary.
 
 Auto-compression is server-side and has no client state, so it shows no
 in-flight indicator; only the manual (Composer) path has one. A boundary row
