@@ -1,10 +1,12 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import {
+  ftsPhrase,
   type MessageHit,
   type SearchResponse,
+  searchableText,
   SNIPPET_HEAD,
   SNIPPET_TOTAL,
   windowAroundMatch,
@@ -17,9 +19,9 @@ import {
   topicColumns,
   topics,
 } from "@/server/db/schema";
-import { uiPartsFromJson } from "@/server/services/message.service";
 
 const RESULT_LIMIT = 20;
+const VERIFY_CHUNK = 50;
 
 /** Global search over the actor's own data: topic titles plus the text parts
  * of selected message versions. Ownership rides the assistants join in both
@@ -44,57 +46,83 @@ export async function searchForActor(
     .orderBy(desc(topics.updatedAt))
     .limit(RESULT_LIMIT);
 
-  const messageRows = await db
-    .select({
-      messageId: chatMessages.id,
-      groupId: chatMessages.groupId,
-      role: chatMessages.role,
-      parts: chatMessages.parts,
-      createdAt: chatMessages.createdAt,
-      topicId: topics.id,
-      topicTitle: topics.title,
-      assistantId: topics.assistantId,
-    })
+  const candidateIds = await db
+    .select({ id: chatMessages.id })
     .from(chatMessages)
-    .innerJoin(topics, eq(topics.id, chatMessages.topicId))
-    .innerJoin(assistants, eq(assistants.id, topics.assistantId))
     .where(
       and(
-        eq(assistants.ownerId, actor.userId),
-        eq(topics.temporary, false),
+        inArray(
+          chatMessages.topicId,
+          db
+            .select({ id: topics.id })
+            .from(topics)
+            .innerJoin(assistants, eq(assistants.id, topics.assistantId))
+            .where(
+              and(
+                eq(assistants.ownerId, actor.userId),
+                eq(topics.temporary, false),
+              ),
+            ),
+        ),
         // Unselected versions are hidden alternative answers; jumping to one
         // would land on different content than the snippet promised.
         eq(chatMessages.isSelected, true),
-        sql`exists (
-          select 1 from json_each(${chatMessages.parts}) p
-          where (case when p.type = 'object' then p.value->>'type' end) = 'text'
-            and instr(casefold(case when p.type = 'object' and json_type(p.value, '$.text') = 'text' then p.value->>'text' end), casefold(${query})) > 0
-        )`,
+        sql`${chatMessages}.rowid in (select rowid from message_search where message_search match ${ftsPhrase(query)})`,
       ),
     )
-    .orderBy(desc(chatMessages.createdAt))
-    .limit(RESULT_LIMIT);
+    .orderBy(desc(chatMessages.createdAt));
 
-  const messages: MessageHit[] = messageRows.map((row) => ({
-    messageId: row.messageId,
-    groupId: row.groupId,
-    topicId: row.topicId,
-    assistantId: row.assistantId,
-    topicTitle: row.topicTitle,
-    role: row.role,
-    createdAt: row.createdAt,
-    // Same contract as the SQL match clause: text parts only, never JSON
-    // keys, reasoning, or tool payloads. `uiPartsFromJson` is stricter than
-    // the old hand-rolled check (invalid parts are dropped, not trusted).
-    snippet: windowAroundMatch(
-      uiPartsFromJson(row.parts)
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("\n"),
-      query,
-      { head: SNIPPET_HEAD, total: SNIPPET_TOTAL },
-    ),
-  }));
+  // The index finds candidates by word start; the exact case-folded substring
+  // test below decides, so a hit always contains the query.
+  const folded = query.toLowerCase();
+  const messages: MessageHit[] = [];
+  for (
+    let start = 0;
+    start < candidateIds.length && messages.length < RESULT_LIMIT;
+    start += VERIFY_CHUNK
+  ) {
+    const rows = await db
+      .select({
+        messageId: chatMessages.id,
+        groupId: chatMessages.groupId,
+        role: chatMessages.role,
+        parts: chatMessages.parts,
+        createdAt: chatMessages.createdAt,
+        topicId: topics.id,
+        topicTitle: topics.title,
+        assistantId: topics.assistantId,
+      })
+      .from(chatMessages)
+      .innerJoin(topics, eq(topics.id, chatMessages.topicId))
+      .where(
+        inArray(
+          chatMessages.id,
+          candidateIds
+            .slice(start, start + VERIFY_CHUNK)
+            .map((candidate) => candidate.id),
+        ),
+      )
+      .orderBy(desc(chatMessages.createdAt));
+    for (const row of rows) {
+      const text = searchableText(row.parts);
+      if (!text.toLowerCase().includes(folded)) {
+        continue;
+      }
+      messages.push({
+        messageId: row.messageId,
+        groupId: row.groupId,
+        topicId: row.topicId,
+        assistantId: row.assistantId,
+        topicTitle: row.topicTitle,
+        role: row.role,
+        createdAt: row.createdAt,
+        snippet: windowAroundMatch(text, query, {
+          head: SNIPPET_HEAD,
+          total: SNIPPET_TOTAL,
+        }),
+      });
+    }
+  }
 
-  return { topics: topicHits, messages };
+  return { topics: topicHits, messages: messages.slice(0, RESULT_LIMIT) };
 }

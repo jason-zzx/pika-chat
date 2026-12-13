@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm/better-sqlite3";
 
 import { fileListCategoryOf } from "@/lib/files/media-types";
+import { searchableText, splitCjk } from "@/lib/schemas/search";
 import * as schema from "@/server/db/schema";
 import { getEnv } from "@/server/env";
 
@@ -17,7 +18,7 @@ const shared = globalThis as { sqlite?: Database.Database };
 
 let db: BetterSQLite3Database<typeof schema> | undefined;
 
-function openSqlite(path: string): Database.Database {
+export function openSqlite(path: string): Database.Database {
   if (path !== ":memory:") {
     mkdirSync(dirname(path), { recursive: true });
   }
@@ -34,6 +35,9 @@ function openSqlite(path: string): Database.Database {
   );
   sqlite.function("casefold", { deterministic: true }, (text: string | null) =>
     text === null ? null : text.toLowerCase(),
+  );
+  sqlite.function("search_index_text", { deterministic: true }, (parts: string) =>
+    splitCjk(searchableText(JSON.parse(parts))),
   );
   return sqlite;
 }

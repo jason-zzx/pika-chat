@@ -65,3 +65,42 @@ export function windowAroundMatch(
   const suffix = end < text.length ? "…" : "";
   return `${prefix}${text.slice(start, end)}${suffix}`;
 }
+
+/** The text a message is searched by: the `text` of every text part, nothing
+ * else (no reasoning, tool payloads, or attachment text). Indexing,
+ * verification and snippets all read this one definition. */
+export function searchableText(parts: unknown): string {
+  if (!Array.isArray(parts)) {
+    return "";
+  }
+  return parts
+    .flatMap((part) =>
+      typeof part === "object" &&
+      part !== null &&
+      "type" in part &&
+      part.type === "text" &&
+      "text" in part &&
+      typeof part.text === "string"
+        ? [part.text]
+        : [],
+    )
+    .join("\n");
+}
+
+/** Puts every CJK character into its own `unicode61` token. */
+export function splitCjk(text: string): string {
+  return text.replace(
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu,
+    " $& ",
+  );
+}
+
+/** FTS5 phrase for candidate lookup. The last word is a prefix match only
+ * when the query ends in a letter or number; a query without any word
+ * characters yields an empty phrase, which matches no rows. */
+export function ftsPhrase(query: string): string {
+  // FTS5 ends a quoted string at NUL ("unterminated string"), so NUL becomes
+  // a separator; verification still compares the raw query.
+  const phrase = `"${splitCjk(query).replaceAll('"', '""').replaceAll("\0", " ")}"`;
+  return /[\p{L}\p{N}]$/u.test(query) ? `${phrase}*` : phrase;
+}

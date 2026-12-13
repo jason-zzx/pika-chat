@@ -152,7 +152,7 @@ Then open **`http://localhost:3000/setup`** to create the first administrator ac
    ```
    Open `.env`, keep `DATABASE_PATH=.data/pika-chat.db` (or choose another path), and set `CREDENTIAL_ENCRYPTION_SECRET` and `BETTER_AUTH_SECRET` with values from `openssl rand -base64 48`.
 
-3. **Start development server** (SQLite migrations run automatically at startup, or run `pnpm db:migrate` manually):
+3. **Start development server** (SQLite migrations run automatically at startup):
    ```bash
    pnpm dev
    ```
@@ -315,10 +315,8 @@ pnpm test
 Database schema migrations:
 ```bash
 # Generate new migration files from Drizzle schema changes
+# (pending migrations are applied when the app starts)
 pnpm db:generate
-
-# Apply migrations to database
-pnpm db:migrate
 ```
 
 ---
