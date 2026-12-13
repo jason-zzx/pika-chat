@@ -3,7 +3,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { type InputHTMLAttributes, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createAssistant } from "@/lib/api/assistant";
+import { createAssistant, updateAssistant } from "@/lib/api/assistant";
 import { getModelPreferences } from "@/lib/api/account";
 import { listAvailableModels } from "@/lib/api/provider";
 import type { Assistant } from "@/lib/schemas/assistant";
@@ -101,6 +101,9 @@ describe("AssistantEditorDialog", () => {
       systemPrompt: null,
       defaultProviderConfigId: null,
       defaultModelId: null,
+      temperature: null,
+      topP: null,
+      contextMessageLimit: null,
       topicCount: 0,
     });
 
@@ -137,6 +140,9 @@ describe("AssistantEditorDialog", () => {
         systemPrompt: null,
         defaultProviderConfigId: null,
         defaultModelId: null,
+        temperature: null,
+        topP: null,
+        contextMessageLimit: null,
       });
     });
   });
@@ -214,6 +220,9 @@ describe("AssistantEditorDialog", () => {
       systemPrompt: null,
       defaultProviderConfigId: "gone",
       defaultModelId: "gpt-4o",
+      temperature: null,
+      topP: null,
+      contextMessageLimit: null,
       topicCount: 0,
     });
 
@@ -237,6 +246,9 @@ describe("AssistantEditorDialog", () => {
       systemPrompt: null,
       defaultProviderConfigId: null,
       defaultModelId: null,
+      temperature: null,
+      topP: null,
+      contextMessageLimit: null,
       topicCount: 0,
     });
 
@@ -262,6 +274,9 @@ describe("AssistantEditorDialog", () => {
         systemPrompt: null,
         defaultProviderConfigId: null,
         defaultModelId: null,
+        temperature: null,
+        topP: null,
+        contextMessageLimit: null,
       });
     });
   });
@@ -275,6 +290,9 @@ describe("AssistantEditorDialog", () => {
       systemPrompt: null,
       defaultProviderConfigId: null,
       defaultModelId: null,
+      temperature: null,
+      topP: null,
+      contextMessageLimit: null,
       topicCount: 0,
     });
 
@@ -287,6 +305,47 @@ describe("AssistantEditorDialog", () => {
     const search = await screen.findByLabelText("Search emoji");
     expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
     expect(createAssistant).not.toHaveBeenCalled();
+  });
+
+  it("prefills the generation settings and saves an emptied field as null", async () => {
+    vi.mocked(listAvailableModels).mockResolvedValue([]);
+    const assistant: Assistant = {
+      id: "a-1",
+      name: "Tuned",
+      icon: "✨",
+      systemPrompt: null,
+      defaultProviderConfigId: null,
+      defaultModelId: null,
+      temperature: 0.7,
+      topP: null,
+      contextMessageLimit: 10,
+      topicCount: 0,
+    };
+    vi.mocked(updateAssistant).mockResolvedValue(assistant);
+
+    renderEditor(assistant);
+
+    const temperature = await screen.findByLabelText("Temperature");
+    expect(temperature).toHaveValue(0.7);
+    expect(screen.getByLabelText("Top P")).toHaveValue(null);
+    expect(screen.getByLabelText("Context messages")).toHaveValue(10);
+
+    fireEvent.change(temperature, { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Top P"), {
+      target: { value: "0.9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => {
+      expect(updateAssistant).toHaveBeenCalledWith(
+        "a-1",
+        expect.objectContaining({
+          temperature: null,
+          topP: 0.9,
+          contextMessageLimit: 10,
+        }),
+      );
+    });
   });
 
   it("renders its copy from the zh-CN catalog", async () => {

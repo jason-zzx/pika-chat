@@ -66,6 +66,9 @@ function assistant(partial: Partial<Assistant> & Pick<Assistant, "id" | "name">)
     systemPrompt: null,
     defaultProviderConfigId: null,
     defaultModelId: null,
+    temperature: null,
+    topP: null,
+    contextMessageLimit: null,
     topicCount: 0,
     ...partial,
   };

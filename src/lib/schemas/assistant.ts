@@ -9,6 +9,9 @@ export const assistantSchema = z.object({
   systemPrompt: z.string().nullable(),
   defaultProviderConfigId: z.string().nullable(),
   defaultModelId: z.string().nullable(),
+  temperature: z.number().nullable(),
+  topP: z.number().nullable(),
+  contextMessageLimit: z.number().int().nullable(),
   topicCount: z.number().int(),
 });
 export type Assistant = z.infer<typeof assistantSchema>;
@@ -24,6 +27,10 @@ export const createAssistantSchema = z.object({
   systemPrompt: z.string().nullable().optional(),
   defaultProviderConfigId: z.string().nullable().optional(),
   defaultModelId: z.string().nullable().optional(),
+  temperature: z.number().min(0).max(2).nullable().optional(),
+  topP: z.number().min(0).max(1).nullable().optional(),
+  /** History messages sent before the one being answered; null = no limit. */
+  contextMessageLimit: z.number().int().min(0).nullable().optional(),
 });
 export type CreateAssistantInput = z.infer<typeof createAssistantSchema>;
 

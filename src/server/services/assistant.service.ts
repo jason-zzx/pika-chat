@@ -44,6 +44,9 @@ async function selectTree(actor: Actor, assistantId?: string): Promise<Assistant
       systemPrompt: assistants.systemPrompt,
       defaultProviderConfigId: assistants.defaultProviderConfigId,
       defaultModelId: assistants.defaultModelId,
+      temperature: assistants.temperature,
+      topP: assistants.topP,
+      contextMessageLimit: assistants.contextMessageLimit,
       topicCount: sql<number>`count(${topics.id})`,
     })
     .from(assistants)
@@ -186,6 +189,9 @@ export async function createAssistant(
             systemPrompt: input.systemPrompt ?? null,
             defaultProviderConfigId: pair.defaultProviderConfigId,
             defaultModelId: pair.defaultModelId,
+            temperature: input.temperature ?? null,
+            topP: input.topP ?? null,
+            contextMessageLimit: input.contextMessageLimit ?? null,
           })
           .run(),
     }));
@@ -221,8 +227,17 @@ export async function updateAssistant(
     systemPrompt?: string | null;
     defaultProviderConfigId?: string | null;
     defaultModelId?: string | null;
+    temperature?: number | null;
+    topP?: number | null;
+    contextMessageLimit?: number | null;
     updatedAt: Date;
-  } = { updatedAt: new Date() };
+  } = {
+    updatedAt: new Date(),
+    // Drizzle's `set` skips undefined keys, so an omitted field stays as is.
+    temperature: input.temperature,
+    topP: input.topP,
+    contextMessageLimit: input.contextMessageLimit,
+  };
   if (input.name !== undefined) {
     patch.name = input.name;
   }

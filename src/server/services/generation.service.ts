@@ -96,6 +96,10 @@ export type PreparedTurn = {
    * between preparation and execution.
    */
   systemPrompt?: string | null;
+  /** Assistant generation settings, frozen like the system prompt. */
+  temperature?: number;
+  topP?: number;
+  contextMessageLimit?: number;
   /**
    * Compression state the turn was planned against: the summary text plus the
    * boundary the preparation already clipped the history with. Admission
@@ -371,6 +375,9 @@ async function acceptTurn(
     ...(prepared.systemPrompt === undefined
       ? {}
       : { systemPrompt: prepared.systemPrompt }),
+    temperature: prepared.temperature,
+    topP: prepared.topP,
+    contextMessageLimit: prepared.contextMessageLimit,
     ...(prepared.summary === undefined ? {} : { summary: prepared.summary }),
   };
 

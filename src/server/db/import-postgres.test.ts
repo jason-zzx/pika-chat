@@ -45,7 +45,11 @@ function finalSchemaColumns(sqlite: Database.Database): Record<string, string[]>
         .filter(
           (name) =>
             !(table === "topics" && name === "temporary") &&
-            !(table === "files" && name === "upload_state"),
+            !(table === "files" && name === "upload_state") &&
+            !(
+              table === "assistants" &&
+              ["temperature", "top_p", "context_message_limit"].includes(name)
+            ),
         );
       return [table, table === "accounts" ? [...columns, "issuer"] : columns];
     }),

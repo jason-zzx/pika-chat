@@ -33,6 +33,10 @@ import {
   useUpdateAssistant,
 } from "./use-assistants";
 
+function optionalNumber(value: string): number | null {
+  return value.trim() === "" ? null : Number(value);
+}
+
 type AssistantEditorDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,6 +84,13 @@ export default function AssistantEditorDialog({
   const [systemPrompt, setSystemPrompt] = useState(
     assistant?.systemPrompt ?? "",
   );
+  const [temperature, setTemperature] = useState(
+    assistant?.temperature?.toString() ?? "",
+  );
+  const [topP, setTopP] = useState(assistant?.topP?.toString() ?? "");
+  const [contextMessageLimit, setContextMessageLimit] = useState(
+    assistant?.contextMessageLimit?.toString() ?? "",
+  );
   const [modelOverride, setModelOverride] = useState<
     ComposerModelPick | null | undefined
   >(undefined);
@@ -97,6 +108,9 @@ export default function AssistantEditorDialog({
       systemPrompt: trimmedPrompt.length > 0 ? trimmedPrompt : null,
       defaultProviderConfigId: modelValue?.configId ?? null,
       defaultModelId: modelValue?.modelId ?? null,
+      temperature: optionalNumber(temperature),
+      topP: optionalNumber(topP),
+      contextMessageLimit: optionalNumber(contextMessageLimit),
     };
     setError(null);
     try {
@@ -113,7 +127,7 @@ export default function AssistantEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <form
           className="grid gap-4"
           onSubmit={(event) => void handleSubmit(event)}
@@ -164,6 +178,58 @@ export default function AssistantEditorDialog({
                 {t("staleModel")}
               </p>
             ) : null}
+          </div>
+          <div className="flex flex-col gap-1">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="assistant-temperature">
+                  {t("temperatureLabel")}
+                </Label>
+                <Input
+                  id="assistant-temperature"
+                  name="temperature"
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.01}
+                  placeholder={t("defaultPlaceholder")}
+                  value={temperature}
+                  onChange={(event) => setTemperature(event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="assistant-top-p">{t("topPLabel")}</Label>
+                <Input
+                  id="assistant-top-p"
+                  name="topP"
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  placeholder={t("defaultPlaceholder")}
+                  value={topP}
+                  onChange={(event) => setTopP(event.target.value)}
+                />
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground">{t("samplingHint")}</p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="assistant-context-limit">
+              {t("contextMessageLimitLabel")}
+            </Label>
+            <Input
+              id="assistant-context-limit"
+              name="contextMessageLimit"
+              type="number"
+              min={0}
+              placeholder={t("unlimitedPlaceholder")}
+              value={contextMessageLimit}
+              onChange={(event) => setContextMessageLimit(event.target.value)}
+            />
+            <p className="text-sm text-muted-foreground">
+              {t("contextMessageLimitHint")}
+            </p>
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>

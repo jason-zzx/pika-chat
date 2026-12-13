@@ -35,6 +35,7 @@ import {
   selectMessageVersion,
   writeAssistantTurnRow,
 } from "@/server/services/message.service";
+import { updateAssistant } from "@/server/services/assistant.service";
 import { admitTurn } from "@/server/services/generation.service";
 import { upsertSearchProviderSetting } from "@/server/services/search-provider.service";
 import { createTopicForChat, deleteTopic } from "@/server/services/topic.service";
@@ -1283,4 +1284,106 @@ describe("generation execution: reasoning effort", () => {
       }
     },
   );
+});
+
+describe("generation execution: assistant generation settings", () => {
+  it("forwards temperature and top_p only when the assistant sets them", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    const plain = await prepareSendTurn(
+      sendRequest({ assistantId: seed.assistantId, text: "plain" }),
+      seed.actor,
+    );
+    await runToCompletion((await admitPrepared(plain, seed.actor)).generation);
+
+    await updateAssistant(seed.assistantId, { temperature: 0.3, topP: 0.8 }, seed.actor);
+    const tuned = await prepareSendTurn(
+      sendRequest({ assistantId: seed.assistantId, text: "tuned" }),
+      seed.actor,
+    );
+    await runToCompletion((await admitPrepared(tuned, seed.actor)).generation);
+
+    const answerTo = (text: string) =>
+      provider.calls.find(
+        (call) => call.stream && JSON.stringify(call.messages).includes(text),
+      );
+    expect(answerTo("plain")).not.toHaveProperty("temperature");
+    expect(answerTo("plain")).not.toHaveProperty("top_p");
+    expect(answerTo("tuned")).toMatchObject({ temperature: 0.3, top_p: 0.8 });
+  });
+
+  it("sends only the last messages under a context limit, without summary or compression", async () => {
+    // A tiny context window: without the limit this turn would auto-compress.
+    const seed = await seedChat(provider.baseUrl, { model: { contextTokens: 200 } });
+    const longText = "x".repeat(600);
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: `first question ${longText}` },
+      { role: "assistant", text: `first answer ${longText}` },
+      { role: "user", text: "second question" },
+      { role: "assistant", text: "second answer" },
+    ]);
+    const messages = await listTopicMessages({ topicId }, seed.actor);
+    await db
+      .update(topics)
+      .set({ summaryText: "earlier summary", summaryUpToMessageId: messages[0]!.id })
+      .where(eq(topics.id, topicId));
+    // Three would open the window on "first answer"; it starts at the next
+    // question instead.
+    await updateAssistant(seed.assistantId, { contextMessageLimit: 3 }, seed.actor);
+
+    const prepared = await prepareSendTurn(
+      sendRequest({ assistantId: seed.assistantId, topicId, text: "third question" }),
+      seed.actor,
+    );
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    await runToCompletion(generation);
+
+    expect((await generationRow(generation.id))?.status).toBe("completed");
+    // One answer and no summary call (the other call names the topic).
+    const answers = provider.calls.filter((call) => call.stream);
+    expect(answers).toHaveLength(1);
+    expect(JSON.stringify(provider.calls)).not.toContain("<previous-summary>");
+    const sent = JSON.stringify(answers[0]!.messages);
+    expect(sent).not.toContain("first question");
+    expect(sent).not.toContain("first answer");
+    expect(sent).toContain("second question");
+    expect(sent).toContain("second answer");
+    expect(sent).toContain("third question");
+    expect(sent).not.toContain("earlier summary");
+  });
+
+  it("anchors a regeneration's window at the question it answers", async () => {
+    const seed = await seedChat(provider.baseUrl, { model: { inputModalities: ["text"] } });
+    const file = await upload(seed.actor, {
+      filename: "picture.png",
+      mediaType: "image/png",
+      data: "png-bytes",
+    });
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: "with picture", files: [file.url] },
+      { role: "assistant", text: "answer" },
+      { role: "user", text: "follow-up" },
+      { role: "assistant", text: "follow-up answer" },
+    ]);
+    const messages = await listTopicMessages({ topicId }, seed.actor);
+    await updateAssistant(seed.assistantId, { contextMessageLimit: 0 }, seed.actor);
+
+    // The image lies outside the window, so a text-only model is admitted.
+    const prepared = await prepareRegenerateTurn(
+      {
+        topicId,
+        messageId: messages[3]!.id,
+        request: { providerConfigId: "cfg-local", modelId: "gpt-4o" },
+        defaultTopicTitle: "New topic",
+        actorRole: "user",
+      },
+      seed.actor,
+    );
+    const { generation } = await admitPrepared(prepared, seed.actor);
+    await runToCompletion(generation);
+
+    const sent = provider.calls.find((call) => call.stream)?.messages;
+    expect(sent?.filter((message) => message.role !== "system")).toHaveLength(1);
+    expect(JSON.stringify(sent)).toContain("follow-up");
+    expect(JSON.stringify(sent)).not.toContain("with picture");
+  });
 });

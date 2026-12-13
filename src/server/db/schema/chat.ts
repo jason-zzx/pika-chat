@@ -108,6 +108,11 @@ export type ChatGenerationInput = {
    * between admission and execution.
    */
   systemPrompt?: string | null;
+  /** Assistant generation settings, frozen with the system prompt; absent
+   * means unset (provider default / full history). */
+  temperature?: number;
+  topP?: number;
+  contextMessageLimit?: number;
   /**
    * Compression snapshot the turn was planned against: the summary text and
    * the boundary it clips the history at. Admission re-checks the durable

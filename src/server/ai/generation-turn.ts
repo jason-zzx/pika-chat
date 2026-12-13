@@ -263,18 +263,28 @@ export async function prepareSendTurn(
       // Capability gate for the whole context — a historical attachment that
       // the current model cannot consume must fail before any write. Only the
       // messages that are actually sent count: everything the persisted
-      // summary already covers is clipped away first.
+      // summary already covers (or the context limit leaves out) is clipped
+      // away first.
       const summaryState = await getTopicSummaryState(topicId, actor);
       summary = summaryOf(summaryState);
       const history = await loadMessagesByIds(
         { topicId, ids: historyMessageIds },
         actor,
       );
-      const modelHistory = messagesAfterBoundary(
-        history,
-        boundaryFromSummaryState(summaryState),
-      );
-      await assertAttachmentsRoutable([...modelHistory, userMessage], {
+      const sentMessages =
+        assistant.contextMessageLimit === null
+          ? [
+              ...messagesAfterBoundary(
+                history,
+                boundaryFromSummaryState(summaryState),
+              ),
+              userMessage,
+            ]
+          : applyContextMessageLimit(
+              [...history, userMessage],
+              assistant.contextMessageLimit,
+            );
+      await assertAttachmentsRoutable(sentMessages, {
         inputModalities: selected.inputModalities,
         apiFormat: handle.apiFormat,
         providerConfigId: handle.providerConfigId,
@@ -311,9 +321,28 @@ export async function prepareSendTurn(
     actorIsGuest: actor.isGuest,
     locale: input.locale,
     systemPrompt,
+    temperature: assistant.temperature ?? undefined,
+    topP: assistant.topP ?? undefined,
+    contextMessageLimit: assistant.contextMessageLimit ?? undefined,
     summary,
     requestHash: sendRequestHash(request),
   };
+}
+
+/**
+ * The assistant's context message limit, applied to the full turn payload:
+ * the message being answered (always last) plus at most `limit` messages
+ * before it. A window that opens on an answer starts at the next user message
+ * instead — an answer without its question is noise, and some providers
+ * reject a conversation that opens with the assistant.
+ */
+function applyContextMessageLimit(
+  messages: ChatUIMessage[],
+  limit: number,
+): ChatUIMessage[] {
+  const recent = messages.slice(-(limit + 1));
+  const firstUser = recent.findIndex((message) => message.role === "user");
+  return firstUser > 0 ? recent.slice(firstUser) : recent;
 }
 
 /** Frozen compression snapshot carried by `PreparedTurn`. */
@@ -427,12 +456,8 @@ export async function prepareRegenerateTurn(
       actor,
     );
     // Only what is actually sent decides routability: the persisted summary
-    // clips the history first, so an attachment that is no longer part of the
-    // payload cannot reject an otherwise valid turn.
-    const modelHistory = messagesAfterBoundary(
-      contextMessages,
-      boundaryFromSummaryState(summaryState),
-    );
+    // (or the context limit) clips the history first, so an attachment that is
+    // no longer part of the payload cannot reject an otherwise valid turn.
     const editMessage: ChatUIMessage[] =
       userMessage === undefined || editParts === null
         ? []
@@ -443,7 +468,18 @@ export async function prepareRegenerateTurn(
               parts: editParts,
             },
           ];
-    await assertAttachmentsRoutable([...modelHistory, ...editMessage], {
+    const limit = topicContext.assistant.contextMessageLimit;
+    const sentMessages =
+      limit === null
+        ? [
+            ...messagesAfterBoundary(
+              contextMessages,
+              boundaryFromSummaryState(summaryState),
+            ),
+            ...editMessage,
+          ]
+        : applyContextMessageLimit([...contextMessages, ...editMessage], limit);
+    await assertAttachmentsRoutable(sentMessages, {
       inputModalities: selected.inputModalities,
       apiFormat: handle.apiFormat,
       providerConfigId: handle.providerConfigId,
@@ -476,6 +512,9 @@ export async function prepareRegenerateTurn(
     actorIsGuest: actor.isGuest,
     locale: input.locale,
     systemPrompt: topicContext.assistant.systemPrompt,
+    temperature: topicContext.assistant.temperature ?? undefined,
+    topP: topicContext.assistant.topP ?? undefined,
+    contextMessageLimit: topicContext.assistant.contextMessageLimit ?? undefined,
     summary,
     requestHash: regenerateRequestHash({ topicId, messageId, request }),
   };
@@ -670,13 +709,19 @@ async function runTextTurn(
         groupId: input.summary.boundaryGroupId,
       }
     : null;
-  let historySummary = input.summary?.text ?? null;
+  // A context message limit replaces compression entirely: the model sees the
+  // last messages of the full history, never the summary, and the turn does
+  // not auto-compress (a summary of only the window would mark the messages
+  // before it as covered).
+  const limit = input.contextMessageLimit;
+  let historySummary = limit === undefined ? (input.summary?.text ?? null) : null;
   let modelHistory = messagesAfterBoundary(history, frozenBoundary);
 
   // Auto-compression (PRD R1): only a send/edit introduces new history, and a
   // failed summary must not block the turn — the persisted summary and the
   // post-boundary history stay in effect (AC6).
   if (
+    limit === undefined &&
     userMessage !== undefined &&
     modelHistory.length > 0 &&
     exceedsCompressionThreshold(
@@ -726,7 +771,11 @@ async function runTextTurn(
   }
 
   const routed = await resolveAttachmentsForModel(
-    userMessage ? [...modelHistory, userMessage] : modelHistory,
+    limit !== undefined
+      ? applyContextMessageLimit(contextMessages, limit)
+      : userMessage
+        ? [...modelHistory, userMessage]
+        : modelHistory,
     {
       inputModalities: selected.inputModalities,
       apiFormat: handle.apiFormat,
@@ -785,6 +834,10 @@ async function runTextTurn(
     // One retry, not the SDK default of two: the backoff doubles otherwise.
     maxRetries: 1,
     maxOutputTokens: resolvedMaxOutputTokens(selected, actor.isGuest),
+    // Unset means not sent. The claude adapter drops them itself (with a
+    // warning) under thinking or for models that reject sampling parameters.
+    temperature: input.temperature,
+    topP: input.topP,
     // claude/google map the SDK level onto their native thinking settings;
     // openai-compatible forwards the raw value as `reasoning_effort`. Both
     // were validated at preparation (`assertReasoningEffort`).

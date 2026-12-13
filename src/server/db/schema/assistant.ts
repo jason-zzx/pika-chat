@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -26,6 +27,11 @@ export const assistants = sqliteTable(
       { onDelete: "set null" },
     ),
     defaultModelId: text("default_model_id"),
+    // Chat-turn generation settings. Null sampling values are not sent (the
+    // provider default applies); a null context limit sends the full history.
+    temperature: real("temperature"),
+    topP: real("top_p"),
+    contextMessageLimit: integer("context_message_limit"),
     createdAt: timestampMsDefaultNow("created_at"),
     updatedAt: timestampMsDefaultNow("updated_at"),
   },

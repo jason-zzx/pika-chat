@@ -329,6 +329,9 @@ export type TopicContext = {
     systemPrompt: string | null;
     defaultProviderConfigId: string | null;
     defaultModelId: string | null;
+    temperature: number | null;
+    topP: number | null;
+    contextMessageLimit: number | null;
   };
 };
 
@@ -347,6 +350,9 @@ export function findTopicContextForActor(
       systemPrompt: assistants.systemPrompt,
       defaultProviderConfigId: assistants.defaultProviderConfigId,
       defaultModelId: assistants.defaultModelId,
+      temperature: assistants.temperature,
+      topP: assistants.topP,
+      contextMessageLimit: assistants.contextMessageLimit,
     })
     .from(topics)
     .innerJoin(assistants, eq(assistants.id, topics.assistantId))
@@ -363,6 +369,9 @@ export function findTopicContextForActor(
       systemPrompt: row.systemPrompt,
       defaultProviderConfigId: row.defaultProviderConfigId,
       defaultModelId: row.defaultModelId,
+      temperature: row.temperature,
+      topP: row.topP,
+      contextMessageLimit: row.contextMessageLimit,
     },
   };
 }
