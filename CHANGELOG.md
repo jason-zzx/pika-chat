@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-12-14
+
+### Feats
+
+- **Long-Conversation Performance**: Dramatically improved opening, scrolling, streaming, and typing responsiveness in long conversations by incrementally loading older messages on demand and optimizing list rendering.
+- **Faster Full-Text Message Search**: Upgraded message search to a SQLite FTS5 full-text index with CJK support, making searches across large conversation histories much faster.
+- **Per-Assistant Generation Settings**: Added optional **Temperature**, **Top P**, and **Context messages** settings in the assistant editor. Setting a context message limit restricts each reply to the latest `N` messages and pauses history summary compression while active (without discarding existing summaries).
+
+### Fixes
+
+- **Keyboard & Find-in-Page Scrolling**: Scrolling up with `PageUp`, arrow keys, `Home`, or find-in-page now stays where you scrolled instead of snapping back to the bottom or leaving extra blank space below a reply.
+- **Android Per-Server Session Isolation**: Isolated sessions and storage per server origin on Android so multiple servers on the same host (different ports) no longer interfere with each other, and removing a server cleanly clears its local data. Existing Android sessions will need to sign in once after upgrading.
+- **Composer Attachment Limit**: Disabled sending and displayed an inline warning when staged attachments exceed the current model's per-message limit (such as after switching to a model with a lower limit or restoring attachments from a failed send).
+
+### Dev
+
+- **Automatic Startup Migrations**: Removed the standalone `pnpm db:migrate` script; SQLite migrations now run automatically at startup.
+
 ## [1.1.3] - 2026-12-12
 
 ### Feats
