@@ -1675,3 +1675,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 63: 键盘/查找滚动解除跟随锁定，预留空白按距离收缩
+<!-- trellis-session: v=2 fp=f442488973004c7a -->
+
+**Date**: 2026-12-14
+**Task**: 键盘/查找滚动解除跟随锁定，预留空白按距离收缩
+**Branch**: `main`
+
+### Summary
+
+修复长对话中键盘上滚被拉回底部：PageUp/方向键/Home/Ctrl+F/焦点移动只产生 scroll 事件，原先只有滚轮/触摸/滚动条能解除跟随锁定，下一次内容增高（content-visibility 行首次渲染、高亮等）即拉回底部（400 轮话题 PageUp 第 6/14/23 次复现，Home 直接弹回）。handleScroll 改为向上且离底 >1px 即解锁（距离在收缩预留前测量）；超高消息的发送定位会向上落位，发送 effect 写入后同步 prevScrollTopRef。顺带修复键盘收缩预留只按一半速度（Chromium 键盘平滑滚动在 scroll 事件之后步进，被 ResizeObserver 的 prevScrollTopRef 同步吞掉），改为按离底距离收缩。ponytail 精简：删除滚轮/触摸/滚动条各自的解锁（含触摸方向追踪），只保留回到最新/跳转校正的接管；两个滚动条单测换成向上滚解锁/贴底截断不解锁，已做变异验证。生产构建真实浏览器验证：键盘空闲与流式 9 次、查找替身、焦点、触摸滑动与 1px 慢拖、滚动条拖动、超高消息、键盘与滚轮收缩、手机软键盘开合、原有 9 项滚动检查全部通过；lint/typecheck/2054 测试通过。遗留（用户决定暂不修）：打开正在生成回复的话题，回复结束时该行加上 content-visibility 且无记忆高度，强制布局按 400px 占位截断 scrollTop，视图上跳约 1987px 并停住；HEAD 对比构建表现相同，属上一任务遗留；修法为最后一条消息不加 content-visibility。验证脚本在 ~/.cache/pika-perf/tools（chk-fix/chk-gesture/chk-reserve-resize/dbg-overlap）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7fed158` | fix(chat): keyboard and find-in-page scrolling no longer snap back to the bottom |
+| `da1f66e` | docs(spec): release follow mode on any upward scroll and drain the reserve by distance |
+
+### Status
+
+[OK] **Completed**
