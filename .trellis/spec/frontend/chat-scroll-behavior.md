@@ -191,6 +191,67 @@ alone — not ChatView's outer container, which also holds the Composer, so
 `bottom-*` offsets measured from it land inside the composer band on narrow
 viewports. jsdom cannot catch this; verify in a browser.
 
+## Tail window and older-row expansion (landed in `12-13-long-chat-performance`)
+
+`MessageList` mounts only the newest `INITIAL_RENDER_COUNT` (40) messages of a
+topic and adds `RENDER_BATCH_COUNT` (20) older ones as the user scrolls up;
+rows are never removed again within the visit (a topic switch remounts the
+list). Contracts:
+
+- `hiddenState` (messages above the rendered range) is **frozen on the first
+  non-empty render** (adjust-state-during-render) and only shrinks afterwards.
+  Appended messages must never push rows out of the top, and a draft that
+  starts empty freezes at 0. Every index used by the scroll logic
+  (`lastUserIndex`, tail checks, `compressedThroughIndex`) stays an absolute
+  index into the full `messages` array.
+- Expansion is driven by an `IntersectionObserver` on an **absolutely
+  positioned** zero-impact sentinel at the top of the content column (a flow
+  element would add a row gap), `rootMargin: "100% 0px 0px 0px"`. The effect
+  depends on `firstIndex`: each batch re-observes, and the fresh observer's
+  initial report keeps extending (one batch per frame) until the sentinel is
+  out of range. No `IntersectionObserver` (jsdom) means no expansion.
+- **Reading position**: the IO callback records the first visible row's key and
+  its offset from the container top; a layout effect on `firstIndex` measures
+  the same row and writes `scrollTop += shift` only when it moved. Browsers
+  with scroll anchoring have already compensated (shift 0, no write); measuring
+  the row instead of comparing `scrollTop` is what keeps this correct while a
+  scroll is in flight.
+- **No expansion during a jump** (`jumpingRef`): a programmatic smooth scroll
+  keeps its old coordinates when rows are inserted above and anchoring
+  compensates, dragging the view away from the target. The IO callback is a
+  no-op while a jump is in flight; `endJump` bumps `settleTick`, which is an
+  effect dependency, so a fresh observer re-arms the sentinel after landing.
+  A quote jump holds the flag for the whole 2 s highlight because its rects are
+  offsets inside the content column.
+- **Jumps into the hidden range** (`revealMessage`, used by `scrollToMessage`
+  and `scrollToQuote`) `flushSync` the window down to the target, then measure.
+  Scroll anchoring is switched off (`overflow-anchor: none`) around that commit:
+  its compensation would put a bottom view back at the bottom, and the scroll
+  event it fires reads as "returned to the bottom" and re-pins follow mode,
+  which drags the jump back. Share selection also expands the window to the
+  first selected row (a preselected partner may be hidden).
+- Jumps correct themselves after landing (`whenScrollSettles`: `scrollend`, or a
+  1.5 s fallback): rows above the target were estimated by `content-visibility`
+  and render with their real size on the way, so the target (or the quote's
+  centered lines and highlight rects) is re-measured and corrected once if it
+  drifted more than 4 px. Wheel/touch/scrollbar gestures and "back to latest"
+  (`scrollToBottom`) bump `jumpIdRef`, which cancels the correction; without
+  the bump, "back to latest" clicked mid-jump is pulled back to the jump
+  target when the jump settles.
+
+## `content-visibility` rows
+
+`MessageItem` takes `skipOffscreen` and puts `content-visibility: auto;
+contain-intrinsic-block-size: auto 400px` on the `<article>` (never a wrapper:
+paint containment on a wrapper would clip the `-mx-2 px-2` highlight bleed).
+Rows the scroll logic measures or resizes do not get it: the last user message
+(`offsetHeight` for the send reserve), the reply carrying the reserve, and the
+streaming row. `SharedConversation` (public page, HTML export, image card) never
+passes it. Verify scroll behavior with a **real** wheel/touch gesture: a
+programmatic `scrollTop`/`scrollBy` does not release the follow pin, so a
+ResizeObserver callback re-lands the view at the bottom and the test measures
+that instead of the code.
+
 ## Effect declaration order
 
 The topic-entry effect (scroll to bottom once when messages first appear)

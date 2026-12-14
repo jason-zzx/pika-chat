@@ -29,7 +29,12 @@ Divergences from the first draft of this spec:
   popover-token styling without an arrow, `delay = 300` default, and
   `SharedTooltip` / `SharedTooltipHost` in `tooltip`, plus removing unused
   `SidebarRail` and wiring `SidebarTrigger` / collapsed rail `delay={0}` in
-  `sidebar` ([Component Guidelines](./component-guidelines.md)).
+  `sidebar` ([Component Guidelines](./component-guidelines.md)), and dropping
+  the wrapper's `has-data-[variant=inset]:bg-sidebar` in `sidebar`: a `:has()`
+  rule on the element that wraps the whole app tree makes every DOM insertion
+  re-run its invalidation check (the top style-invalidation cost while
+  streaming into a long chat). `AppSidebarProvider` passes `bg-sidebar`
+  instead; the app only uses the inset variant.
 - AppShell lives at `components/layout/AppShell.tsx`; `(app)/layout.tsx` is the
   session guard that renders it.
 - Administration is under `(app)/settings/`, not an `admin/` page route. The

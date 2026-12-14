@@ -307,10 +307,10 @@ Landed in `11-30-chat-share` (backend contract:
   (`{selection ? <Checkbox/> : null}`, placed before the inner
   `div.min-w-0.flex-1`) and the row's classes/handler change. Swapping
   `selection ? <Row>{item}</Row> : item` changes the element type and
-  remounts every item: `useStreamdownPlugins` restarts at `undefined`
-  (raw LaTeX / unhighlighted code / mermaid source flash with height jumps),
-  expanded `ReasoningBlock` / `ToolCallShell` / `CollapseBlock` state
-  resets, and every highlight and diagram re-runs. Outside selection mode
+  remounts every item: every Markdown block reparses, expanded
+  `ReasoningBlock` / `ToolCallShell` / `CollapseBlock` state resets, and
+  every highlight and diagram re-runs (code and mermaid source flash with
+  height jumps). Outside selection mode
   the wrapper is classless and inert (no positioning — it would change
   `offsetParent`). A test asserts the `<article>` node survives a toggle.
 - Selection keys are version-group keys (`shareKeyOf`); `ChatView` keeps
@@ -334,6 +334,39 @@ Landed in `11-30-chat-share` (backend contract:
   delivery".
 
 ---
+
+## Message rows: memoized props and availability context
+
+Landed in `12-13-long-chat-performance`. `MessageRow` (in `MessageList.tsx`) is
+`memo`ized and builds its own `MessageItem`; its props are primitives, the
+message object, refs and **stable callbacks** only. A stream flush replaces just
+the streaming message, so every other row skips rendering. Never pass an element
+(`children`) or a per-render object/closure into a row, and expand list-level
+objects (`selection`) into row-level booleans inside `MessageList`.
+
+Operations whose availability flips with every turn (edit, share, edit image,
+translate) are **not** passed as callback-or-`undefined`: that flip re-renders
+every `MessageItem` and its Markdown. `ChatView` always passes the stable
+callbacks and provides `MessageAvailabilityContext`
+(`chat/message-availability.ts`); only the components that render the entries
+read it (`MessageActions`, `UserMessageEditor`'s lock, the attachment card's
+edit button). A tree without a provider treats everything as available, so
+callbacks alone gate there. Composer text works the same way: `Composer` owns
+the draft subscription (`draftKey`), and `ChatView` subscribes only to the
+derived `draftHasText` flag.
+
+## Code highlighting and Markdown plugins
+
+`markdown-plugins.ts` mirrors loaded plugin objects in a module-level `loaded`
+record, and `useStreamdownPlugins` seeds its state from it, so every mount after
+the first load renders with plugins on its **first** pass (no plain render
+followed by a full reparse). It stays empty in SSR/hydration. The code plugin is
+wrapped by `deferHighlighting`: a block not highlighted before renders plain and
+is highlighted on `requestIdleCallback` (`setTimeout` fallback), one block per
+callback, newest request first (the visible end of a freshly opened list is its
+bottom); already-highlighted code and streaming blocks (`isIncomplete`) pass
+straight through to the plugin's own cache. Keep the wrapper a module-level
+singleton: Streamdown compares `plugins` by reference.
 
 ## Message-list insertions (compression divider)
 
