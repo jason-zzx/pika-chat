@@ -13,7 +13,6 @@ import {
   useState,
   type ComponentProps,
   type Ref,
-  type TouchEvent as ReactTouchEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import { flushSync } from "react-dom";
@@ -456,7 +455,6 @@ export default function MessageList({
   const tailReserve =
     sendTurnActive && sendTurn !== null ? sendTurn.spacer : null;
   const followRef = useRef(false);
-  const touchYRef = useRef<number | null>(null);
   const prevScrollTopRef = useRef(0);
   // The tail assistant article and the current (imperatively shrunk)
   // reserve height; see handleScroll.
@@ -526,6 +524,10 @@ export default function MessageList({
     // Clamps to the scrollable maximum until the spacer renders; the
     // ResizeObserver below then lands the message at the top.
     container.scrollTop = Math.max(0, top - 16);
+    // A sent message taller than the viewport lands above the bottom: its
+    // scroll event must not read as the user scrolling up (see handleScroll),
+    // which would release the pin set above.
+    prevScrollTopRef.current = container.scrollTop;
     // 48 = container vertical padding (32) + row gap (16): with this
     // reserved height, scroll-to-bottom coincides with the sent message
     // pinned at the viewport top until the reply outgrows the reserve.
@@ -690,11 +692,10 @@ export default function MessageList({
     }
   }, [firstIndex]);
 
-  // Re-engage the pin when the user returns to the bottom, but never release
-  // it here: programmatic scrolls (send positioning, follow-output) fire
-  // scroll events too, and releasing on distance would instantly cancel the
-  // pin the send effect just set (the message-top position sits >32px above
-  // the bottom while the reserve fills the rest).
+  // Re-engage the pin when the user returns to the bottom; release it when a
+  // scroll moves up off the bottom, whatever moved it (wheel, touch,
+  // scrollbar, keyboard, find-in-page, focus moves). Programmatic writes must
+  // never look like that: see spec chat-scroll-behavior.md (pin model).
   function handleScroll() {
     const container = containerRef.current;
     if (!container) {
@@ -708,27 +709,31 @@ export default function MessageList({
     // When the observer runs first it resyncs prevScrollTopRef itself.
     const resized = container.clientHeight !== containerHeightRef.current;
     const movedUp = !resized && top < prevScrollTopRef.current;
+    // Measured before the reserve drain below, which pulls it back to ~0.
+    const distance = container.scrollHeight - top - container.clientHeight;
+    // Over a pixel: a clamp at the bottom leaves subpixel rounding.
+    const leftBottom = movedUp && distance > 1;
+    // jumpIdRef is left alone: a jump's own smooth scroll moves up too.
+    if (leftBottom) {
+      pinnedRef.current = false;
+      // Same hand-over as the wheel: the in-flight "back to latest" was
+      // cancelled by the user's scroll.
+      bottomPendingRef.current = false;
+    }
     // Once the reply is complete, upward scrolling eats the reserved space
-    // by the scrolled distance (matching ChatGPT/LobeHub). The shrink is
-    // written straight to the article's style instead of going through
-    // React state, so it lands in the same frame as the scroll — a state
-    // round-trip renders a frame late and reads as jitter. Shrinking by
-    // exactly the scroll delta keeps the distance-to-bottom invariant, so
-    // visible content does not jump. Only upward user scrolls reach this
-    // branch: programmatic pin scrolls always move down, and the shrink
-    // itself cannot clamp scrollTop because the delta was already scrolled
-    // out of the reserve.
+    // (matching ChatGPT/LobeHub), written straight to the article's style: a
+    // React state round-trip renders a frame late and reads as jitter. It
+    // takes the whole distance to the bottom (only space below the viewport,
+    // so nothing visible moves), not the delta since the last event, which
+    // misses keyboard smooth-scroll steps (see spec, send reserve).
     if (
-      movedUp &&
+      leftBottom &&
       sendTurnActive &&
       !streaming &&
       lastMessage?.role === "assistant" &&
       spacerLeftRef.current > 0
     ) {
-      const next = Math.max(
-        0,
-        spacerLeftRef.current - (prevScrollTopRef.current - top),
-      );
+      const next = Math.max(0, spacerLeftRef.current - distance);
       spacerLeftRef.current = next;
       const replyEl = lastAssistantElRef.current;
       if (replyEl) {
@@ -746,7 +751,7 @@ export default function MessageList({
     // Re-engage the pin only on downward scrolls that reach the bottom. An
     // upward scroll must never re-pin: while the reserve drains, the
     // distance-to-bottom stays near zero by design, and re-pinning here
-    // would fight the wheel/touch unpin and let the ResizeObserver scroll
+    // would fight the unpin above and let the ResizeObserver scroll
     // write back every frame (visible jitter).
     if (
       !movedUp &&
@@ -757,48 +762,29 @@ export default function MessageList({
     syncAtBottom();
   }
 
-  // The pin is released only by deliberate upward user scrolling (wheel or
-  // touch), so programmatic positioning never fights the user.
+  // Gesture hand-overs (the pin itself is released by handleScroll): a wheel,
+  // touch or scrollbar gesture takes the scroll over from the in-flight "back
+  // to latest" (browsers cancel the programmatic smooth scroll on user input)
+  // and cancels an unsettled jump's correction.
   function handleWheel(event: ReactWheelEvent<HTMLDivElement>) {
-    // A wheel gesture takes the scroll over from the in-flight "back to
-    // latest" (browsers cancel the programmatic smooth scroll on user
-    // input), so drop the pending flag and track the real position again.
     if (event.deltaY !== 0) {
       bottomPendingRef.current = false;
       jumpIdRef.current += 1;
     }
-    if (event.deltaY < 0) {
-      pinnedRef.current = false;
-    }
   }
 
-  function handleTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
-    touchYRef.current = event.touches[0]?.clientY ?? null;
-  }
-
-  function handleTouchMove(event: ReactTouchEvent<HTMLDivElement>) {
-    const y = event.touches[0]?.clientY;
-    const lastY = touchYRef.current;
-    touchYRef.current = y ?? null;
-    // Same hand-over as the wheel: the gesture owns the scroll position now.
+  function handleTouchMove() {
     bottomPendingRef.current = false;
     jumpIdRef.current += 1;
-    // Finger moves down = content scrolls up.
-    if (y !== undefined && lastY !== null && y > lastY) {
-      pinnedRef.current = false;
-    }
   }
 
-  // Scrollbar drags and track clicks fire neither wheel nor touch events,
-  // so the hand-overs above miss them: pressing the scrollbar while pinned
-  // at the bottom leaves the pin engaged, and the next ResizeObserver
-  // growth (async code highlighting, mermaid, images) yanks the view back
-  // to the bottom mid-drag. A scrollbar press surfaces as a mousedown whose
-  // target is the scroll container itself (content presses bubble up from
-  // children) landing in the scrollbar gutter — release the pin there. The
-  // listener is attached natively (not via onMouseDown): the press is a
-  // passive scroll-ownership signal, not an interactive control, and
-  // Chromium does not dispatch pointer events for scrollbar interaction.
+  // Scrollbar drags and track clicks fire neither wheel nor touch events. A
+  // scrollbar press surfaces as a mousedown whose target is the scroll
+  // container itself (content presses bubble up from children) landing in
+  // the scrollbar gutter — hand over there. The listener is attached natively
+  // (not via onMouseDown): the press is a passive scroll-ownership signal, not
+  // an interactive control, and Chromium does not dispatch pointer events for
+  // scrollbar interaction.
   // Re-runs on the empty/non-empty transition because the scroll container
   // does not exist on first mount (same gate as the ResizeObserver above).
   useEffect(() => {
@@ -817,10 +803,8 @@ export default function MessageList({
       const rect = container.getBoundingClientRect();
       // LTR-only UI: the scrollbar gutter is the right-hand strip.
       if (rect.right - event.clientX <= gutter) {
-        // Same hand-over as the wheel: the drag owns the scroll position.
         bottomPendingRef.current = false;
         jumpIdRef.current += 1;
-        pinnedRef.current = false;
       }
     };
     container.addEventListener("mousedown", onMouseDown);
@@ -1063,7 +1047,6 @@ export default function MessageList({
         ref={containerRef}
         onScroll={handleScroll}
         onWheel={handleWheel}
-        onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4"
       >

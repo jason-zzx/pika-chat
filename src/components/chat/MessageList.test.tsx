@@ -644,11 +644,8 @@ describe("MessageList chat-map jump (R5)", () => {
   });
 });
 
-describe("MessageList scrollbar press (follow pin hand-over)", () => {
-  const CLIENT_WIDTH = 205;
-  const SCROLLBAR_GUTTER = 15;
-
-  function renderWithScrollbar() {
+describe("MessageList upward scroll (follow pin release)", () => {
+  function renderAtBottom() {
     // jsdom ships no ResizeObserver; capture the callback so the
     // follow-output behaviour can be driven directly.
     const callbacks: Array<() => void> = [];
@@ -673,52 +670,41 @@ describe("MessageList scrollbar press (follow pin hand-over)", () => {
     );
     const container = scrollContainer();
     mockScrollMetrics(container);
-    // jsdom reports zero widths; give the container a right-hand scrollbar
-    // gutter so the press-location math has something to measure.
-    Object.defineProperty(container, "clientWidth", {
-      value: CLIENT_WIDTH,
-      configurable: true,
-    });
-    Object.defineProperty(container, "offsetWidth", {
-      value: CLIENT_WIDTH + SCROLLBAR_GUTTER,
-      configurable: true,
-    });
-    container.getBoundingClientRect = () =>
-      // Only left/right are read by the gutter math.
-      ({ left: 0, right: CLIENT_WIDTH + SCROLLBAR_GUTTER }) as DOMRect;
-    return { container, callbacks };
-  }
-
-  it("releases the follow pin when the scrollbar is pressed, so async growth cannot drag the view back", () => {
-    try {
-      const { container, callbacks } = renderWithScrollbar();
-      // Press inside the right-hand gutter = grabbing the scrollbar thumb.
-      fireEvent.mouseDown(container, { clientX: CLIENT_WIDTH + 5 });
-      // The drag moves the view up, then a code block settles and grows.
-      act(() => {
-        container.scrollTop = 500;
-      });
+    const grow = () =>
       act(() => {
         callbacks.forEach((cb) => cb());
       });
+    // The pinned view lands at the bottom.
+    grow();
+    return { container, grow };
+  }
+
+  it("releases the pin on an upward scroll, so async growth cannot drag the view back", () => {
+    try {
+      const { container, grow } = renderAtBottom();
+      // Keyboard, find-in-page and scrollbar drags fire nothing but scroll
+      // events; then a code block settles and grows.
+      act(() => {
+        container.scrollTop = 500;
+        fireEvent.scroll(container);
+      });
+      grow();
       expect(container.scrollTop).toBe(500);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("keeps the pin when the press lands outside the scrollbar gutter", () => {
+  it("keeps the pin when the upward move only clamps at the bottom", () => {
     try {
-      const { container, callbacks } = renderWithScrollbar();
-      // A press on the container's own padding also targets the container,
-      // but sits inside clientWidth — it must not hand over the pin.
-      fireEvent.mouseDown(container, { clientX: 100 });
+      const { container, grow } = renderAtBottom();
+      // Content shrank under a bottom view: the browser clamps scrollTop to
+      // the new maximum, which is not the user leaving the bottom.
       act(() => {
-        container.scrollTop = 500;
+        container.scrollTop = SCROLL_HEIGHT - CLIENT_HEIGHT;
+        fireEvent.scroll(container);
       });
-      act(() => {
-        callbacks.forEach((cb) => cb());
-      });
+      grow();
       expect(container.scrollTop).toBe(SCROLL_HEIGHT);
     } finally {
       vi.unstubAllGlobals();
