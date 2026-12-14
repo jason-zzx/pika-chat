@@ -267,9 +267,15 @@ describe("shared adapter behavior", () => {
     await expect(search("query")).rejects.toThrow(/malformed/);
   });
 
-  it("throws on an unexpected payload shape", async () => {
-    stubFetch(() => jsonResponse({ results: "not-an-array" }));
-    const search = createSearchAdapter(credential());
+  it.each([
+    ["tavily", { results: "not-an-array" }],
+    ["brave", { grounding: { generic: "not-an-array" } }],
+    ["brave", {}],
+    ["firecrawl", { success: true, data: { web: "not-an-array" } }],
+    ["firecrawl", { success: false, data: { web: [] } }],
+  ] as const)("rejects malformed %s search results: %j", async (provider, payload) => {
+    stubFetch(() => jsonResponse(payload));
+    const search = createSearchAdapter(credential({ provider }));
     await expect(search("query")).rejects.toThrow(/unexpected payload/);
   });
 
@@ -324,8 +330,12 @@ describe("tavily fetch adapter", () => {
     await expect(fetchPage?.("https://a.example")).rejects.toThrow(/tavily/);
   });
 
-  it("throws when no result matches the requested URL", async () => {
-    stubFetch(() => jsonResponse({ results: [], failed_results: [] }));
+  it.each([
+    { results: [] },
+    { results: [{ url: "https://a.example", raw_content: "" }] },
+    { results: [{ url: "https://a.example", raw_content: " \n\t" }] },
+  ])("rejects missing or blank page content: %j", async (payload) => {
+    stubFetch(() => jsonResponse(payload));
     const fetchPage = createFetchAdapter(credential());
     await expect(fetchPage?.("https://a.example")).rejects.toThrow(
       /no content/,

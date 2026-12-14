@@ -16,9 +16,10 @@ import ExternalLinkDialog from "./ExternalLinkDialog";
 import ToolCallShell from "./ToolCallShell";
 import {
   hostnameOf,
-  incompleteState,
   outputOf,
   toolErrorText,
+  toolStatus,
+  type ToolStatus,
 } from "./tool-part";
 
 /** A `tool-searchWeb` part as it arrives from useChat / persisted history. */
@@ -59,7 +60,7 @@ function formatPublishedDate(
 
 type SearchToolCallProps = {
   part: SearchWebToolPart;
-  /** True while this message is still streaming (see ToolCallShell). */
+  /** A persisted incomplete call is interrupted unless the message is live. */
   streaming?: boolean;
 };
 
@@ -68,24 +69,22 @@ export default function SearchToolCall({
   streaming = false,
 }: SearchToolCallProps) {
   const t = useTranslations("Chat.Tools");
-  const incomplete = incompleteState(part);
-  const running = incomplete && streaming;
-  const interrupted = incomplete && !streaming;
-
   const query = queryOf(part.input);
   const output = outputOf(part, searchWebToolOutputSchema);
-  const errorText = toolErrorText(part, t("searchDeclined"));
+  const status = toolStatus(part, streaming, output);
 
   return (
     <ToolCallShell
-      part={part}
-      streaming={streaming}
-      output={output}
-      errorText={errorText}
+      status={status}
       labels={{
         running: t("searchRunning"),
         interrupted: t("searchInterrupted"),
-        done: t("searchDone"),
+        failed: t("searchFailedTitle"),
+        limited: t("searchLimitReached"),
+        done:
+          output && "results" in output && output.results.length === 0
+            ? t("searchEmpty")
+            : t("searchDone"),
       }}
       headerMode="button"
       middle={
@@ -99,23 +98,20 @@ export default function SearchToolCall({
       }
     >
       <SearchToolBody
-        running={running}
-        interrupted={interrupted}
+        status={status}
         output={output}
-        errorText={errorText}
+        errorText={toolErrorText(part, t("searchDeclined"))}
       />
     </ToolCallShell>
   );
 }
 
 function SearchToolBody({
-  running,
-  interrupted,
+  status,
   output,
   errorText,
 }: {
-  running: boolean;
-  interrupted: boolean;
+  status: ToolStatus;
   output: SearchWebToolOutput | undefined;
   errorText: string | undefined;
 }) {
@@ -123,10 +119,10 @@ function SearchToolBody({
   const format = useFormatter();
   const [dialogUrl, setDialogUrl] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  if (running) {
+  if (status === "running") {
     return <p className="text-muted-foreground">{t("searchBodyRunning")}</p>;
   }
-  if (interrupted) {
+  if (status === "interrupted") {
     return (
       <p className="text-muted-foreground">{t("searchInterruptedBody")}</p>
     );
@@ -142,9 +138,9 @@ function SearchToolBody({
     return <p className="text-muted-foreground">{t("searchNoOutput")}</p>;
   }
   if ("error" in output) {
-    if (output.error === "limit_reached") {
+    if (status === "limited") {
       return (
-        <p className="text-muted-foreground">{t("searchLimitReached")}</p>
+        <p className="text-muted-foreground">{t("searchLimitReachedBody")}</p>
       );
     }
     const attempted = output.attemptedProviders

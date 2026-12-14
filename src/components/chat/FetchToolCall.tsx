@@ -15,9 +15,10 @@ import ExternalLinkDialog from "./ExternalLinkDialog";
 import ToolCallShell from "./ToolCallShell";
 import {
   hostnameOf,
-  incompleteState,
   outputOf,
   toolErrorText,
+  toolStatus,
+  type ToolStatus,
 } from "./tool-part";
 
 /** A `tool-fetchPage` part as it arrives from useChat / persisted history. */
@@ -35,7 +36,7 @@ function urlOf(input: unknown): string | undefined {
 
 type FetchToolCallProps = {
   part: FetchPageToolPart;
-  /** True while this message is still streaming (see ToolCallShell). */
+  /** A persisted incomplete call is interrupted unless the message is live. */
   streaming?: boolean;
 };
 
@@ -44,28 +45,21 @@ export default function FetchToolCall({
   streaming = false,
 }: FetchToolCallProps) {
   const t = useTranslations("Chat.Tools");
-  const incomplete = incompleteState(part);
-  const running = incomplete && streaming;
-  const interrupted = incomplete && !streaming;
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
-
-  const inputUrl = urlOf(part.input);
   const output = outputOf(part, fetchPageToolOutputSchema);
-  const errorText = toolErrorText(part, t("fetchDeclined"));
-  const pageUrl = output && !("error" in output) ? output.url : inputUrl;
-  const pageTitle =
-    output && !("error" in output) && output.title ? output.title : undefined;
+  const status = toolStatus(part, streaming, output);
+  const page = output && "content" in output ? output : undefined;
+  const pageUrl = page?.url ?? urlOf(part.input);
 
   return (
     <ToolCallShell
-      part={part}
-      streaming={streaming}
-      output={output}
-      errorText={errorText}
+      status={status}
       labels={{
         running: t("fetchRunning"),
         interrupted: t("fetchInterrupted"),
-        done: t("fetchDone"),
+        failed: t("fetchFailedTitle"),
+        limited: t("searchLimitReached"),
+        done: page?.truncated ? t("fetchPartial") : t("fetchDone"),
       }}
       headerMode="overlay"
       toggleAriaLabel={t("fetchToggle")}
@@ -77,14 +71,14 @@ export default function FetchToolCall({
               className="pointer-events-auto min-w-0 flex-1 truncate rounded-md text-left text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               onClick={() => setLinkDialogOpen(true)}
             >
-              {pageTitle ?? hostnameOf(pageUrl)}
+              {page?.title || hostnameOf(pageUrl)}
             </button>
           ) : (
             <span className="flex-1" />
           )}
-          {output && !("error" in output) ? (
+          {page ? (
             <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-sm font-medium text-foreground md:text-xs">
-              {searchProviderLabel(output.provider)}
+              {searchProviderLabel(page.provider)}
             </span>
           ) : null}
         </>
@@ -100,31 +94,28 @@ export default function FetchToolCall({
       }
     >
       <FetchToolBody
-        running={running}
-        interrupted={interrupted}
+        status={status}
         output={output}
-        errorText={errorText}
+        errorText={toolErrorText(part, t("fetchDeclined"))}
       />
     </ToolCallShell>
   );
 }
 
 function FetchToolBody({
-  running,
-  interrupted,
+  status,
   output,
   errorText,
 }: {
-  running: boolean;
-  interrupted: boolean;
+  status: ToolStatus;
   output: FetchPageToolOutput | undefined;
   errorText: string | undefined;
 }) {
   const t = useTranslations("Chat.Tools");
-  if (running) {
+  if (status === "running") {
     return <p className="text-muted-foreground">{t("fetchBodyRunning")}</p>;
   }
-  if (interrupted) {
+  if (status === "interrupted") {
     return (
       <p className="text-muted-foreground">{t("fetchInterruptedBody")}</p>
     );
@@ -140,9 +131,9 @@ function FetchToolBody({
     return <p className="text-muted-foreground">{t("fetchNoOutput")}</p>;
   }
   if ("error" in output) {
-    if (output.error === "limit_reached") {
+    if (status === "limited") {
       return (
-        <p className="text-muted-foreground">{t("fetchLimitReached")}</p>
+        <p className="text-muted-foreground">{t("searchLimitReachedBody")}</p>
       );
     }
     const attempted = output.attemptedProviders
@@ -162,7 +153,7 @@ function FetchToolBody({
       : output.content;
   return (
     <div className="flex flex-col gap-2">
-      {preview.length === 0 ? (
+      {status === "failed" ? (
         <p className="text-muted-foreground">{t("fetchNoText")}</p>
       ) : (
         <p className="whitespace-pre-wrap break-words leading-relaxed text-muted-foreground md:leading-5">

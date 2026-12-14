@@ -80,6 +80,7 @@ describe("FetchToolCall", () => {
     expect(
       screen.getByRole("button", { name: "pika docs" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Read page")).toBeInTheDocument();
     expect(screen.getByText("Exa")).toBeInTheDocument();
   });
 
@@ -113,6 +114,7 @@ describe("FetchToolCall", () => {
       />,
     );
 
+    expect(screen.getByText("Read part of page")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: TOGGLE_NAME }));
 
     const preview = screen.getByText(/lorem ipsum/);
@@ -133,6 +135,7 @@ describe("FetchToolCall", () => {
       />,
     );
 
+    expect(screen.getByText("Failed to read page")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: TOGGLE_NAME }));
 
     expect(screen.getByText(/Fetch failed/)).toHaveTextContent(
@@ -150,11 +153,10 @@ describe("FetchToolCall", () => {
       />,
     );
 
+    expect(screen.getByText("Search limit reached")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: TOGGLE_NAME }));
 
-    expect(
-      screen.getByText("Daily demo web lookup limit reached."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Search limit reached.")).toBeInTheDocument();
   });
 
   it("shows the error text for an errored tool call", () => {

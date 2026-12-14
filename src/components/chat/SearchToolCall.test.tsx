@@ -76,6 +76,15 @@ describe("SearchToolCall", () => {
       name: /Searched the web/,
     });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    rerender(
+      wrapWithIntl(
+        <SearchToolCall part={donePart({ ...successOutput, results: [] })} />,
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: /No results found/ }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   it("lists the provider and result links when expanded after finishing", () => {
@@ -127,11 +136,9 @@ describe("SearchToolCall", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Searched the web/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Search failed/ }));
 
-    expect(screen.getByText(/Search failed/)).toHaveTextContent(
-      "Tried: Tavily, Exa.",
-    );
+    expect(screen.getByText(/Tried: Tavily, Exa\./)).toBeInTheDocument();
   });
 
   it("shows the limit-reached message when demo quota is exhausted", () => {
@@ -144,11 +151,9 @@ describe("SearchToolCall", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Searched the web/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Search limit reached/ }));
 
-    expect(
-      screen.getByText("Daily demo web lookup limit reached."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Search limit reached.")).toBeInTheDocument();
   });
 
   it("shows the error text for an errored tool call", () => {
@@ -161,7 +166,7 @@ describe("SearchToolCall", () => {
     };
     renderWithIntl(<SearchToolCall part={part} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Searched the web/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Search failed/ }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("search timed out");
   });

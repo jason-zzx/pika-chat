@@ -136,16 +136,15 @@ const exaResponseSchema = z.object({
 });
 
 const firecrawlResponseSchema = z.object({
+  success: z.literal(true).optional(),
   data: z.object({
-    web: z
-      .array(
-        z.object({
-          title: z.string().catch(""),
-          url: z.string(),
-          description: z.string().catch(""),
-        }),
-      )
-      .catch([]),
+    web: z.array(
+      z.object({
+        title: z.string().catch(""),
+        url: z.string(),
+        description: z.string().catch(""),
+      }),
+    ),
   }),
 });
 
@@ -153,19 +152,15 @@ const firecrawlResponseSchema = z.object({
 // chunks per ranked URL; each result's snippet joins its chunks. An empty
 // `generic` list is a valid empty answer and does not trigger fallback.
 const braveResponseSchema = z.object({
-  grounding: z
-    .object({
-      generic: z
-        .array(
-          z.object({
-            url: z.string(),
-            title: z.string().catch(""),
-            snippets: z.array(z.string()).catch([]),
-          }),
-        )
-        .catch([]),
-    })
-    .catch({ generic: [] }),
+  grounding: z.object({
+    generic: z.array(
+      z.object({
+        url: z.string(),
+        title: z.string().catch(""),
+        snippets: z.array(z.string()).catch([]),
+      }),
+    ),
+  }),
 });
 
 async function searchTavily(
@@ -323,14 +318,12 @@ export function createSearchAdapter(
 
 // --- fetchPage adapters (R11) ---------------------------------------------
 
-/** Cuts page content at FETCH_CONTENT_LIMIT and marks the cut. */
-function truncateContent(content: string): {
-  content: string;
-  truncated: boolean;
-} {
-  return content.length > FETCH_CONTENT_LIMIT
-    ? { content: content.slice(0, FETCH_CONTENT_LIMIT), truncated: true }
-    : { content, truncated: false };
+function pageContent(provider: SearchProvider, raw: string) {
+  const content = raw.slice(0, FETCH_CONTENT_LIMIT);
+  if (!content.trim()) {
+    throw new Error(`${provider} fetch returned no content`);
+  }
+  return { content, truncated: content.length < raw.length };
 }
 
 const tavilyExtractResponseSchema = z.object({
@@ -409,7 +402,7 @@ async function fetchTavily(
   if (!result) {
     throw new Error(`${credential.provider} fetch returned no content`);
   }
-  return { url: result.url, ...truncateContent(result.raw_content) };
+  return { url: result.url, ...pageContent(credential.provider, result.raw_content) };
 }
 
 async function fetchExa(
@@ -453,7 +446,7 @@ async function fetchExa(
   return {
     url: result.url,
     ...(result.title ? { title: result.title } : {}),
-    ...truncateContent(result.text),
+    ...pageContent(credential.provider, result.text),
   };
 }
 
@@ -489,7 +482,7 @@ async function fetchFirecrawl(
   return {
     url,
     ...(title ? { title } : {}),
-    ...truncateContent(parsed.data.markdown),
+    ...pageContent(credential.provider, parsed.data.markdown),
   };
 }
 

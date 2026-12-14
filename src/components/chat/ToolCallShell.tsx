@@ -1,6 +1,5 @@
 "use client";
 
-import type { ToolUIPart } from "ai";
 import {
   CheckIcon,
   CircleAlertIcon,
@@ -11,19 +10,11 @@ import { useId, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { incompleteState } from "./tool-part";
+import type { ToolStatus } from "./tool-part";
 
 type ToolCallShellProps = {
-  part: ToolUIPart;
-  /** True while this message is still streaming. A persisted incomplete
-   * tool part (stream interrupted between tool call and output) is NOT
-   * running — without this hint it would spin forever on history reload. */
-  streaming?: boolean;
-  /** The parsed tool output (undefined when unavailable or unparseable).
-   * An object carrying an `error` key counts as a failed call. */
-  output: unknown;
-  errorText: string | undefined;
-  labels: { running: string; interrupted: string; done: string };
+  status: ToolStatus;
+  labels: Record<ToolStatus, string>;
   /** "button" wraps the whole header row in one toggle button.
    * "overlay" places an absolute full-row toggle button under a
    * pointer-events-none content row, so tapping anywhere toggles
@@ -40,16 +31,8 @@ type ToolCallShellProps = {
   children: ReactNode;
 };
 
-/**
- * Shared collapsible shell for tool call blocks (search, fetch): status
- * icon + label header, grid-rows collapse container, and the
- * running/interrupted/failed derivation from the part and its output.
- */
 export default function ToolCallShell({
-  part,
-  streaming = false,
-  output,
-  errorText,
+  status,
   labels,
   headerMode,
   toggleAriaLabel,
@@ -58,28 +41,23 @@ export default function ToolCallShell({
   children,
 }: ToolCallShellProps) {
   const contentId = useId();
-  const incomplete = incompleteState(part);
-  const running = incomplete && streaming;
-  const interrupted = incomplete && !streaming;
   // Expanded while running; auto-collapses once the output lands. A manual
   // toggle wins over the automatic state (same pattern as ReasoningBlock).
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const open = userOpen ?? running;
-  const failed =
-    errorText !== undefined ||
-    (typeof output === "object" && output !== null && "error" in output);
+  const open = userOpen ?? (status === "running");
+  const label = labels[status];
 
-  const icon = running ? (
+  const icon = status === "running" ? (
     <LoaderCircleIcon
       aria-hidden="true"
       className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
     />
-  ) : failed ? (
+  ) : status === "failed" || status === "limited" ? (
     <CircleAlertIcon
       aria-hidden="true"
       className="size-4 shrink-0 text-destructive"
     />
-  ) : interrupted ? (
+  ) : status === "interrupted" ? (
     <CircleAlertIcon
       aria-hidden="true"
       className="size-4 shrink-0 text-muted-foreground"
@@ -90,12 +68,6 @@ export default function ToolCallShell({
       className="size-4 shrink-0 text-muted-foreground"
     />
   );
-
-  const label = running
-    ? labels.running
-    : interrupted
-      ? labels.interrupted
-      : labels.done;
 
   const chevron = (
     <ChevronDownIcon

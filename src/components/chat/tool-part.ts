@@ -1,13 +1,33 @@
 import type { ToolUIPart } from "ai";
 import type { z } from "zod";
 
-/** Part states that have no output yet (call streaming in or awaiting run). */
-export function incompleteState(part: ToolUIPart): boolean {
-  return (
+import type {
+  FetchPageToolOutput,
+  SearchWebToolOutput,
+} from "@/lib/schemas/search-provider";
+
+export type ToolStatus = "running" | "interrupted" | "failed" | "limited" | "done";
+
+export function toolStatus(
+  part: ToolUIPart,
+  streaming: boolean,
+  output: SearchWebToolOutput | FetchPageToolOutput | undefined,
+): ToolStatus {
+  if (
     part.state === "input-streaming" ||
     part.state === "input-available" ||
     part.state === "approval-requested"
-  );
+  ) {
+    return streaming ? "running" : "interrupted";
+  }
+  if (!output) {
+    return "failed";
+  }
+  if ("error" in output) {
+    return output.error === "limit_reached" ? "limited" : "failed";
+  }
+  // Older messages can contain a successful fetch with a blank body.
+  return "content" in output && !output.content.trim() ? "failed" : "done";
 }
 
 /** The parsed output of an `output-available` part; undefined otherwise. */
