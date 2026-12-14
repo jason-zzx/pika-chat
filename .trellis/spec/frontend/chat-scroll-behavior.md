@@ -10,26 +10,46 @@
 
 ## The pin model
 
-- `pinnedRef` (at-bottom) may ONLY be released by explicit user gestures:
-  `onWheel` with `deltaY < 0`, upward `onTouchMove`, and a native
-  `mousedown` landing in the scrollbar gutter (scrollbar drags and track
-  clicks fire neither wheel nor touch events; without that hand-over the
-  pin stays engaged and the next ResizeObserver growth — async code
-  highlighting, mermaid, images — yanks the view back to the bottom
-  mid-drag). The gutter is detected via `offsetWidth - clientWidth` with
-  the press targeting the scroll container itself, and the listener must be
-  a native mouse event: Chromium does not dispatch pointer events for
-  scrollbar interaction. **Never** release it
-  in a generic scroll handler based on distance-to-bottom: programmatic
-  scrolls (send positioning, follow-output) move scrollTop away from the
-  bottom and fire scroll events, so a distance-based release instantly
-  cancels the pin the send effect just set and swallows all subsequent
-  follow scrolling.
+- User scrolling releases `pinnedRef` (at-bottom) in exactly one place:
+  `handleScroll`, when a scroll moved up (`top < prevScrollTopRef`, not under
+  an unhandled container resize) and sits more than 1px above the bottom. That
+  covers every input — wheel, touch, scrollbar, keyboard (PageUp, arrows,
+  Home, Space), find-in-page, focus moves, selection autoscroll, assistive
+  tech — most of which fire nothing but scroll events. With the pin left
+  engaged, the next ResizeObserver growth (an older batch, a
+  `content-visibility` row's first render, idle highlighting, mermaid,
+  images) snaps the view to the bottom. Gesture-specific releases (wheel
+  `deltaY < 0`, touch direction, scrollbar press) were removed as redundant:
+  even a 1px-per-frame creep mid-stream leaves the bottom, because streamed
+  growth the observer has not followed yet counts toward the distance.
+  Rules:
+  - `movedUp` is required: distance alone would cancel the pin the send effect
+    just set (its positioning sits above the bottom until the reserve renders).
+  - The distance is measured **before** the reserve drain write: the drain
+    pulls it back to ~0, so measured after, an upward scroll through the
+    reserve would keep the pin.
+  - It clears `bottomPendingRef` but must not bump `jumpIdRef`: a jump's own
+    smooth scroll moves up too.
+  - Programmatic scrolls must never qualify. While pinned they move down
+    (entry, follow-output, back to latest) or clamp at the bottom (distance
+    ~0, hence the 1px slack for subpixel rounding); scroll anchoring and
+    clamps from size changes are hidden by the ResizeObserver resyncing
+    `prevScrollTopRef`; jumps release the pin themselves. The send positioning
+    can move **up** (a sent message taller than the viewport lands above the
+    bottom), so the send effect resyncs `prevScrollTopRef` after its write.
+    Any new programmatic upward write while pinned needs the same resync.
+- Gesture hand-overs (`onWheel`, `onTouchMove`, and a native `mousedown`
+  landing in the scrollbar gutter) only clear `bottomPendingRef` and bump
+  `jumpIdRef`, cancelling an in-flight back to latest and an unsettled jump's
+  correction. The gutter is detected via `offsetWidth - clientWidth` with the
+  press targeting the scroll container itself, and the listener must be a
+  native mouse event: Chromium does not dispatch pointer events for scrollbar
+  interaction.
 - `handleScroll` re-engages the pin only for **downward** scrolls that reach
   within 32px of the bottom. Upward scrolls must never re-pin: while the
   post-stream reserve drains (below), distance-to-bottom stays ~0 by design,
   so an unconditional distance check would re-pin every frame, fight the
-  wheel unpin, and feed the ResizeObserver a write-read loop (visible
+  upward unpin, and feed the ResizeObserver a write-read loop (visible
   jitter).
 
 ## Effects that observe refs need a real dependency
@@ -51,12 +71,20 @@ instead of `[]` — with `[]` it bails on first mount and never retries.
   not yet in the list) uses a trailing spacer div of the same height.
 - The reserve persists after the stream ends (mainstream behavior: the last
   turn keeps the space below it) and is replaced on the next send.
-- After the reply completes, upward user scrolling drains the reserve by
-  exactly the scrolled distance down to zero (ChatGPT/LobeHub style). The
-  shrink MUST be written synchronously to the element's `style.minHeight`
-  (tracked in a ref), **not** through React state — a state round-trip
-  renders a frame late relative to the scroll and reads as jitter. Only when
-  the reserve reaches zero is the turn state cleared in React.
+- After the reply completes, upward user scrolling drains the reserve down to
+  zero (ChatGPT/LobeHub style), on the same condition that releases the pin
+  (moved up, more than 1px above the bottom). Each step takes the whole
+  distance-to-bottom measured before the write: that is only space below the
+  viewport, so nothing visible moves and scrollTop cannot clamp, and the view
+  stays at the bottom while reserve remains. Do **not** drain by the delta
+  since the last scroll event: Chromium steps a keyboard smooth scroll between
+  the scroll event and the ResizeObserver, whose `prevScrollTopRef` resync
+  swallows that step, so a delta-based drain shrank the reserve by about half
+  the scrolled distance (3 × ArrowUp = 120px drained 60px) and left dead space
+  below the reply. The shrink MUST be written synchronously to the element's
+  `style.minHeight` (tracked in a ref), **not** through React state — a state
+  round-trip renders a frame late relative to the scroll and reads as jitter.
+  Only when the reserve reaches zero is the turn state cleared in React.
 
 ## ResizeObserver follow condition
 
@@ -102,7 +130,7 @@ height):
   (`pinned && follow`) **or** a measured pre-resize distance-to-bottom
   `< BOTTOM_THRESHOLD` (`scrollHeight − prevScrollTopRef − old height`, read
   before the reserve write). The measured disjunct is required because a
-  reserve drain releases the pin (upward touch) while the drain invariant
+  reserve drain releases the pin (it is an upward scroll) while the drain invariant
   keeps the view at the bottom — pin-only, the keyboard then covers the
   reply although the view looks (and `atBottom` reports) at the bottom. A view
   away from the bottom (reading history) is deliberately left where the
@@ -111,8 +139,10 @@ height):
   drain the reserve. Its scroll event can arrive **before or after** the
   observer callback (both orders observed in Chromium), so both sides guard:
   the observer resyncs `prevScrollTopRef` at the end of every callback (it
-  runs after the frame's scroll events, so outside resizes this only hides
-  layout-driven clamps / scroll anchoring, which are not user scrolls), and
+  runs after the frame's scroll events, so outside resizes it hides
+  layout-driven clamps / scroll anchoring, which are not user scrolls — and
+  also a keyboard smooth-scroll step taken after the scroll event, which is
+  why the upward release and the drain work from distance-to-bottom), and
   `handleScroll` treats a scroll whose `clientHeight` differs from
   `containerHeightRef` as not moved up **and leaves `prevScrollTopRef`
   untouched**, so the observer still measures the pre-resize offset. Without
@@ -247,10 +277,9 @@ paint containment on a wrapper would clip the `-mx-2 px-2` highlight bleed).
 Rows the scroll logic measures or resizes do not get it: the last user message
 (`offsetHeight` for the send reserve), the reply carrying the reserve, and the
 streaming row. `SharedConversation` (public page, HTML export, image card) never
-passes it. Verify scroll behavior with a **real** wheel/touch gesture: a
-programmatic `scrollTop`/`scrollBy` does not release the follow pin, so a
-ResizeObserver callback re-lands the view at the bottom and the test measures
-that instead of the code.
+passes it. A test script that scrolls by writing `scrollTop`/`scrollBy` goes
+through `handleScroll` like any user scroll: moving up off the bottom
+releases the pin.
 
 ## Effect declaration order
 
@@ -265,7 +294,8 @@ overriding the send positioning.
 Scroll behavior is interaction- and timing-dependent; unit tests (jsdom, no
 real layout) cannot cover it. Verify in a real browser with scroll-position
 sampling (see the task's `implement.md` for the recipe), at minimum:
-send-to-top position, stream follow, wheel-up unpin, reserve drain with zero
+send-to-top position, stream follow, wheel-up unpin, keyboard-up unpin (PageUp
+and Home, idle and mid-stream), reserve drain with zero
 programmatic scrollTop write-backs, and topic entry landing at the bottom
 while async renderers settle. Soft-keyboard behavior can be simulated with
 `page.setViewportSize` height changes on a mobile/touch context: cycle
