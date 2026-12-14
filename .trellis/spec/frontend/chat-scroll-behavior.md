@@ -274,10 +274,16 @@ list). Contracts:
 `MessageItem` takes `skipOffscreen` and puts `content-visibility: auto;
 contain-intrinsic-block-size: auto 400px` on the `<article>` (never a wrapper:
 paint containment on a wrapper would clip the `-mx-2 px-2` highlight bleed).
-Rows the scroll logic measures or resizes do not get it: the last user message
-(`offsetHeight` for the send reserve), the reply carrying the reserve, and the
-streaming row. `SharedConversation` (public page, HTML export, image card) never
-passes it. A test script that scrolls by writing `scrollTop`/`scrollBy` goes
+Keep the last user message (`offsetHeight` for the send reserve), the last
+message, and any streaming row fully rendered. The tail stays exempt even
+without a reserve: when a topic is opened mid-stream, enabling `auto` at
+completion can briefly lay out a long reply at 400px and clamp `scrollTop`.
+Restoring the real height does not restore the scroll position. Verify that
+completion preserves both a bottom-pinned view and a scrolled-up reading
+position, and that the next send still positions the new message at the top.
+
+`SharedConversation` (public page, HTML export, image card) never passes it.
+A test script that scrolls by writing `scrollTop`/`scrollBy` goes
 through `handleScroll` like any user scroll: moving up off the bottom
 releases the pin.
 

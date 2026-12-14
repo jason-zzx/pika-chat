@@ -1110,11 +1110,13 @@ export default function MessageList({
                   selecting={selection != null}
                   selected={selection?.selectedKeys.has(itemKey) ?? false}
                   selectable={selection?.selectableKeys.has(itemKey) ?? false}
-                  // Rows the scroll logic measures or resizes stay fully
-                  // rendered: the sent message (offsetHeight), the reply
-                  // carrying the reserve, and the streaming row.
+                  // Keep the tail fully rendered even without a send reserve:
+                  // switching to auto at stream end can briefly shrink the
+                  // row to its placeholder height and clamp scrollTop.
                   skipOffscreen={
-                    index !== lastUserIndex && !replyTail && !rowStreaming
+                    index !== lastUserIndex &&
+                    index !== messages.length - 1 &&
+                    !rowStreaming
                   }
                   onToggle={selection?.onToggle}
                   // setRevealedKey is referentially stable and its
