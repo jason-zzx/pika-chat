@@ -359,10 +359,12 @@ const TRANSLATION_CHEVRON_CLASS = "size-4";
 const TRANSLATION_CONTENT_CLASS = "px-3 pb-2.5 md:pb-2";
 
 function TranslationBlock({
+  messageId,
   lang,
   text,
   citations,
 }: {
+  messageId: string;
   lang: string;
   text: string;
   citations?: readonly CitationSource[];
@@ -391,7 +393,7 @@ function TranslationBlock({
       contentClassName={TRANSLATION_CONTENT_CLASS}
     >
       <Markdown
-        key={`translation-${lang}`}
+        key={`translation-${lang}-${messageId}`}
         text={text}
         citations={citations}
       />
@@ -572,6 +574,24 @@ function MessageItem({
   // Per-version persisted translations (PRD 消息翻译 R4), shown below the
   // message body in insertion order.
   const translationEntries = Object.entries(metadata?.translations ?? {});
+  const translations = translationEntries.length > 0 || translatingTargetLang ? (
+    <div
+      className={cn("flex w-full flex-col gap-2", isUser && "max-w-[min(100%,42rem)]")}
+    >
+      {translationEntries.map(([lang, text]) => (
+        <TranslationBlock
+          key={lang}
+          messageId={message.id}
+          lang={lang}
+          text={text}
+          citations={citations}
+        />
+      ))}
+      {translatingTargetLang ? (
+        <TranslationPendingBlock lang={translatingTargetLang} />
+      ) : null}
+    </div>
+  ) : null;
 
   function handleArticleClick(event: ReactMouseEvent<HTMLElement>) {
     // Buttons and links inside the message (actions, reasoning toggle,
@@ -645,7 +665,7 @@ function MessageItem({
       <article
         ref={articleRef}
         className={cn(
-          "group/message flex flex-col items-end gap-1",
+          "group/message relative flex flex-col items-end gap-1",
           skipOffscreen && SKIP_OFFSCREEN_CLASS,
           HIGHLIGHT_CLASS[highlighted ? "on" : "off"],
         )}
@@ -709,21 +729,7 @@ function MessageItem({
                 ))}
               </div>
             ) : null}
-            {translationEntries.length > 0 || translatingTargetLang ? (
-              <div className="flex w-full max-w-[min(100%,42rem)] flex-col gap-2">
-                {translationEntries.map(([lang, translatedText]) => (
-                  <TranslationBlock
-                    key={lang}
-                    lang={lang}
-                    text={translatedText}
-                    citations={citations}
-                  />
-                ))}
-                {translatingTargetLang ? (
-                  <TranslationPendingBlock lang={translatingTargetLang} />
-                ) : null}
-              </div>
-            ) : null}
+            {translations}
             {actions}
           </>
         )}
@@ -736,7 +742,7 @@ function MessageItem({
       ref={articleRef}
       style={minHeight !== undefined ? { minHeight } : undefined}
       className={cn(
-        "group/message flex flex-col items-start gap-1",
+        "group/message relative flex flex-col items-start gap-1",
         skipOffscreen && SKIP_OFFSCREEN_CLASS,
         HIGHLIGHT_CLASS[highlighted ? "on" : "off"],
       )}
@@ -799,7 +805,9 @@ function MessageItem({
               data-quote-body
               className="w-full text-base md:text-sm"
             >
-              <Markdown text={block.text} citations={citations} />
+              {/* Reset Streamdown's previous tokens on version switches,
+                  not the row's reveal or collapse state. */}
+              <Markdown key={message.id} text={block.text} citations={citations} />
             </div>
           );
         }
@@ -856,21 +864,7 @@ function MessageItem({
           {usage ? <MessageUsage usage={usage} /> : null}
         </div>
       ) : null}
-      {translationEntries.length > 0 || translatingTargetLang ? (
-        <div className="flex w-full flex-col gap-2">
-          {translationEntries.map(([lang, translatedText]) => (
-            <TranslationBlock
-              key={lang}
-              lang={lang}
-              text={translatedText}
-              citations={citations}
-            />
-          ))}
-          {translatingTargetLang ? (
-            <TranslationPendingBlock lang={translatingTargetLang} />
-          ) : null}
-        </div>
-      ) : null}
+      {translations}
       {actions}
     </article>
   );

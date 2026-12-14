@@ -10,7 +10,7 @@ import {
   searchWebToolOutputSchema,
   type SearchWebToolOutput,
 } from "@/lib/schemas/search-provider";
-import { localTimeZone } from "@/lib/time-zone";
+import { displayTimeZone } from "@/lib/time-zone";
 
 import ExternalLinkDialog from "./ExternalLinkDialog";
 import ToolCallShell from "./ToolCallShell";
@@ -53,7 +53,7 @@ function formatPublishedDate(
     month: "short",
     day: "numeric",
     // Browser-local zone (same contract as MessageTimestamp).
-    timeZone: localTimeZone(),
+    timeZone: displayTimeZone(),
   });
 }
 

@@ -15,7 +15,7 @@ import {
   type Ref,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -53,6 +53,9 @@ const RENDER_BATCH_COUNT = 20;
  * and corrected when it drifted by more than this. */
 const JUMP_SETTLE_TOLERANCE = 4;
 const JUMP_SETTLE_FALLBACK_MS = 1500;
+const SCROLL_KEYS = new Set([
+  "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ",
+]);
 
 /** Version-group key: the React key and the scroll anchor of a row. */
 function messageKeyOf(message: ChatUIMessage) {
@@ -358,15 +361,15 @@ export default function MessageList({
   // Whether the view currently sits at the bottom; drives the scroll-to-latest
   // button. Starts true — a freshly opened conversation lands at the bottom.
   const [atBottom, setAtBottom] = useState(true);
-  // Quote-jump highlight: per-line rects relative to the content column, so
-  // they scroll with the text. `id` remounts the overlay to restart the fade.
+  // Anchor the highlight inside the source row: rows above it can resize
+  // even after scrollend as their estimated heights become real.
+  const recenterQuoteRef = useRef<(() => void) | null>(null);
   const [quoteFlash, setQuoteFlash] = useState<{
     id: number;
+    article: HTMLElement;
     rects: { top: number; left: number; width: number; height: number }[];
   } | null>(null);
-  const quoteFlashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
+  const quoteFlashTimeoutRef = useRef<number | undefined>(undefined);
   // Set while a smooth "back to latest" scroll is in flight. Intermediate
   // scroll events still measure far from the bottom, so without this the
   // button would flash back on for the whole animation and only disappear
@@ -426,6 +429,10 @@ export default function MessageList({
   // Identifies the latest jump; a user scroll gesture bumps it so a settling
   // jump never corrects against the user's own scrolling.
   const jumpIdRef = useRef(0);
+  const cancelPendingScroll = useCallback(() => {
+    bottomPendingRef.current = false;
+    jumpIdRef.current += 1;
+  }, []);
   // The jump whose scroll is still in flight. Older rows are not added while
   // one is: a browser compensates insertions above the viewport (scroll
   // anchoring) but the running smooth scroll keeps its old coordinates and
@@ -511,6 +518,7 @@ export default function MessageList({
       return;
     }
     handledSendSignalRef.current = sendSignal;
+    cancelPendingScroll();
     const container = containerRef.current;
     const userEl = lastUserElRef.current;
     pinnedRef.current = true;
@@ -524,10 +532,13 @@ export default function MessageList({
     // Clamps to the scrollable maximum until the spacer renders; the
     // ResizeObserver below then lands the message at the top.
     container.scrollTop = Math.max(0, top - 16);
-    // A sent message taller than the viewport lands above the bottom: its
-    // scroll event must not read as the user scrolling up (see handleScroll),
-    // which would release the pin set above.
-    prevScrollTopRef.current = container.scrollTop;
+    // Account for an upward write (tall message), but don't advance the
+    // baseline until the scroll event: a cancelled smooth jump can still
+    // deliver one last upward step before the reserve renders.
+    prevScrollTopRef.current = Math.min(
+      prevScrollTopRef.current,
+      container.scrollTop,
+    );
     // 48 = container vertical padding (32) + row gap (16): with this
     // reserved height, scroll-to-bottom coincides with the sent message
     // pinned at the viewport top until the reply outgrows the reserve.
@@ -541,7 +552,7 @@ export default function MessageList({
     // pushes the sent message's top out of view by the composer shrink.
     containerHeightRef.current = container.clientHeight;
     setSendTurn({ userId: tailUserId, spacer: Math.max(0, spacer) });
-  }, [sendSignal, tailUserId]);
+  }, [cancelPendingScroll, sendSignal, tailUserId]);
 
   // Track the tail user message already seen so the send effect above only
   // fires for messages appended after its signal.
@@ -616,6 +627,7 @@ export default function MessageList({
       ) {
         container.scrollTop = container.scrollHeight;
       }
+      recenterQuoteRef.current?.();
       prevScrollTopRef.current = container.scrollTop;
       syncAtBottom();
     });
@@ -762,20 +774,12 @@ export default function MessageList({
     syncAtBottom();
   }
 
-  // Gesture hand-overs (the pin itself is released by handleScroll): a wheel,
-  // touch or scrollbar gesture takes the scroll over from the in-flight "back
-  // to latest" (browsers cancel the programmatic smooth scroll on user input)
-  // and cancels an unsettled jump's correction.
+  // Hand over pending navigation on input. The pin itself is released
+  // only by actual movement in handleScroll.
   function handleWheel(event: ReactWheelEvent<HTMLDivElement>) {
     if (event.deltaY !== 0) {
-      bottomPendingRef.current = false;
-      jumpIdRef.current += 1;
+      cancelPendingScroll();
     }
-  }
-
-  function handleTouchMove() {
-    bottomPendingRef.current = false;
-    jumpIdRef.current += 1;
   }
 
   // Scrollbar drags and track clicks fire neither wheel nor touch events. A
@@ -803,13 +807,28 @@ export default function MessageList({
       const rect = container.getBoundingClientRect();
       // LTR-only UI: the scrollbar gutter is the right-hand strip.
       if (rect.right - event.clientX <= gutter) {
-        bottomPendingRef.current = false;
-        jumpIdRef.current += 1;
+        cancelPendingScroll();
       }
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !SCROLL_KEYS.has(event.key) ||
+        event.defaultPrevented ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLInputElement ||
+        (event.key === " " && event.target instanceof HTMLButtonElement)
+      ) {
+        return;
+      }
+      cancelPendingScroll();
+    };
     container.addEventListener("mousedown", onMouseDown);
-    return () => container.removeEventListener("mousedown", onMouseDown);
-  }, [hasMessages]);
+    container.addEventListener("keydown", onKeyDown);
+    return () => {
+      container.removeEventListener("mousedown", onMouseDown);
+      container.removeEventListener("keydown", onKeyDown);
+    };
+  }, [cancelPendingScroll, hasMessages]);
 
   // Drag-selecting past a message's last character puts the selection focus
   // in a non-selectable spot (the select-none action row, the gap under the
@@ -869,24 +888,22 @@ export default function MessageList({
     scrollToPosition(container, container.scrollHeight);
   }
 
-  /** Mounts the window down to the message with this key when it sits in the
-   * hidden range, synchronously, so the caller can measure it right away.
-   * Returns whether the message exists. */
-  function revealMessage(key: string) {
-    const container = containerRef.current;
+  /** Mount hidden rows synchronously so the returned article can be measured. */
+  function revealMessage(container: HTMLDivElement, key: string, rowsAbove = 0) {
     const index = messages.findIndex((message) => messageKeyOf(message) === key);
-    if (container && index >= 0 && index < firstIndex) {
+    const start = Math.max(0, index - rowsAbove);
+    if (index >= 0 && start < firstIndex) {
       // Scroll anchoring would answer thousands of px of new rows above the
       // viewport with a jump that keeps a bottom view at the bottom; its
       // scroll event reads as "returned to the bottom" and re-pins follow
       // mode, which then drags the jump back. Keep it off through the layout
       // that the commit triggers.
       container.style.overflowAnchor = "none";
-      flushSync(() => setHiddenState(index));
+      flushSync(() => setHiddenState(start));
       container.getBoundingClientRect();
       container.style.overflowAnchor = "";
     }
-    return index >= 0;
+    return findMessageElement(container, key);
   }
 
   function endJump(jumpId: number) {
@@ -908,10 +925,7 @@ export default function MessageList({
     // would yank the view back to the bottom and undo the jump.
     pinnedRef.current = false;
     // The message may have been deleted while the chat map was open.
-    if (!revealMessage(key)) {
-      return;
-    }
-    const target = findMessageElement(container, key);
+    const target = revealMessage(container, key);
     if (!target) {
       return;
     }
@@ -932,20 +946,20 @@ export default function MessageList({
 
   function scrollToQuote(quote: ChatQuote) {
     const container = containerRef.current;
-    const content = contentRef.current;
-    if (!container || !content || !revealMessage(quote.messageKey)) {
+    if (!container) {
       return false;
     }
-    const article = findMessageElement(container, quote.messageKey);
-    const ranges = article ? findQuoteRanges(article, quote) : null;
-    if (!article || !ranges) {
+    // A quote at the window boundary needs room above it to be centered.
+    const article = revealMessage(container, quote.messageKey, RENDER_BATCH_COUNT);
+    const initialRanges = article ? findQuoteRanges(article, quote) : null;
+    if (!article || !initialRanges) {
       return false;
     }
     // Same pin release as scrollToMessage, before scrolling.
     pinnedRef.current = false;
     // Per text node, so fully covered elements contribute their line boxes
     // rather than one block-sized rect.
-    const measure = () => {
+    const measure = (ranges: Range[]) => {
       const lines = ranges.flatMap((range) =>
         Array.from(range.getClientRects()),
       );
@@ -953,14 +967,9 @@ export default function MessageList({
       const bottom = Math.max(...lines.map((line) => line.bottom));
       // Lines and origin are read in the same layout state, so the rects
       // are independent of the scroll position.
-      const origin = content.getBoundingClientRect();
+      const origin = article.getBoundingClientRect();
       return {
-        // Scroll offset that centers the quote.
-        centered:
-          container.scrollTop +
-          top -
-          container.getBoundingClientRect().top -
-          (container.clientHeight - (bottom - top)) / 2,
+        center: (top + bottom) / 2 - origin.top,
         rects: lines.map((line) => ({
           top: line.top - origin.top,
           left: line.left - origin.left,
@@ -969,21 +978,19 @@ export default function MessageList({
         })),
       };
     };
-    // Measured before scrolling: a reduced-motion ("auto") scroll lands
-    // synchronously and would move the lines under us.
-    const first = measure();
-    scrollToPosition(container, first.centered);
-    if (quoteFlashTimeoutRef.current !== null) {
-      clearTimeout(quoteFlashTimeoutRef.current);
-    }
-    const flashId = Date.now();
-    setQuoteFlash({ id: flashId, rects: first.rects });
+    const drift = (center: number) =>
+      article.getBoundingClientRect().top +
+      center -
+      container.getBoundingClientRect().top -
+      container.clientHeight / 2;
+    const first = measure(initialRanges);
+    scrollToPosition(container, container.scrollTop + drift(first.center));
+    clearTimeout(quoteFlashTimeoutRef.current);
     const jumpId = (jumpIdRef.current += 1);
-    // Held for the whole highlight, not just the scroll: the rects are
-    // offsets inside the content column, so rows added above the quote
-    // would leave them behind.
     jumpingRef.current = jumpId;
-    quoteFlashTimeoutRef.current = setTimeout(() => {
+    setQuoteFlash({ id: jumpId, article, rects: first.rects });
+    quoteFlashTimeoutRef.current = window.setTimeout(() => {
+      recenterQuoteRef.current = null;
       setQuoteFlash(null);
       endJump(jumpId);
     }, QUOTE_FLASH_MS);
@@ -991,20 +998,27 @@ export default function MessageList({
       if (jumpIdRef.current !== jumpId) {
         return;
       }
-      // Rows above the quote rendered while scrolling and replaced their
-      // size estimates: re-center and re-place the highlight.
-      const settled = measure();
-      if (
-        Math.abs(settled.centered - container.scrollTop) >
-        JUMP_SETTLE_TOLERANCE
-      ) {
-        container.scrollTo({ top: settled.centered, behavior: "auto" });
+      // Idle highlighting can replace the source text nodes mid-scroll,
+      // leaving their original Ranges collapsed to zero width.
+      const ranges = findQuoteRanges(article, quote);
+      if (!ranges) {
+        setQuoteFlash(null);
+        return;
       }
-      setQuoteFlash((current) =>
-        current?.id === flashId
-          ? { ...current, rects: settled.rects }
-          : current,
-      );
+      const settled = measure(ranges);
+      setQuoteFlash({ id: jumpId, article, rects: settled.rects });
+      // Do not interrupt the smooth scroll. Once landed, compensate for
+      // further layout shifts during the flash unless the user took over.
+      recenterQuoteRef.current = () => {
+        if (jumpIdRef.current !== jumpId) {
+          return;
+        }
+        const shift = drift(settled.center);
+        if (Math.abs(shift) > JUMP_SETTLE_TOLERANCE) {
+          container.scrollTop += shift;
+        }
+      };
+      recenterQuoteRef.current();
     });
     return true;
   }
@@ -1047,7 +1061,7 @@ export default function MessageList({
         ref={containerRef}
         onScroll={handleScroll}
         onWheel={handleWheel}
-        onTouchMove={handleTouchMove}
+        onTouchMove={cancelPendingScroll}
         className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4"
       >
         <div
@@ -1110,13 +1124,11 @@ export default function MessageList({
                   selecting={selection != null}
                   selected={selection?.selectedKeys.has(itemKey) ?? false}
                   selectable={selection?.selectableKeys.has(itemKey) ?? false}
-                  // Keep the tail fully rendered even without a send reserve:
-                  // switching to auto at stream end can briefly shrink the
-                  // row to its placeholder height and clamp scrollTop.
+                  // Keep visibility stable across stream completion: the tail
+                  // stays rendered and in-place regenerations stay on auto.
+                  // Switching to auto here can clamp scrollTop to a placeholder.
                   skipOffscreen={
-                    index !== lastUserIndex &&
-                    index !== messages.length - 1 &&
-                    !rowStreaming
+                    index !== lastUserIndex && index !== messages.length - 1
                   }
                   onToggle={selection?.onToggle}
                   // setRevealedKey is referentially stable and its
@@ -1157,20 +1169,20 @@ export default function MessageList({
           {tailReserve !== null && lastMessage?.role === "user" ? (
             <div aria-hidden="true" style={{ height: tailReserve }} />
           ) : null}
-          {quoteFlash ? (
-            // Absolute children only: a wrapper element would become a flex
-            // item and add a row gap to the column.
-            <Fragment key={quoteFlash.id}>
-              {quoteFlash.rects.map((rect, index) => (
-                <div
-                  key={index}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute animate-quote-flash rounded-sm bg-primary/20 motion-reduce:animate-none"
-                  style={rect}
-                />
-              ))}
-            </Fragment>
-          ) : null}
+          {quoteFlash
+            ? createPortal(
+                quoteFlash.rects.map((rect, index) => (
+                  <div
+                    key={index}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute animate-quote-flash rounded-sm bg-primary/20 motion-reduce:animate-none"
+                    style={rect}
+                  />
+                )),
+                quoteFlash.article,
+                quoteFlash.id,
+              )
+            : null}
         </div>
       </div>
       {onQuote ? (

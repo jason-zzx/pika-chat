@@ -368,6 +368,13 @@ bottom); already-highlighted code and streaming blocks (`isIncomplete`) pass
 straight through to the plugin's own cache. Keep the wrapper a module-level
 singleton: Streamdown compares `plugins` by reference.
 
+Key the body and translation `Markdown` by **version** (`message.id`, plus
+language for translations), but keep the message row keyed by **group**.
+Streamdown otherwise retains the previous version's tokens until idle work
+finishes. On the first render after switching versions, every code block must
+already show the new text, even if uncolored; the article and its reveal and
+collapse state must survive.
+
 ## Message-list insertions (compression divider)
 
 The history-compression divider (`MessageList`, landed in

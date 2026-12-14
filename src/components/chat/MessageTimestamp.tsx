@@ -4,7 +4,7 @@ import { useFormatter, useNow, useTranslations } from "next-intl";
 
 import { SharedTooltip } from "@/components/ui/tooltip";
 import { getMessageAge, parseTimestamp } from "@/lib/message-time";
-import { localTimeZone } from "@/lib/time-zone";
+import { displayTimeZone } from "@/lib/time-zone";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
@@ -26,7 +26,7 @@ export default function MessageTimestamp({ createdAt }: MessageTimestampProps) {
 
   // Browser-local zone: no global `timeZone` is configured (it would change
   // user-visible times); passing it explicitly avoids next-intl's warning.
-  const timeZone = localTimeZone();
+  const timeZone = displayTimeZone();
   const label =
     age.kind === "justNow"
       ? t("justNow")

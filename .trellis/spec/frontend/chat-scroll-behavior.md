@@ -36,13 +36,17 @@
     clamps from size changes are hidden by the ResizeObserver resyncing
     `prevScrollTopRef`; jumps release the pin themselves. The send positioning
     can move **up** (a sent message taller than the viewport lands above the
-    bottom), so the send effect resyncs `prevScrollTopRef` after its write.
-    Any new programmatic upward write while pinned needs the same resync.
-- Gesture hand-overs (`onWheel`, `onTouchMove`, and a native `mousedown`
-  landing in the scrollbar gutter) only clear `bottomPendingRef` and bump
-  `jumpIdRef`, cancelling an in-flight back to latest and an unsettled jump's
-  correction. The gutter is detected via `offsetWidth - clientWidth` with the
-  press targeting the scroll container itself, and the listener must be a
+    bottom), so the send effect lowers `prevScrollTopRef` on an upward write.
+    Don't advance it on a downward write: the browser can still deliver a
+    final smooth-scroll step from the cancelled jump before the reserve renders,
+    making the send look like a user scroll up and unpinning the new reply.
+- Gesture hand-overs (`onWheel`, `onTouchMove`, native scroll keys on the
+  list and a native `mousedown` landing in the scrollbar gutter) only clear
+  `bottomPendingRef` and bump `jumpIdRef`, cancelling an in-flight back to
+  latest and an unsettled jump's correction. Leave native key behavior alone;
+  editing text and activating a button with Space aren't scroll gestures.
+  The gutter is detected via `offsetWidth - clientWidth` with the press
+  targeting the scroll container itself, and the listener must be a
   native mouse event: Chromium does not dispatch pointer events for scrollbar
   interaction.
 - `handleScroll` re-engages the pin only for **downward** scrolls that reach
@@ -185,15 +189,19 @@ target (deleted message) is a silent no-op but the param is still stripped; an e
 `MessageListHandle.scrollToQuote(quote)` centers the quoted text range (not
 the message top) and paints a fading highlight; contract in
 `../backend/chat-message-quote.md`. It follows the pin-release rule above.
-Two layout constraints:
 
-- Measure the line rects **and** the content column origin before calling
-  `scrollToPosition`. Under reduced motion the scroll is `"auto"` and lands
-  synchronously, so an origin measured after it is off by the scroll
-  distance (smooth scrolling hides this — found by check).
-- The highlight rects are absolute children of the `relative` content
-  column, rendered in a `Fragment` keyed by a flash id (restarts the fade).
-  A wrapper element would become a flex item and add a row gap.
+- Mount up to one batch **above** the source for centering, including when
+  the source is already mounted at the top of the window.
+- Measure the line rects relative to the source `<article>` before scrolling.
+  Portal the absolute rects into that `relative` article, keyed by jump id to
+  restart the fade. Column-relative rects drift as earlier rows replace their
+  estimated heights, even **after** `scrollend`.
+- On landing, resolve the ranges again: idle code highlighting can replace
+  the text nodes and collapse old ranges to zero width. During the rest of the
+  2 s flash the existing ResizeObserver re-centers the row-local midpoint on
+  layout shifts, only while the jump still owns scrolling. Verify both visible
+  and hidden sources, including code: compare line positions **and widths**
+  against the overlay, and check centering with scroll anchoring disabled.
 
 The floating Quote button (`QuoteSelectionButton`) is portaled and `fixed`;
 it bounds itself by the scroll container's box and measures its own rendered
@@ -251,8 +259,7 @@ list). Contracts:
   compensates, dragging the view away from the target. The IO callback is a
   no-op while a jump is in flight; `endJump` bumps `settleTick`, which is an
   effect dependency, so a fresh observer re-arms the sentinel after landing.
-  A quote jump holds the flag for the whole 2 s highlight because its rects are
-  offsets inside the content column.
+  A quote jump holds the flag through its 2 s centering window.
 - **Jumps into the hidden range** (`revealMessage`, used by `scrollToMessage`
   and `scrollToQuote`) `flushSync` the window down to the target, then measure.
   Scroll anchoring is switched off (`overflow-anchor: none`) around that commit:
@@ -262,25 +269,24 @@ list). Contracts:
   first selected row (a preselected partner may be hidden).
 - Jumps correct themselves after landing (`whenScrollSettles`: `scrollend`, or a
   1.5 s fallback): rows above the target were estimated by `content-visibility`
-  and render with their real size on the way, so the target (or the quote's
-  centered lines and highlight rects) is re-measured and corrected once if it
-  drifted more than 4 px. Wheel/touch/scrollbar gestures and "back to latest"
-  (`scrollToBottom`) bump `jumpIdRef`, which cancels the correction; without
-  the bump, "back to latest" clicked mid-jump is pulled back to the jump
-  target when the jump settles.
+  and render with their real size on the way. Correct a drift of more than
+  4 px once for a message, or through the flash for a quote. A new send,
+  wheel/touch/scrollbar/keyboard scrolling and "back to latest" bump
+  `jumpIdRef` so no previous jump can pull the view back. Verify sending and
+  pressing End mid-jump, not just after landing.
 
 ## `content-visibility` rows
 
 `MessageItem` takes `skipOffscreen` and puts `content-visibility: auto;
 contain-intrinsic-block-size: auto 400px` on the `<article>` (never a wrapper:
 paint containment on a wrapper would clip the `-mx-2 px-2` highlight bleed).
-Keep the last user message (`offsetHeight` for the send reserve), the last
-message, and any streaming row fully rendered. The tail stays exempt even
-without a reserve: when a topic is opened mid-stream, enabling `auto` at
-completion can briefly lay out a long reply at 400px and clamp `scrollTop`.
-Restoring the real height does not restore the scroll position. Verify that
-completion preserves both a bottom-pinned view and a scrolled-up reading
-position, and that the next send still positions the new message at the top.
+Keep only the last user message (`offsetHeight` for the send reserve) and
+last message fully rendered. **Never toggle this based on streaming**: the
+last row stays exempt even without a reserve and a mid-list regeneration
+stays on `auto` throughout. Enabling `auto` at completion can briefly lay
+out a long reply at 400px and clamp `scrollTop`; restoring the real height
+won't restore the position. Verify both resumed and mid-list replies, including
+reading partway up the reply when it finishes, then sending the next message.
 
 `SharedConversation` (public page, HTML export, image card) never passes it.
 A test script that scrolls by writing `scrollTop`/`scrollBy` goes
