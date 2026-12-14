@@ -1652,3 +1652,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 62: 长对话性能优化：尾部窗口、行 memo、content-visibility
+<!-- trellis-session: v=2 fp=eb08ee979c247ed2 -->
+
+**Date**: 2026-12-14
+**Task**: 长对话性能优化：尾部窗口、行 memo、content-visibility
+**Branch**: `main`
+
+### Summary
+
+实测长对话卡点（生产构建 + 独立库 + Playwright/CDP）：桌面约 200 轮、移动约 50 轮开始卡，根因为全量挂载、DOM 体积、每次更新 O(N) React 工作、sidebar :has() 失效。实现 R1–R12：尾部 40 条窗口+上滚自动加载、跳转先同步挂载目标、MessageRow memo、草稿订阅移入 Composer、可用性改走 context、content-visibility、Markdown 插件首帧就绪、Shiki 空闲高亮、Intl 缓存。400 轮桌面切换 3.2s→0.45s、滚动 p95 50→17ms、流式占用 90%→24%；移动切换 10.7s→约 1s。Sonnet 实现、Opus check（修复回到最新被跳转校正拉回的 bug）、ponytail 精简约 80 行。遗留：键盘滚动（PageUp/方向键/Ctrl+F）不解除跟随锁定的原有问题，建议另开任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a4a6877` | feat(chat): keep long conversations smooth to open, scroll, stream and type |
+| `ed1e895` | docs(spec): record the tail window, content-visibility rows and message-row memo contracts |
+
+### Status
+
+[OK] **Completed**
