@@ -16,7 +16,7 @@ import {
   MessageSquarePlusIcon,
   Share2Icon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import {
   useAssistantTree,
@@ -105,6 +105,7 @@ import Composer from "./Composer";
 import { TOGGLE_ACTIVE_CLASS } from "./ComposerSelectTrigger";
 import ErrorBlock from "./ErrorBlock";
 import MessageList, { type MessageListHandle } from "./MessageList";
+import { MessageAvailabilityContext } from "./message-availability";
 import SearchHitNav from "./SearchHitNav";
 import {
   acquireChat,
@@ -421,7 +422,11 @@ export default function ChatView({
     resolvedAssistantId,
     isTemporary,
   );
-  const draft = useComposerStore((state) => state.drafts[draftKey] ?? "");
+  // Only the derived flag: the draft text itself is read by the Composer, so
+  // typing does not re-render this view (and with it the message list).
+  const draftHasText = useComposerStore(
+    (state) => (state.drafts[draftKey] ?? "").trim().length > 0,
+  );
   const quote = useComposerStore((state) => state.quotes[draftKey] ?? null);
   const setQuote = useComposerStore((state) => state.setQuote);
   const imageParams = useComposerStore(
@@ -1057,8 +1062,8 @@ export default function ChatView({
   // exceed it; the server would reject that send.
   const canSend =
     (imageMode
-      ? draft.trim().length > 0
-      : draft.trim().length > 0 || readyAttachments.length > 0) &&
+      ? draftHasText
+      : draftHasText || readyAttachments.length > 0) &&
     (!sendsAttachments ||
       (attachmentsSettled &&
         attachments.length <= attachmentLimitFor(imageInputMax))) &&
@@ -1802,7 +1807,9 @@ export default function ChatView({
     if (activeTopicId === undefined) {
       setDraftChatId(sendChatId);
     }
-    const text = draft.trim();
+    const text = (
+      useComposerStore.getState().drafts[draftKey] ?? ""
+    ).trim();
     // Image models without imageInput never send attachments (the server
     // rejects them); staged chips stay put so switching back to a chat model
     // restores them.
@@ -1935,6 +1942,18 @@ export default function ChatView({
     !isTemporaryTopic &&
     !inFlight &&
     messages.some(isShareable);
+  // Gating on canActOnMessages hides the edit entry while a turn is in flight
+  // (PRD R8); MessageItem additionally withholds it inside the compressed
+  // zone. Context, not props: see message-availability.ts.
+  const messageAvailability = useMemo(
+    () => ({
+      canEdit: canActOnMessages && Boolean(pickedModel),
+      canShare,
+      canEditImage: !composerLocked,
+      canTranslate: Boolean(pickedModel),
+    }),
+    [canActOnMessages, pickedModel, canShare, composerLocked],
+  );
   const listOnToggleShare = useStableCallback((key: string) =>
     setShareSelection((current) => {
       const next = new Set(current);
@@ -2077,47 +2096,44 @@ export default function ChatView({
         // must measure from the message area, not the outer container that
         // also holds the Composer (it would land inside the composer band).
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <MessageList
-            ref={messageListRef}
-            messages={visibleMessages}
-            streaming={listStreaming}
-            streamingMessageId={listStreamingMessageId}
-            sendSignal={sendSignal}
-            assistantName={resolvedAssistant?.name}
-            assistantIcon={resolvedAssistant?.icon}
-            onRegenerate={listOnRegenerate}
-            onDelete={listOnDelete}
-            onDeleteRegenerate={listOnDeleteRegenerate}
-            onSelectVersion={listOnSelectVersion}
-            onTranslate={pickedModel ? listOnTranslate : undefined}
-            onEditImage={composerLocked ? undefined : listOnEditImage}
-            onEditSubmit={
-              // Gating on canActOnMessages hides the edit entry while a turn
-              // is in flight (PRD R8); MessageItem additionally withholds it
-              // inside the compressed zone.
-              canActOnMessages && pickedModel ? listOnEditSubmit : undefined
-            }
-            translating={translating}
-            highlightKey={highlightKey}
-            onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
-            onQuoteJump={listOnQuoteJump}
-            onShare={canShare ? listOnShare : undefined}
-            selection={
-              shareSelection
-                ? {
-                    selectedKeys: shareEffectiveKeys,
-                    selectableKeys: shareSelectableKeys,
-                    onToggle: listOnToggleShare,
-                  }
-                : null
-            }
-            compression={{
-              upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
-              upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
-              summaryText: topicDetail.data?.summaryText ?? null,
-              inProgress: compressing,
-            }}
-          />
+          <MessageAvailabilityContext value={messageAvailability}>
+            <MessageList
+              ref={messageListRef}
+              messages={visibleMessages}
+              streaming={listStreaming}
+              streamingMessageId={listStreamingMessageId}
+              sendSignal={sendSignal}
+              assistantName={resolvedAssistant?.name}
+              assistantIcon={resolvedAssistant?.icon}
+              onRegenerate={listOnRegenerate}
+              onDelete={listOnDelete}
+              onDeleteRegenerate={listOnDeleteRegenerate}
+              onSelectVersion={listOnSelectVersion}
+              onTranslate={listOnTranslate}
+              onEditImage={listOnEditImage}
+              onEditSubmit={listOnEditSubmit}
+              translating={translating}
+              highlightKey={highlightKey}
+              onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
+              onQuoteJump={listOnQuoteJump}
+              onShare={listOnShare}
+              selection={
+                shareSelection
+                  ? {
+                      selectedKeys: shareEffectiveKeys,
+                      selectableKeys: shareSelectableKeys,
+                      onToggle: listOnToggleShare,
+                    }
+                  : null
+              }
+              compression={{
+                upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
+                upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
+                summaryText: topicDetail.data?.summaryText ?? null,
+                inProgress: compressing,
+              }}
+            />
+          </MessageAvailabilityContext>
           {hitNav ? (
             <SearchHitNav
               index={hitNav.index}
@@ -2164,8 +2180,7 @@ export default function ChatView({
       ) : (
         <Composer
           key={draftKey}
-          draft={draft}
-          onDraftChange={(value) => setDraft(draftKey, value)}
+          draftKey={draftKey}
           model={pickedModel}
           onModelChange={handleModelChange}
           assistantId={resolvedAssistantId}

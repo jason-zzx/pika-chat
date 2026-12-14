@@ -4,6 +4,7 @@ import { PaperclipIcon, PencilIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   memo,
+  use,
   useState,
   type MouseEvent as ReactMouseEvent,
   type Ref,
@@ -45,8 +46,11 @@ const HIGHLIGHT_CLASS = {
   on: "-mx-2 rounded-lg bg-primary/8 px-2 ring-2 ring-inset ring-primary/50 transition-[background-color,box-shadow] duration-700 motion-reduce:transition-none",
   off: "-mx-2 rounded-lg bg-transparent px-2 ring-2 ring-inset ring-transparent transition-[background-color,box-shadow] duration-700 motion-reduce:transition-none",
 } as const;
+const SKIP_OFFSCREEN_CLASS =
+  "[content-visibility:auto] [contain-intrinsic-block-size:auto_400px]";
 import FetchToolCall, { type FetchPageToolPart } from "./FetchToolCall";
 import MessageActions from "./MessageActions";
+import { MessageAvailabilityContext } from "./message-availability";
 import MessageTimestamp from "./MessageTimestamp";
 import MessageUsage from "./MessageUsage";
 import QuoteCard from "./QuoteCard";
@@ -117,8 +121,9 @@ function shrinkLinkToRenderedImage(img: HTMLImageElement | null) {
 /** Attachment card: a thumbnail for images, a native player for
  * audio/video, a name card for everything else. Shared by user attachments
  * and generated images on assistant messages. */
-function AttachmentCard({ part, onEdit }: AttachmentCardProps) {
+function AttachmentCard({ part, onEdit: onEditProp }: AttachmentCardProps) {
   const t = useTranslations("Files");
+  const onEdit = use(MessageAvailabilityContext).canEditImage ? onEditProp : undefined;
   const [previewOpen, setPreviewOpen] = useState(false);
   const filename = part.filename ?? "";
   const category = classifyFile({ mediaType: part.mediaType, filename });
@@ -476,6 +481,12 @@ type MessageItemProps = {
   /** Share selection mode: the row is a selectable item, not an interactive
    * message, so the actions row is not rendered. */
   hideActions?: boolean;
+  /** Let the browser skip rendering this row while it is off-screen
+   * (`content-visibility: auto`, remembering its last rendered height).
+   * Set on the article itself: a wrapper's paint containment would clip the
+   * bleed of the `-mx-2 px-2` highlight. Omit for rows the list measures or
+   * resizes, and for export renders (nothing may be skipped there). */
+  skipOffscreen?: boolean;
 };
 
 function MessageItem({
@@ -501,6 +512,7 @@ function MessageItem({
   onQuoteJump,
   onShare,
   hideActions = false,
+  skipOffscreen = false,
 }: MessageItemProps) {
   const t = useTranslations("Chat.MessageItem");
   const tAssistant = useTranslations("Assistant");
@@ -634,6 +646,7 @@ function MessageItem({
         ref={articleRef}
         className={cn(
           "group/message flex flex-col items-end gap-1",
+          skipOffscreen && SKIP_OFFSCREEN_CLASS,
           HIGHLIGHT_CLASS[highlighted ? "on" : "off"],
         )}
         aria-label={t("you")}
@@ -724,6 +737,7 @@ function MessageItem({
       style={minHeight !== undefined ? { minHeight } : undefined}
       className={cn(
         "group/message flex flex-col items-start gap-1",
+        skipOffscreen && SKIP_OFFSCREEN_CLASS,
         HIGHLIGHT_CLASS[highlighted ? "on" : "off"],
       )}
       aria-label={t("assistant")}

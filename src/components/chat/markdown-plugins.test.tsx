@@ -1,7 +1,11 @@
 import { renderHook, waitFor } from "@testing-library/react";
+import type {
+  CodeHighlighterPlugin,
+  HighlightOptions,
+} from "@streamdown/code";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { textNeedsMermaid } from "./markdown-plugins";
+import { deferHighlighting, textNeedsMermaid } from "./markdown-plugins";
 
 // Stub the plugin packages: the real modules pull in shiki/katex/mermaid,
 // which must never load in the test runtime.
@@ -120,5 +124,109 @@ describe("useStreamdownPlugins", () => {
     rerender({ text: "drawing a diagram:\n```mermaid\ngraph TD\n```" });
     await waitFor(() => expect(result.current?.mermaid).toBeDefined());
     expect(result.current).not.toBe(baseConfig);
+  });
+});
+
+describe("useStreamdownPlugins after the first load", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("hands the loaded plugins to later mounts on their first render", async () => {
+    const { useStreamdownPlugins } = await import("./markdown-plugins");
+    const first = renderHook(() => useStreamdownPlugins("hello"));
+    await waitFor(() => expect(first.result.current).toBeDefined());
+
+    const second = renderHook(() => useStreamdownPlugins("another"));
+    expect(second.result.current).toBe(first.result.current);
+  });
+
+  it("shares one plugin object between messages with a mermaid fence", async () => {
+    const { useStreamdownPlugins } = await import("./markdown-plugins");
+    const text = "```mermaid\ngraph TD\n```";
+    const first = renderHook(() => useStreamdownPlugins(text));
+    await waitFor(() => expect(first.result.current?.mermaid).toBeDefined());
+
+    const second = renderHook(() => useStreamdownPlugins(text));
+    expect(second.result.current).toBe(first.result.current);
+  });
+});
+
+describe("deferHighlighting", () => {
+  const result = { tokens: [], fg: "#000", bg: "#fff" };
+
+  function fakeBase() {
+    const calls: { code: string; isIncomplete?: boolean }[] = [];
+    const cache = new Set<string>();
+    const base: CodeHighlighterPlugin = {
+      name: "shiki",
+      type: "code-highlighter",
+      getSupportedLanguages: () => [],
+      getThemes: () => ["github-light", "github-dark"],
+      supportsLanguage: () => true,
+      highlight(options, callback) {
+        calls.push({ code: options.code, isIncomplete: options.isIncomplete });
+        if (cache.has(options.code)) {
+          return result;
+        }
+        queueMicrotask(() => {
+          if (!options.isIncomplete) {
+            cache.add(options.code);
+          }
+          callback?.(result);
+        });
+        return null;
+      },
+    };
+    return { base, calls };
+  }
+
+  const options = (code: string, isIncomplete = false): HighlightOptions => ({
+    code,
+    isIncomplete,
+    language: "ts",
+    themes: ["github-light", "github-dark"],
+  });
+
+  it("does not highlight on the calling stack, then delivers through the callback", async () => {
+    const { base, calls } = fakeBase();
+    const plugin = deferHighlighting(base);
+    const callback = vi.fn();
+
+    expect(plugin.highlight(options("const a = 1"), callback)).toBeNull();
+    expect(calls).toHaveLength(0);
+
+    await waitFor(() => expect(callback).toHaveBeenCalledWith(result));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns an already highlighted block synchronously", async () => {
+    const { base } = fakeBase();
+    const plugin = deferHighlighting(base);
+    const first = vi.fn();
+    plugin.highlight(options("const a = 1"), first);
+    await waitFor(() => expect(first).toHaveBeenCalled());
+
+    expect(plugin.highlight(options("const a = 1"), vi.fn())).toBe(result);
+  });
+
+  it("passes a streaming block straight through", () => {
+    const { base, calls } = fakeBase();
+    const plugin = deferHighlighting(base);
+
+    plugin.highlight(options("const a", true), vi.fn());
+    expect(calls).toEqual([{ code: "const a", isIncomplete: true }]);
+  });
+
+  it("works through queued blocks one per idle slot, newest first", async () => {
+    const { base, calls } = fakeBase();
+    const plugin = deferHighlighting(base);
+    const done = vi.fn();
+    plugin.highlight(options("top"), done);
+    plugin.highlight(options("middle"), done);
+    plugin.highlight(options("bottom"), done);
+
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(3));
+    expect(calls.map((call) => call.code)).toEqual(["bottom", "middle", "top"]);
   });
 });

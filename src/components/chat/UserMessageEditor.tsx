@@ -3,6 +3,7 @@
 import { PaperclipIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
+  use,
   useEffect,
   useRef,
   useState,
@@ -29,6 +30,7 @@ import {
   useComposerAttachments,
 } from "./use-composer-attachments";
 import { shouldSendOnEnter } from "./enter-to-send";
+import { MessageAvailabilityContext } from "./message-availability";
 
 type UserMessageEditorProps = {
   /** The currently shown version: its text pre-fills the textarea and its
@@ -59,9 +61,11 @@ export default function UserMessageEditor({
   message,
   onSubmit,
   onCancel,
-  locked = false,
+  locked: lockedProp = false,
   onQuoteJump,
 }: UserMessageEditorProps) {
+  const availability = use(MessageAvailabilityContext);
+  const locked = lockedProp || !availability.canEdit;
   const tActions = useTranslations("Chat.Actions");
   const tComposer = useTranslations("Chat.Composer");
   const tCommon = useTranslations("Common");

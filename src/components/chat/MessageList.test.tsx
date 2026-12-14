@@ -1015,3 +1015,221 @@ describe("MessageList translation progress (R5)", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });
+
+describe("MessageList tail window (R8/R9)", () => {
+  /** Alternating user/assistant rows `m0 … m{count-1}`; ids double as keys
+   * (no groupId on user rows, assistant rows carry `g{n}`). */
+  function conversation(count: number): ChatUIMessage[] {
+    return Array.from({ length: count }, (_, index) =>
+      index % 2 === 0
+        ? userMessage(`m${index}`, `question ${index}`)
+        : assistantMessage(`m${index}`, `answer ${index}`, `g${index}`),
+    );
+  }
+
+  function renderedKeys() {
+    return screen
+      .getAllByRole("article")
+      .map((article) => article.getAttribute("data-message-key"));
+  }
+
+  /** jsdom has no IntersectionObserver: a controllable stand-in so the test
+   * can report the top sentinel as in range. */
+  const observers: {
+    callback: IntersectionObserverCallback;
+    disconnected: boolean;
+  }[] = [];
+  beforeEach(() => {
+    observers.length = 0;
+    class FakeIntersectionObserver {
+      private readonly entry: (typeof observers)[number];
+      constructor(callback: IntersectionObserverCallback) {
+        this.entry = { callback, disconnected: false };
+        observers.push(this.entry);
+      }
+      observe() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+      disconnect() {
+        this.entry.disconnected = true;
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    return () => vi.unstubAllGlobals();
+  });
+
+  it("renders every message of a short topic", () => {
+    renderWithIntl(<MessageList messages={conversation(10)} streaming={false} />);
+
+    expect(renderedKeys()).toHaveLength(10);
+  });
+
+  it("opens a long topic with only the newest messages", () => {
+    renderWithIntl(<MessageList messages={conversation(100)} streaming={false} />);
+
+    const keys = renderedKeys();
+    expect(keys).toHaveLength(40);
+    expect(keys[0]).toBe("m60");
+    expect(keys.at(-1)).toBe("g99");
+  });
+
+  it("keeps the window anchored at the top when messages are appended", () => {
+    const { rerender } = renderWithIntl(
+      <MessageList messages={conversation(60)} streaming={false} />,
+    );
+    expect(renderedKeys()[0]).toBe("m20");
+
+    rerender(
+      wrapWithIntl(
+        <MessageList messages={conversation(64)} streaming={false} />,
+      ),
+    );
+
+    const keys = renderedKeys();
+    expect(keys[0]).toBe("m20");
+    expect(keys).toHaveLength(44);
+  });
+
+  it("freezes the window on the first non-empty render", () => {
+    // History seeding after mount: the seed opens at the tail.
+    const seeded = renderWithIntl(
+      <MessageList messages={[]} streaming={false} />,
+    );
+    seeded.rerender(
+      wrapWithIntl(
+        <MessageList messages={conversation(100)} streaming={false} />,
+      ),
+    );
+    expect(renderedKeys()).toHaveLength(40);
+    seeded.unmount();
+
+    // A draft freezes at zero hidden with its first message and keeps every
+    // row it grows within the visit.
+    const draft = renderWithIntl(
+      <MessageList messages={[]} streaming={false} />,
+    );
+    draft.rerender(
+      wrapWithIntl(
+        <MessageList messages={conversation(1)} streaming={false} />,
+      ),
+    );
+    draft.rerender(
+      wrapWithIntl(
+        <MessageList messages={conversation(100)} streaming={false} />,
+      ),
+    );
+    expect(renderedKeys()).toHaveLength(100);
+  });
+
+  it("adds an older batch when the top sentinel comes into range, and never removes rows", () => {
+    renderWithIntl(<MessageList messages={conversation(100)} streaming={false} />);
+    const container = scrollContainer();
+    mockScrollMetrics(container);
+
+    act(() => {
+      observers
+        .find((entry) => !entry.disconnected)
+        ?.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+    });
+
+    const keys = renderedKeys();
+    expect(keys).toHaveLength(60);
+    expect(keys[0]).toBe("m40");
+  });
+
+  it("mounts a hidden message when the chat map jumps to it", () => {
+    const ref = createRef<MessageListHandle>();
+    renderWithIntl(
+      <MessageList ref={ref} messages={conversation(100)} streaming={false} />,
+    );
+    const container = scrollContainer();
+    mockScrollMetrics(container);
+    expect(renderedKeys()).not.toContain("g11");
+
+    act(() => ref.current?.scrollToMessage("g11"));
+
+    // The window grows down to the target (index 11) and nothing above it.
+    const keys = renderedKeys();
+    expect(keys[0]).toBe("g11");
+    expect(keys).toHaveLength(89);
+    expect(container.scrollTo).toHaveBeenCalled();
+  });
+
+  it("corrects a drifted jump once it settles, unless back-to-latest took over", () => {
+    const ref = createRef<MessageListHandle>();
+    renderWithIntl(
+      <MessageList ref={ref} messages={conversation(100)} streaming={false} />,
+    );
+    const container = scrollContainer();
+    mockScrollMetrics(container);
+    const scrollTo = vi.mocked(container.scrollTo);
+
+    // jsdom has no layout: the target measures at 0, i.e. 16px off its
+    // landing line, which the settle step corrects.
+    act(() => ref.current?.scrollToMessage("g11"));
+    scrollTo.mockClear();
+    act(() => {
+      container.dispatchEvent(new Event("scrollend"));
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ top: -JUMP_OFFSET, behavior: "auto" });
+
+    act(() => ref.current?.scrollToMessage("g11"));
+    act(() => ref.current?.scrollToBottom());
+    scrollTo.mockClear();
+    act(() => {
+      container.dispatchEvent(new Event("scrollend"));
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("answers a quote jump into a hidden message, and rejects an unknown one", () => {
+    const ref = createRef<MessageListHandle>();
+    renderWithIntl(
+      <MessageList ref={ref} messages={conversation(100)} streaming={false} />,
+    );
+    mockScrollMetrics(scrollContainer());
+    // jsdom has no layout and no Range geometry.
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    let found: boolean | undefined;
+    let missing: boolean | undefined;
+
+    act(() => {
+      found = ref.current?.scrollToQuote({
+        messageKey: "g11",
+        text: "answer 11",
+        offset: 0,
+      });
+      missing = ref.current?.scrollToQuote({
+        messageKey: "missing",
+        text: "x",
+        offset: 0,
+      });
+    });
+
+    expect(found).toBe(true);
+    expect(missing).toBe(false);
+    expect(renderedKeys()).toContain("g11");
+  });
+
+  it("shows a share-preselected partner that sits in the hidden range", () => {
+    const messages = conversation(100);
+    renderWithIntl(
+      <MessageList
+        messages={messages}
+        streaming={false}
+        selection={{
+          selectedKeys: new Set(["g11"]),
+          selectableKeys: new Set(["g11"]),
+          onToggle: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(renderedKeys()).toContain("g11");
+  });
+});

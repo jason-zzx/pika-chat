@@ -66,12 +66,14 @@ function renderComposer(options?: {
   const onRemoveAttachment = vi.fn();
   const onRetryAttachment = vi.fn();
   const onImageParamsChange = vi.fn();
+  useComposerStore.setState({
+    drafts: { "topic:test": options?.draft ?? "hello" },
+  });
   renderWithIntl(
     <QueryClientProvider client={client}>
       <TooltipProvider delay={0}>
         <Composer
-          draft={options?.draft ?? "hello"}
-          onDraftChange={() => undefined}
+          draftKey="topic:test"
           model={options?.model ?? { configId: "cfg", modelId: "local-llama" }}
           onModelChange={() => undefined}
           onAssistantChange={() => undefined}

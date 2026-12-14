@@ -37,10 +37,11 @@ import {
 } from "@/lib/image-capabilities";
 import type { ChatQuote } from "@/lib/schemas/chat";
 import { cn } from "@/lib/utils";
-import type {
-  ComposerImageParams,
-  ComposerModelPick,
-  StagedAttachment,
+import {
+  useComposerStore,
+  type ComposerImageParams,
+  type ComposerModelPick,
+  type StagedAttachment,
 } from "@/stores/composer-store";
 
 import AttachmentChip from "./AttachmentChip";
@@ -67,8 +68,9 @@ const TOOLBAR_ICON_BUTTON_CLASS = "size-9 md:size-7 [&_svg]:size-5 md:[&_svg]:si
 const IMAGE_ACCEPT = "image/*";
 
 type ComposerProps = {
-  draft: string;
-  onDraftChange: (value: string) => void;
+  /** Composer-store key of the draft this composer edits. The composer reads
+   * and writes it itself so typing re-renders only this subtree. */
+  draftKey: string;
   model: ComposerModelPick | null;
   onModelChange: (value: ComposerModelPick | null) => void;
   assistantId?: string;
@@ -106,8 +108,7 @@ type ComposerProps = {
 };
 
 export default function Composer({
-  draft,
-  onDraftChange,
+  draftKey,
   model,
   onModelChange,
   assistantId,
@@ -135,6 +136,8 @@ export default function Composer({
   onRemoveQuote,
   onQuoteJump,
 }: ComposerProps) {
+  const draft = useComposerStore((state) => state.drafts[draftKey] ?? "");
+  const setDraft = useComposerStore((state) => state.setDraft);
   const t = useTranslations("Chat.Composer");
   const tCompression = useTranslations("Chat.Compression");
   const tFiles = useTranslations("Files");
@@ -178,7 +181,7 @@ export default function Composer({
     if (value.length === 0) {
       setExpanded(false);
     }
-    onDraftChange(value);
+    setDraft(draftKey, value);
   }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {

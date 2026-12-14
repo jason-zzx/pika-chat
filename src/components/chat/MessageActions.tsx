@@ -11,7 +11,7 @@ import {
   RefreshCwIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 
 import {
   DropdownMenu,
@@ -26,6 +26,8 @@ import {
   TRANSLATE_TARGET_LANGUAGES,
   type TranslateTargetLanguageCode,
 } from "@/lib/translate/languages";
+
+import { MessageAvailabilityContext } from "./message-availability";
 
 const COPY_RESET_MS = 2_000;
 
@@ -85,15 +87,18 @@ export default function MessageActions({
   onRegenerate,
   onEdit,
   onDelete,
-  onShare,
+  onShare: onShareProp,
   onDeleteRegenerate,
   onMenuOpenChange,
-  onTranslate,
+  onTranslate: onTranslateProp,
   translatedLangs,
   hideCopy = false,
   onCopyFeedbackChange,
 }: MessageActionsProps) {
   const t = useTranslations("Chat.Actions");
+  const availability = use(MessageAvailabilityContext);
+  const onShare = availability.canShare ? onShareProp : undefined;
+  const onTranslate = availability.canTranslate ? onTranslateProp : undefined;
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const resetTimeoutRef = useRef<number | null>(null);
 
@@ -123,7 +128,8 @@ export default function MessageActions({
   // Edit is a user-message operation (the server rejects assistant targets);
   // the prop is only ever passed for user rows, but the role gate keeps the
   // component contract honest on its own.
-  const showEdit = messageRole === "user" && onEdit !== undefined;
+  const showEdit =
+    messageRole === "user" && onEdit !== undefined && availability.canEdit;
   const hasPrevious = version !== undefined && version.versionIndex > 1;
   const hasNext =
     version !== undefined && version.versionIndex < version.versionCount;

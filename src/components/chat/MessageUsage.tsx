@@ -10,6 +10,9 @@ import {
 } from "@/components/ui/popover";
 import type { ChatUsage } from "@/lib/schemas/chat";
 
+// Built once per locale: a long conversation renders many usage rows.
+const formatsByLocale = new Map<string, [Intl.NumberFormat, Intl.NumberFormat]>();
+
 type MessageUsageProps = {
   usage: ChatUsage;
 };
@@ -22,11 +25,15 @@ export default function MessageUsage({ usage }: MessageUsageProps) {
     return null;
   }
 
-  const grouped = new Intl.NumberFormat(locale);
-  const oneDecimal = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
+  const formats = formatsByLocale.get(locale) ?? [
+    new Intl.NumberFormat(locale),
+    new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+  ];
+  formatsByLocale.set(locale, formats);
+  const [grouped, oneDecimal] = formats;
   // Locale-independent "k" from 1,000 on: compact notation would switch to
   // 万 at 10,000 in zh-CN.
   const short = (value: number, below: Intl.NumberFormat) =>

@@ -5,6 +5,7 @@ import { SharedTooltipHost, TooltipProvider } from "@/components/ui/tooltip";
 import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 
 import MessageActions from "./MessageActions";
+import { MessageAvailabilityContext } from "./message-availability";
 
 function mockClipboard(writeText: ReturnType<typeof vi.fn> | undefined) {
   Object.defineProperty(navigator, "clipboard", {
@@ -541,5 +542,68 @@ describe("MessageActions", () => {
     expect(onMenuOpenChange.mock.calls.some(([open]) => open === true)).toBe(
       true,
     );
+  });
+});
+
+describe("MessageActions availability context", () => {
+  const handlers = {
+    onEdit: vi.fn(),
+    onShare: vi.fn(),
+    onTranslate: vi.fn(),
+  };
+
+  function renderWith(availability: {
+    canEdit: boolean;
+    canShare: boolean;
+    canTranslate: boolean;
+  }) {
+    return renderWithIntl(
+      <MessageAvailabilityContext
+        value={{ ...availability, canEditImage: true }}
+      >
+        <MessageActions text="hello" messageRole="user" {...handlers} />
+      </MessageAvailabilityContext>,
+    );
+  }
+
+  it("shows the gated entries while they are available", () => {
+    renderWith({ canEdit: true, canShare: true, canTranslate: true });
+
+    expect(screen.getByRole("button", { name: "Edit message" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Translate" })).toBeVisible();
+  });
+
+  it("hides edit and translate when the context withdraws them, without new props", () => {
+    renderWith({ canEdit: false, canShare: false, canTranslate: false });
+
+    expect(screen.queryByRole("button", { name: "Edit message" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Translate" })).toBeNull();
+  });
+
+  it("flips the entries when only the context value changes", () => {
+    const { rerender } = renderWith({
+      canEdit: true,
+      canShare: true,
+      canTranslate: true,
+    });
+    expect(screen.getByRole("button", { name: "Edit message" })).toBeVisible();
+
+    rerender(
+      wrapWithIntl(
+        <MessageAvailabilityContext
+          value={{
+            canEdit: false,
+            canShare: true,
+            canTranslate: true,
+            canEditImage: true,
+          }}
+        >
+          <MessageActions text="hello" messageRole="user" {...handlers} />
+        </MessageAvailabilityContext>,
+      ),
+    );
+
+    expect(screen.queryByRole("button", { name: "Edit message" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Translate" })).toBeVisible();
   });
 });

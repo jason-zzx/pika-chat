@@ -58,8 +58,7 @@ vi.mock("./markdown-plugins", () => ({
 const composerProps = vi.hoisted(() => ({
   latest: undefined as
     | {
-        draft?: string;
-        onDraftChange?: (value: string) => void;
+        draftKey?: string;
         showAssistantPicker?: boolean;
         canSend?: boolean;
         inFlight?: boolean;
@@ -73,11 +72,19 @@ const composerProps = vi.hoisted(() => ({
     | undefined,
 }));
 
+/** Types into the mounted composer's draft, as the real Composer does. */
+function typeDraft(value: string) {
+  const key = composerProps.latest?.draftKey;
+  if (key === undefined) {
+    throw new Error("Composer is not mounted");
+  }
+  useComposerStore.getState().setDraft(key, value);
+}
+
 // Keep the test focused on the history/reseed plumbing.
 vi.mock("./Composer", () => ({
   default: (props: {
-    draft?: string;
-    onDraftChange?: (value: string) => void;
+    draftKey?: string;
     showAssistantPicker?: boolean;
     inFlight?: boolean;
     locked?: boolean;
@@ -2202,9 +2209,11 @@ describe("ChatView temporary chat", () => {
     );
 
     act(() => {
-      composerProps.latest?.onDraftChange?.("secret draft");
+      typeDraft("secret draft");
     });
-    expect(composerProps.latest?.draft).toBe("secret draft");
+    expect(useComposerStore.getState().drafts["temp-draft:a1"]).toBe(
+      "secret draft",
+    );
     expect(
       window.localStorage.getItem("pika.draft:draft:a1"),
     ).toBeNull();
@@ -2233,7 +2242,7 @@ describe("ChatView temporary chat", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Temporary" }));
     act(() => {
-      composerProps.latest?.onDraftChange?.("hello temp");
+      typeDraft("hello temp");
     });
     act(() => {
       composerProps.latest?.onSend?.();
@@ -2268,7 +2277,7 @@ describe("ChatView temporary chat", () => {
 
     // Follow-up drafts stay unpersisted and follow-up turns keep the draft URL.
     act(() => {
-      composerProps.latest?.onDraftChange?.("follow up temp");
+      typeDraft("follow up temp");
     });
     expect(window.localStorage.getItem("pika.draft:topic:t-temp")).toBeNull();
     expect(

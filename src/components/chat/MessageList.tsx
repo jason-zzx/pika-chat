@@ -4,16 +4,19 @@ import { ArrowDownIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
+  type ComponentProps,
   type Ref,
   type TouchEvent as ReactTouchEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -40,6 +43,34 @@ const BOTTOM_THRESHOLD = 32;
 
 /** Gap left above a jumped-to message; matches the send positioning. */
 const JUMP_OFFSET = 16;
+
+/** Messages mounted when a topic opens (the newest ones); older messages are
+ * added above in batches as the user scrolls up, never removed again. */
+const INITIAL_RENDER_COUNT = 40;
+const RENDER_BATCH_COUNT = 20;
+
+/** A jump lands on layout where rows above the target are still estimated
+ * (`content-visibility`); once the scroll settles the target is re-measured
+ * and corrected when it drifted by more than this. */
+const JUMP_SETTLE_TOLERANCE = 4;
+const JUMP_SETTLE_FALLBACK_MS = 1500;
+
+/** Version-group key: the React key and the scroll anchor of a row. */
+function messageKeyOf(message: ChatUIMessage) {
+  return message.metadata?.groupId ?? message.id;
+}
+
+/** Runs `run` once the in-flight scroll ends (`scrollend`), or after a
+ * fallback delay where the event is missing or no scroll happened. */
+function whenScrollSettles(container: HTMLElement, run: () => void) {
+  const settle = () => {
+    container.removeEventListener("scrollend", settle);
+    clearTimeout(timer);
+    run();
+  };
+  const timer = setTimeout(settle, JUMP_SETTLE_FALLBACK_MS);
+  container.addEventListener("scrollend", settle);
+}
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -108,57 +139,83 @@ type MessageListSelection = {
 /** How long a quote jump keeps its highlight; matches the CSS fade. */
 const QUOTE_FLASH_MS = 2000;
 
+/** Share selection withholds every message-level interaction. */
+const SELECTING_OVERRIDES = {
+  onReveal: undefined,
+  onRegenerate: undefined,
+  onDelete: undefined,
+  onDeleteRegenerate: undefined,
+  onSelectVersion: undefined,
+  onTranslate: undefined,
+  onEditImage: undefined,
+  onEditSubmit: undefined,
+  onShare: undefined,
+  hideActions: true,
+};
+
+type MessageRowProps = ComponentProps<typeof MessageItem> & {
+  itemKey: string;
+  /** Share selection mode: the row gets a checkbox and tap-toggle. */
+  selecting: boolean;
+  selected: boolean;
+  selectable: boolean;
+  onToggle: ((key: string) => void) | undefined;
+};
+
 /** Message row wrapper. Always rendered so toggling share selection mode never
  * changes the element type above `MessageItem` (a remount would reset markdown
  * plugins, highlighting and expanded blocks). In selection mode it adds a
  * leading checkbox, and a tap anywhere on the row toggles it (links, media and
  * text selections keep their own behavior). No pointer cursor on the row: it
- * would poison text-selection gestures. Outside selection mode it is inert. */
-function MessageRow({
-  itemKey,
-  selection,
-  children,
-}: {
-  itemKey: string;
-  selection: MessageListSelection | null | undefined;
-  children: ReactNode;
-}) {
+ * would poison text-selection gestures. Outside selection mode it is inert.
+ *
+ * Memoized, and every prop is a primitive, the message object, a ref or a
+ * stable callback: a stream flush replaces only the streaming message, so all
+ * other rows skip rendering. Never pass an element or a per-render object. */
+const MessageRow = memo(function MessageRow({
+  selecting,
+  selected,
+  selectable,
+  onToggle,
+  ...item
+}: MessageRowProps) {
   const t = useTranslations("Chat.Share");
-  const disabled = selection ? !selection.selectableKeys.has(itemKey) : false;
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the checkbox is the keyboard path; the row tap is a pointer convenience
     <div
       className={
-        selection
-          ? cn("flex items-start gap-3 rounded-lg", disabled && "opacity-60")
+        selecting
+          ? cn("flex items-start gap-3 rounded-lg", !selectable && "opacity-60")
           : undefined
       }
       onClick={(event) => {
         if (
-          !selection ||
-          disabled ||
+          !selecting ||
+          !selectable ||
           window.getSelection()?.isCollapsed === false ||
           (event.target instanceof Element &&
             event.target.closest("a, audio, video, button, [role=checkbox]"))
         ) {
           return;
         }
-        selection.onToggle(itemKey);
+        onToggle?.(item.itemKey);
       }}
     >
-      {selection ? (
+      {selecting ? (
         <Checkbox
           className="mt-1.5 size-5 md:size-4"
           aria-label={t("selectMessage")}
-          checked={selection.selectedKeys.has(itemKey)}
-          disabled={disabled}
-          onCheckedChange={() => selection.onToggle(itemKey)}
+          checked={selected}
+          disabled={!selectable}
+          onCheckedChange={() => onToggle?.(item.itemKey)}
         />
       ) : null}
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1">
+        <MessageItem {...item} {...(selecting ? SELECTING_OVERRIDES : {})} />
+      </div>
     </div>
   );
-}
+});
 
 /** Compare dataset values instead of building an attribute selector: ids are
  * arbitrary strings and would need escaping. */
@@ -340,6 +397,43 @@ export default function MessageList({
     userId: string;
     spacer: number;
   } | null>(null);
+
+  // Tail window: the number of messages above the rendered range. Frozen from
+  // the first non-empty render (so appended messages never push rows out of
+  // the top) and only ever shrinks afterwards. A draft starts empty and
+  // freezes at 0.
+  const [hiddenState, setHiddenState] = useState<number | null>(null);
+  const hiddenCount =
+    hiddenState ?? Math.max(0, messages.length - INITIAL_RENDER_COUNT);
+  if (hiddenState === null && messages.length > 0) {
+    setHiddenState(hiddenCount);
+  }
+  const firstIndex = Math.min(hiddenCount, messages.length);
+  // Share selection must show every selected row (an adjacent partner
+  // preselected from a message menu may sit in the hidden range).
+  if (selection && firstIndex > 0) {
+    const firstSelected = messages.findIndex((message) =>
+      selection.selectedKeys.has(messageKeyOf(message)),
+    );
+    if (firstSelected >= 0 && firstSelected < firstIndex) {
+      setHiddenState(firstSelected);
+    }
+  }
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  // The first visible row and its offset from the container top, captured
+  // right before older rows are added above it, to keep the reading position
+  // (see the layout effect).
+  const expansionRef = useRef<{ key: string; offset: number } | null>(null);
+  // Identifies the latest jump; a user scroll gesture bumps it so a settling
+  // jump never corrects against the user's own scrolling.
+  const jumpIdRef = useRef(0);
+  // The jump whose scroll is still in flight. Older rows are not added while
+  // one is: a browser compensates insertions above the viewport (scroll
+  // anchoring) but the running smooth scroll keeps its old coordinates and
+  // drags the view away from the target. Bumping `settleTick` re-arms the
+  // top sentinel once the jump has landed.
+  const jumpingRef = useRef<number | null>(null);
+  const [settleTick, setSettleTick] = useState(0);
 
   let lastUserIndex = -1;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -528,6 +622,74 @@ export default function MessageList({
     return () => observer.disconnect();
   }, [hasMessages, syncAtBottom]);
 
+  // Add an older batch when the top sentinel comes within a screen of the
+  // viewport. The effect re-runs after every batch, and a fresh observer
+  // reports the sentinel's current state, so the list keeps extending (one
+  // batch per frame) until the sentinel is out of range.
+  const hasHidden = firstIndex > 0;
+  useEffect(() => {
+    const container = containerRef.current;
+    const sentinel = sentinelRef.current;
+    if (
+      !hasHidden ||
+      !container ||
+      !sentinel ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (
+          !entries.some((entry) => entry.isIntersecting) ||
+          jumpingRef.current !== null
+        ) {
+          return;
+        }
+        const containerTop = container.getBoundingClientRect().top;
+        const firstVisible = Array.from(
+          container.querySelectorAll<HTMLElement>("[data-message-key]"),
+        ).find((row) => row.getBoundingClientRect().bottom > containerTop);
+        expansionRef.current = firstVisible?.dataset.messageKey
+          ? {
+              key: firstVisible.dataset.messageKey,
+              offset: firstVisible.getBoundingClientRect().top - containerTop,
+            }
+          : null;
+        setHiddenState((count) =>
+          Math.max(0, (count ?? 0) - RENDER_BATCH_COUNT),
+        );
+      },
+      { root: container, rootMargin: "100% 0px 0px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasHidden, firstIndex, settleTick]);
+
+  // Rows added above the viewport must not move what the user is reading.
+  // Measured against the row itself rather than the scroll offset: a scroll
+  // may be in flight (a jump landing near the top), and a browser with scroll
+  // anchoring has already compensated, in which case nothing is written.
+  useLayoutEffect(() => {
+    const before = expansionRef.current;
+    const container = containerRef.current;
+    if (!before || !container) {
+      return;
+    }
+    expansionRef.current = null;
+    const row = findMessageElement(container, before.key);
+    if (!row) {
+      return;
+    }
+    const shift =
+      row.getBoundingClientRect().top -
+      container.getBoundingClientRect().top -
+      before.offset;
+    if (Math.abs(shift) > 0.5) {
+      container.scrollTop += shift;
+    }
+  }, [firstIndex]);
+
   // Re-engage the pin when the user returns to the bottom, but never release
   // it here: programmatic scrolls (send positioning, follow-output) fire
   // scroll events too, and releasing on distance would instantly cancel the
@@ -603,6 +765,7 @@ export default function MessageList({
     // input), so drop the pending flag and track the real position again.
     if (event.deltaY !== 0) {
       bottomPendingRef.current = false;
+      jumpIdRef.current += 1;
     }
     if (event.deltaY < 0) {
       pinnedRef.current = false;
@@ -619,6 +782,7 @@ export default function MessageList({
     touchYRef.current = y ?? null;
     // Same hand-over as the wheel: the gesture owns the scroll position now.
     bottomPendingRef.current = false;
+    jumpIdRef.current += 1;
     // Finger moves down = content scrolls up.
     if (y !== undefined && lastY !== null && y > lastY) {
       pinnedRef.current = false;
@@ -655,6 +819,7 @@ export default function MessageList({
       if (rect.right - event.clientX <= gutter) {
         // Same hand-over as the wheel: the drag owns the scroll position.
         bottomPendingRef.current = false;
+        jumpIdRef.current += 1;
         pinnedRef.current = false;
       }
     };
@@ -705,19 +870,49 @@ export default function MessageList({
     return () => document.removeEventListener("copy", onCopy);
   }, [hasMessages]);
 
-  const scrollToBottom = useCallback(() => {
+  function scrollToBottom() {
     const container = containerRef.current;
     if (!container) {
       return;
     }
-    // "Back to latest" means re-engaging follow-output.
+    // "Back to latest" means re-engaging follow-output, and it takes the
+    // scroll over from a jump that has not settled yet (whose correction
+    // would otherwise pull the view back to the jump target).
     pinnedRef.current = true;
     bottomPendingRef.current = true;
+    jumpIdRef.current += 1;
     setAtBottom(true);
     scrollToPosition(container, container.scrollHeight);
-  }, []);
+  }
 
-  const scrollToMessage = useCallback((key: string) => {
+  /** Mounts the window down to the message with this key when it sits in the
+   * hidden range, synchronously, so the caller can measure it right away.
+   * Returns whether the message exists. */
+  function revealMessage(key: string) {
+    const container = containerRef.current;
+    const index = messages.findIndex((message) => messageKeyOf(message) === key);
+    if (container && index >= 0 && index < firstIndex) {
+      // Scroll anchoring would answer thousands of px of new rows above the
+      // viewport with a jump that keeps a bottom view at the bottom; its
+      // scroll event reads as "returned to the bottom" and re-pins follow
+      // mode, which then drags the jump back. Keep it off through the layout
+      // that the commit triggers.
+      container.style.overflowAnchor = "none";
+      flushSync(() => setHiddenState(index));
+      container.getBoundingClientRect();
+      container.style.overflowAnchor = "";
+    }
+    return index >= 0;
+  }
+
+  function endJump(jumpId: number) {
+    if (jumpingRef.current === jumpId) {
+      jumpingRef.current = null;
+      setSettleTick((tick) => tick + 1);
+    }
+  }
+
+  function scrollToMessage(key: string) {
     const container = containerRef.current;
     if (!container) {
       return;
@@ -725,74 +920,118 @@ export default function MessageList({
     // Release the follow pin BEFORE scrolling. The ResizeObserver follows
     // growth while `pinned && (tailStreaming || sendTurnActive || !streaming)`,
     // and `!streaming` is true whenever idle — so with the pin still set, any
-    // async content (mermaid, images, math) that grows after the jump would
-    // yank the view back to the bottom and undo the jump.
+    // async content (mermaid, images, math) that grows after the jump
+    // would yank the view back to the bottom and undo the jump.
     pinnedRef.current = false;
-    const target = findMessageElement(container, key);
     // The message may have been deleted while the chat map was open.
+    if (!revealMessage(key)) {
+      return;
+    }
+    const target = findMessageElement(container, key);
     if (!target) {
       return;
     }
-    const top =
+    const targetTop = () =>
       target.getBoundingClientRect().top -
-      container.getBoundingClientRect().top +
-      container.scrollTop -
-      JUMP_OFFSET;
-    scrollToPosition(container, top);
-  }, []);
+      container.getBoundingClientRect().top;
+    scrollToPosition(container, container.scrollTop + targetTop() - JUMP_OFFSET);
+    const jumpId = (jumpIdRef.current += 1);
+    jumpingRef.current = jumpId;
+    whenScrollSettles(container, () => {
+      const drift = targetTop() - JUMP_OFFSET;
+      if (jumpIdRef.current === jumpId && Math.abs(drift) > JUMP_SETTLE_TOLERANCE) {
+        container.scrollTo({ top: container.scrollTop + drift, behavior: "auto" });
+      }
+      endJump(jumpId);
+    });
+  }
 
-  const scrollToQuote = useCallback((quote: ChatQuote) => {
+  function scrollToQuote(quote: ChatQuote) {
     const container = containerRef.current;
     const content = contentRef.current;
-    const article = container
-      ? findMessageElement(container, quote.messageKey)
-      : undefined;
+    if (!container || !content || !revealMessage(quote.messageKey)) {
+      return false;
+    }
+    const article = findMessageElement(container, quote.messageKey);
     const ranges = article ? findQuoteRanges(article, quote) : null;
-    if (!container || !content || !ranges) {
+    if (!article || !ranges) {
       return false;
     }
     // Same pin release as scrollToMessage, before scrolling.
     pinnedRef.current = false;
     // Per text node, so fully covered elements contribute their line boxes
     // rather than one block-sized rect.
-    const lines = ranges.flatMap((range) => Array.from(range.getClientRects()));
-    const top = Math.min(...lines.map((line) => line.top));
-    const bottom = Math.max(...lines.map((line) => line.bottom));
-    const bounds = container.getBoundingClientRect();
-    // Measured before scrolling, like the line rects: a reduced-motion
-    // ("auto") scroll lands synchronously and would shift the origin.
-    const origin = content.getBoundingClientRect();
-    scrollToPosition(
-      container,
-      container.scrollTop +
-        top -
-        bounds.top -
-        (container.clientHeight - (bottom - top)) / 2,
-    );
+    const measure = () => {
+      const lines = ranges.flatMap((range) =>
+        Array.from(range.getClientRects()),
+      );
+      const top = Math.min(...lines.map((line) => line.top));
+      const bottom = Math.max(...lines.map((line) => line.bottom));
+      // Lines and origin are read in the same layout state, so the rects
+      // are independent of the scroll position.
+      const origin = content.getBoundingClientRect();
+      return {
+        // Scroll offset that centers the quote.
+        centered:
+          container.scrollTop +
+          top -
+          container.getBoundingClientRect().top -
+          (container.clientHeight - (bottom - top)) / 2,
+        rects: lines.map((line) => ({
+          top: line.top - origin.top,
+          left: line.left - origin.left,
+          width: line.width,
+          height: line.height,
+        })),
+      };
+    };
+    // Measured before scrolling: a reduced-motion ("auto") scroll lands
+    // synchronously and would move the lines under us.
+    const first = measure();
+    scrollToPosition(container, first.centered);
     if (quoteFlashTimeoutRef.current !== null) {
       clearTimeout(quoteFlashTimeoutRef.current);
     }
-    setQuoteFlash({
-      id: Date.now(),
-      rects: lines.map((line) => ({
-        top: line.top - origin.top,
-        left: line.left - origin.left,
-        width: line.width,
-        height: line.height,
-      })),
+    const flashId = Date.now();
+    setQuoteFlash({ id: flashId, rects: first.rects });
+    const jumpId = (jumpIdRef.current += 1);
+    // Held for the whole highlight, not just the scroll: the rects are
+    // offsets inside the content column, so rows added above the quote
+    // would leave them behind.
+    jumpingRef.current = jumpId;
+    quoteFlashTimeoutRef.current = setTimeout(() => {
+      setQuoteFlash(null);
+      endJump(jumpId);
+    }, QUOTE_FLASH_MS);
+    whenScrollSettles(container, () => {
+      if (jumpIdRef.current !== jumpId) {
+        return;
+      }
+      // Rows above the quote rendered while scrolling and replaced their
+      // size estimates: re-center and re-place the highlight.
+      const settled = measure();
+      if (
+        Math.abs(settled.centered - container.scrollTop) >
+        JUMP_SETTLE_TOLERANCE
+      ) {
+        container.scrollTo({ top: settled.centered, behavior: "auto" });
+      }
+      setQuoteFlash((current) =>
+        current?.id === flashId
+          ? { ...current, rects: settled.rects }
+          : current,
+      );
     });
-    quoteFlashTimeoutRef.current = setTimeout(
-      () => setQuoteFlash(null),
-      QUOTE_FLASH_MS,
-    );
     return true;
-  }, []);
+  }
 
-  useImperativeHandle(
-    ref,
-    () => ({ scrollToBottom, scrollToMessage, scrollToQuote }),
-    [scrollToBottom, scrollToMessage, scrollToQuote],
-  );
+  // No dependency list: the handle is rebuilt every render, so callers always
+  // reach handlers that see the current messages and window.
+  useImperativeHandle(ref, () => ({
+    scrollToBottom,
+    scrollToMessage,
+    scrollToQuote,
+  }));
 
   // Compression lock (PRD R10): every message at or before the persisted
   // boundary belongs to the summarized region, so its delete/regenerate
@@ -804,7 +1043,7 @@ export default function MessageList({
   // unmatched boundary locks nothing.
   const matchesCompressionBoundary = (message: ChatUIMessage): boolean =>
     summaryUpToGroupId !== null
-      ? (message.metadata?.groupId ?? message.id) === summaryUpToGroupId
+      ? messageKeyOf(message) === summaryUpToGroupId
       : message.id === summaryUpToMessageId;
   const compressedThroughIndex = messages.findIndex(
     matchesCompressionBoundary,
@@ -835,71 +1074,80 @@ export default function MessageList({
           <div className="sr-only" aria-live="polite">
             {streaming ? t("responding") : ""}
           </div>
-          {messages.map((message, index) => {
+          {hasHidden ? (
+            // Absolute: a flow element would add a row gap above the list.
+            <div
+              ref={sentinelRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px"
+            />
+          ) : null}
+          {messages.slice(firstIndex).map((message, offset) => {
+            const index = firstIndex + offset;
             // Key by version group, not the per-version message id: switching
             // versions, deleting a version, or regenerating swaps in a
             // different-id row, and keying by id would remount the item (B1).
             // User messages carry no groupId metadata and never change id, so
             // they fall back to id.
-            const itemKey = message.metadata?.groupId ?? message.id;
+            const itemKey = messageKeyOf(message);
             const rowStreaming =
               streaming &&
               (streamingMessageId !== undefined
                 ? message.id === streamingMessageId
                 : index === messages.length - 1 &&
                   message.role === "assistant");
-            const item = (
-              <MessageItem
-                message={message}
-                streaming={rowStreaming}
-                revealed={revealedKey === itemKey}
-                // setRevealedKey is referentially stable and its
-                // SetStateAction parameter accepts the itemKey string.
-                onReveal={selection ? undefined : setRevealedKey}
-                assistantName={assistantName}
-                assistantIcon={assistantIcon}
-                onRegenerate={selection ? undefined : onRegenerate}
-                // The version being generated cannot be deleted while it runs.
-                onDelete={selection || rowStreaming ? undefined : onDelete}
-                onDeleteRegenerate={selection ? undefined : onDeleteRegenerate}
-                onSelectVersion={selection ? undefined : onSelectVersion}
-                onTranslate={selection ? undefined : onTranslate}
-                onEditImage={selection ? undefined : onEditImage}
-                onEditSubmit={selection ? undefined : onEditSubmit}
-                translatingTargetLang={
-                  translating?.messageId === message.id
-                    ? translating.targetLang
-                    : null
-                }
-                articleRef={
-                  index === lastUserIndex
-                    ? lastUserElRef
-                    : tailReserve !== null &&
-                        index === messages.length - 1 &&
-                        message.role === "assistant"
-                      ? lastAssistantElRef
-                      : undefined
-                }
-                minHeight={
-                  tailReserve !== null &&
-                  index === messages.length - 1 &&
-                  message.role === "assistant"
-                    ? tailReserve
-                    : undefined
-                }
-                itemKey={itemKey}
-                compressedLocked={index <= compressedThroughIndex}
-                highlighted={highlightKey === itemKey}
-                onQuoteJump={onQuoteJump}
-                onShare={selection ? undefined : onShare}
-                hideActions={selection != null}
-                />
-            );
+            const replyTail =
+              tailReserve !== null &&
+              index === messages.length - 1 &&
+              message.role === "assistant";
             return (
               <Fragment key={itemKey}>
-                <MessageRow itemKey={itemKey} selection={selection}>
-                  {item}
-                </MessageRow>
+                <MessageRow
+                  message={message}
+                  itemKey={itemKey}
+                  streaming={rowStreaming}
+                  revealed={revealedKey === itemKey}
+                  highlighted={highlightKey === itemKey}
+                  compressedLocked={index <= compressedThroughIndex}
+                  translatingTargetLang={
+                    translating?.messageId === message.id
+                      ? translating.targetLang
+                      : null
+                  }
+                  articleRef={
+                    index === lastUserIndex
+                      ? lastUserElRef
+                      : replyTail
+                        ? lastAssistantElRef
+                        : undefined
+                  }
+                  minHeight={replyTail ? tailReserve : undefined}
+                  assistantName={assistantName}
+                  assistantIcon={assistantIcon}
+                  selecting={selection != null}
+                  selected={selection?.selectedKeys.has(itemKey) ?? false}
+                  selectable={selection?.selectableKeys.has(itemKey) ?? false}
+                  // Rows the scroll logic measures or resizes stay fully
+                  // rendered: the sent message (offsetHeight), the reply
+                  // carrying the reserve, and the streaming row.
+                  skipOffscreen={
+                    index !== lastUserIndex && !replyTail && !rowStreaming
+                  }
+                  onToggle={selection?.onToggle}
+                  // setRevealedKey is referentially stable and its
+                  // SetStateAction parameter accepts the itemKey string.
+                  onReveal={setRevealedKey}
+                  onRegenerate={onRegenerate}
+                  // The version being generated cannot be deleted while it runs.
+                  onDelete={rowStreaming ? undefined : onDelete}
+                  onDeleteRegenerate={onDeleteRegenerate}
+                  onSelectVersion={onSelectVersion}
+                  onTranslate={onTranslate}
+                  onEditImage={onEditImage}
+                  onEditSubmit={onEditSubmit}
+                  onQuoteJump={onQuoteJump}
+                  onShare={onShare}
+                />
                 {matchesCompressionBoundary(message) ? (
                   <CompressionSummary summaryText={summaryText} />
                 ) : null}
