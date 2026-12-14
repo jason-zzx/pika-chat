@@ -1,0 +1,77 @@
+[
+  {
+    "profile": "desktop",
+    "variant": "baseline",
+    "turns": 400,
+    "messages": 800,
+    "switch": {
+      "renderedMs": 3087,
+      "task": 4438,
+      "script": 2820,
+      "layout": 185,
+      "style": 190,
+      "layouts": 8,
+      "lt": {
+        "count": 9,
+        "sum": 4242,
+        "max": 1970,
+        "tbt": 3792
+      },
+      "nodes": 132330,
+      "heapMB": 284
+    },
+    "scroll": {
+      "scrollHeight": 449297,
+      "scrolledPx": 42045,
+      "frames": 370,
+      "p50": 17,
+      "p95": 50,
+      "max": 67,
+      "jank50": 9,
+      "task": 7403,
+      "script": 66,
+      "layout": 250,
+      "style": 388,
+      "layouts": 114,
+      "lt": {
+        "count": 2,
+        "sum": 110,
+        "max": 60,
+        "tbt": 10
+      }
+    },
+    "jump": {
+      "max": 83,
+      "jank50": 1,
+      "lt": {
+        "count": 1,
+        "sum": 70,
+        "max": 70,
+        "tbt": 20
+      }
+    },
+    "type": {
+      "slowEvents": 146,
+      "p95": 32,
+      "max": 72
+    },
+    "stream": {
+      "durMs": 7724,
+      "busyPct": 84,
+      "p95": 33,
+      "max": 483,
+      "jank50": 4,
+      "task": 6511,
+      "script": 2543,
+      "layout": 306,
+      "style": 1043,
+      "layouts": 139,
+      "lt": {
+        "count": 3,
+        "sum": 949,
+        "max": 476,
+        "tbt": 799
+      }
+    }
+  }
+]

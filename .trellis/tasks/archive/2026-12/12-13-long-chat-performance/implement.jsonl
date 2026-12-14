@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend stack, components/ui generated-territory rule and its recorded-exception list (R1 edits ui/sidebar)"}
+{"file": ".trellis/spec/frontend/chat-scroll-behavior.md", "reason": "Pin/reserve/ResizeObserver/jump contracts that the tail window, content-visibility and jump correction must preserve"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Streamdown plugin identity/memo contracts, MessageRow wrapper rule in share selection mode, compression divider as list sibling"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Zustand selector rules and the context-only-for-low-frequency-values rule (R3 draft subscription, R5 gating context)"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "Memoization policy (memo only with a stated reason) and chat streaming rules"}
+{"file": ".trellis/tasks/12-13-long-chat-performance/research/perf-baseline.md", "reason": "Measured root causes with file:line anchors, experiment results and the perf harness usage"}

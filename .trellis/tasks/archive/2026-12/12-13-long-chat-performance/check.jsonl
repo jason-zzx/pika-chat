@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Lint/typecheck/test commands, testing rules (no mocks, no markup snapshots), performance guidance"}
+{"file": ".trellis/spec/frontend/chat-scroll-behavior.md", "reason": "Scroll contracts and the real-browser Verification checklist that AC7 requires"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Streamdown and share-selection row contracts the check must confirm are intact"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "components/ui exception list must record the ui/sidebar edit"}
+{"file": ".trellis/tasks/12-13-long-chat-performance/research/perf-baseline.md", "reason": "Baseline numbers and harness for re-measuring the acceptance criteria"}
