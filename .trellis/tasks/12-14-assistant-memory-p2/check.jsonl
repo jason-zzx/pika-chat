@@ -1,0 +1,8 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"真实 SQLite、测试隔离、所有权与质量命令。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"核对 DOM 测试收集、桌面、键盘与触屏操作。"}
+{"file":".trellis/tasks/12-14-assistant-memory-p2/research/integration-points.md","reason":"复测长文档、位置、FTS 假阳性、临时授权与文件回收反例；按末节补读附件约束。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"复核独立工具注册、共享预算、首步兼容、私有流、回放、错误及 P1 读写回归。"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"核对临时授权不持久化、不启用记忆或历史、不允许临时附件入库。"}
+{"file":".trellis/spec/backend/search.md","reason":"验证检索先限域再复核与限量，原消息索引没有混入附件正文。"}
+{"file":".trellis/spec/backend/chat-share.md","reason":"核对复制、导出、分享白名单以及消息、分享和知识库三类文件引用。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"检查升级、旧库导入、同步写入和删除级联，确保知识库与既有 FTS 均保持一致。"}

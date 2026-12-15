@@ -90,7 +90,7 @@ File-response helpers shared by both file routes live in
 | `tool-fetchPage` success | kept with `output.content = ""` (url / title / `num` stay so `[n]` citations resolve) |
 | `tool-fetchPage` whose output fails schema parse | **dropped** (would otherwise leak page bodies) |
 | `reasoning`, `step-start` | dropped |
-| `tool-searchHistory`, `tool-readHistory`, `tool-changeMemory` | dropped entirely, including source and receipt IDs; ordinary selected text is unchanged |
+| `tool-searchHistory`, `tool-readHistory`, `tool-changeMemory`, `tool-searchKnowledge`, `tool-readKnowledge` | dropped entirely, including source anchors and receipt IDs; no file grants; ordinary selected text is unchanged |
 | `data-attachment-omitted` already on a row | kept (re-share / re-export of a forked or imported topic keeps the placeholder; it is a storable part since phase 3) |
 | `file` on assistant row | kept (generated images) |
 | `file` on user row | kept iff `includeAttachments`, else `{ type: "data-attachment-omitted", data: {} }` (no filename/size/ref) |
@@ -206,9 +206,8 @@ const kept = (await listTopicMessages({ topicId }, actor))
 
 ## File holding
 
-`referencedByMessageSql()` / `isFileReferenced()` in `file.service.ts` mean
-"referenced by a message **or** a share" (`message_file_refs` OR
-`share_file_refs`). Every consumer follows automatically: Files list
+`fileReferencedSql()` in `file.service.ts` covers messages, shares and
+knowledge documents. Every consumer follows automatically: Files list
 "in use" badge, `deleteFile` 409, `deleteFilesIfUnreferenced` after
 message/topic/assistant delete, `sweepOrphanFiles`. Release paths
 (`revokeShare`, `purgeExpiredShares`) delete the share row **first**, then call

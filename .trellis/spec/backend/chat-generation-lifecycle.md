@@ -80,9 +80,11 @@ index for queued/running/stopping). `chat_messages` gains nullable
   assistant placeholder and task. Stable message/group IDs exist before SSE.
   Frozen input includes history IDs, prompt, summary, locale and timezone,
   plus the assistant's `temperature` / `topP` / `contextMessageLimit` (omitted
-  when the assistant leaves them null). For [assistant memory](./assistant-memory.md),
-  admission also freezes `memorySnapshot` (absent = disabled, `[]` = enabled
-  with no entries). Background execution must not read request-scoped cookies/translations.
+  when the assistant leaves them null). Admission separately freezes
+  [memory and knowledge](./assistant-memory.md): `memorySnapshot` (absent =
+  disabled, `[]` = enabled with no entries) and `knowledgeEnabled` (only
+  `true` grants retrieval; recheck current documents on each read).
+  Background execution must not read request-scoped cookies/translations.
 - Assistant sampling settings reach `streamText` as `temperature` / `topP` and
   are not sent when unset. They are not filtered per model: the claude adapter
   drops them itself (with a warning) under thinking, for models that reject

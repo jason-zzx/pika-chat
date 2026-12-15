@@ -46,7 +46,7 @@ compressTopicHistory(
 `src/server/ai/instructions.ts` (the only instructions entry point, see
 [chat-message-metadata.md](./chat-message-metadata.md) and rule #109).
 Sections, in order: assistant system prompt → current date → history summary →
-[assistant memory](./assistant-memory.md) preferences and guidance →
+[saved preferences, history, document and write guidance](./assistant-memory.md) →
 web search guidance + citation directive.
 
 DB columns on `topics` (all nullable — old topics behave exactly as before):
@@ -100,7 +100,7 @@ Endpoints: `POST /api/topics/[id]/compress` (manual) →
   `estimateMessagesTokens([...modelHistory, userMessage]) >
   contextTokens * 0.8`. `estimateMessagesTokens` is chars/2 for text,
   1000 per file part, and serialized size/2 for replayable tool parts.
-  Skip private memory parts, matching `replayModelMessages`. It overestimates
+  Skip private memory and knowledge parts, matching `replayModelMessages`. It overestimates
   English on purpose: compressing early is safe, overflowing is not. There is
   no tokenizer dependency.
 - **Boundary is inclusive and matched by version GROUP**: `summaryUpToGroupId`

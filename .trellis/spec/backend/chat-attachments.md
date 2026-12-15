@@ -217,16 +217,14 @@ JSON string matching `GLOB '/api/files/?*'` (case-sensitive) contributes
 writers stay unchanged — never insert into the table by hand. Message,
 topic, and assistant deletes cascade the refs away.
 
-- **Shares hold files too** (`11-30-chat-share`): `referencedByMessageSql()`
-  and `isFileReferenced()` are "`message_file_refs` OR `share_file_refs`", so
-  a file held by a live share shows as in use, 409s on `deleteFile`, and
-  survives message/topic/assistant deletes and the orphan sweep. Release
-  happens when the share is revoked or purged after expiry. See
-  [Chat Share](./chat-share.md#file-holding).
-- Consumers read only this table, never `parts`: the list's `referenced`
-  badge and the orphan sweep (`EXISTS` on `file_id`), `isFileReferenced`
-  (`deleteFile`'s 409 check and `deleteFilesIfUnreferenced`),
-  `deleteMessage` (PK lookup on `message_id`), and
+- `fileReferencedSql()` checks `message_file_refs`, `share_file_refs` and
+  `assistant_knowledge_documents` by `file_id` for the list badge, orphan
+  sweep and deletion. `deleteFile` uses `isFileReferenced` for its 409;
+  `deleteFilesIfUnreferenced` relies on the conditional update in
+  `removeFileOrHold` instead of checking twice. A [share](./chat-share.md#file-holding)
+  or knowledge document keeps the file alive independently of its message.
+- Message deletion reads `message_file_refs`, never `parts`: `deleteMessage`
+  looks up the PK by `message_id`; bulk deletes use
   `fileIdsForTopics(tx, topicIds)`, which `deleteTopic` / `deleteAssistant`
   call **inside** their delete transaction (refs join `chat_messages` on
   `topic_id`) before the cascade removes the rows. After commit they hand the
@@ -317,13 +315,17 @@ drops the row and the sweep may delete object + row.
 conditions are only bucket, key and exact size, so presign → POST → complete →
 DELETE → POST with the same policy used to land an object with no row: never
 counted by `usageBytes`, never found by the sweep, repeatable without bound.
-`removeFileOrHold(file)` (`file.service.ts`) is the single removal step for
-`deleteFile`'s complete branch, `deleteFilesIfUnreferenced`, and
-`completeFile`'s size-mismatch rejection: with `isS3DirectAccessEnabled()` and
-`now − createdAt < PRESIGN_EXPIRES_SEC` it sets `upload_state = 'cancelled'`
-(row and object kept) and returns `false`; otherwise it deletes the object,
-then the row, and returns `true`. Callers run `deleteProviderFileReferences`
-only on `true` — a held file's provider copies go with the sweep. Accepted
+`removeFileOrHold(file)` (`file.service.ts`) handles completed-file deletion,
+cascade cleanup, the orphan sweep and size-mismatch rejection. Before storage
+I/O, atomically set `upload_state = 'cancelled'` only if the previous state
+still matches and no references exist. This blocks an in-flight knowledge
+import from publishing the file. If the claim fails, return `false`.
+With direct access on and `now − createdAt < PRESIGN_EXPIRES_SEC`, keep the
+cancelled row and object and return `false`. Otherwise delete the object,
+then the row, and return `true`. If storage deletion fails, restore the prior
+upload state and rethrow: a completed file must remain listed, counted and
+retryable. Callers run `deleteProviderFileReferences` only on `true` — a
+held file's provider copies go with the sweep. Accepted
 trade-off: a file deleted within 15 min of its upload leaves the list at once
 but its size stays counted until 30 min after the upload. Relay mode (no POST
 policy exists) and older files are removed immediately.
@@ -363,7 +365,7 @@ everything else; `Cache-Control: private, max-age=3600`;
 > presigned GET alike.
 
 **`DELETE /api/files/[id]`** — 204 when unreferenced; `409 file.inUse` when a
-persisted message part references it.
+message, share or knowledge document references it.
 
 **Persisted file part** (`chatFilePartSchema`, shared by the request union and
 `chatStoredPartSchema`):
@@ -785,6 +787,7 @@ above. The direct pair is `presignFile` + `completeFile` behind
 | delete, row `pending` | 204, row → `cancelled`, declared size still counted for `CANCELLED_UPLOAD_HOLD_MS`; sweep removes object + row after the hold |
 | delete (or `deleteFilesIfUnreferenced`), row `complete`, unreferenced, `createdAt` within `PRESIGN_EXPIRES_SEC` | 204, row → `cancelled`: unlisted and unreadable at once, size counted until the hold ends, then the sweep removes object (a re-POSTed one included), row and provider copies |
 | same, older than `PRESIGN_EXPIRES_SEC`, or direct access off | object → row → provider copies, immediately |
+| immediate object deletion fails | restore the original upload state; manual DELETE reports failure, cleanup can retry later |
 | provider delete: 2xx/404 | resolved, queue entry dropped |
 | provider delete: 401/403 | abandoned + warn (retrying cannot help) |
 | provider delete: 429/5xx/network | queued, retried on the next sweep, 5 attempts max |
@@ -830,6 +833,9 @@ above. The direct pair is `presignFile` + `completeFile` behind
   pending rows unreadable through `getFileForActor` / `resolveOwnedFileParts`,
   stale pending row reclaimed by a completion-triggered sweep while a fresh
   pending row survives.
+- `knowledge.service.integration.test.ts`: pause object deletion and reject
+  concurrent admission, then fail deletion. A completed file older than the
+  hold must still appear in the list and usage until a successful retry.
 - `presign/route.test.ts` / `complete/route.test.ts`: 404 when direct is off,
   `sweepOrphanFiles(actor)` called on success and not on failure paths, a
   missing / zero / fractional `sizeBytes` 400s.

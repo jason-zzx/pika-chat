@@ -25,6 +25,7 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
     `src/server/db/import-postgres.ts`) so imported rows default to `false`.
 - Schemas:
   - `chatRequestSchema.temporary?: boolean` (`src/lib/schemas/chat.ts`)
+  - `temporaryKnowledge?: boolean` on send and regenerate requests
   - `topicSchema.temporary: boolean` (`src/lib/schemas/topic.ts`)
 - Services (`src/server/services/topic.service.ts`):
   - `TEMPORARY_TOPIC_TTL_MS = 24 * 60 * 60 * 1000`
@@ -44,6 +45,13 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
   lazy-insert branch (`topicId === null`) in `acceptTurn`
   (`src/server/services/generation.service.ts`) and ignored when `topicId` is
   present. `sendRequestHash` includes `temporary` only when `!request.topicId`.
+- **Knowledge access** defaults off regardless of the assistant switch. Keep
+  the grant in `ChatView` for this assistant and temporary draft/topic only.
+  Preserve it through `data-topic`; clear it on exit, same-route restart or
+  assistant change, even before the first response. Send and hash
+  `temporaryKnowledge: true` only when granted, including edits and regeneration.
+  Never PATCH the assistant, enable memory/history or allow a temporary message
+  as the source of a [knowledge document](./assistant-memory.md).
 - **Visibility & mutations**:
   - `listTopicPage`, `listFavoriteTopics`, `searchForActor` (both topic-title
     and message queries), and `selectTree` (`topicCount` left join) filter

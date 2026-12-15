@@ -1,0 +1,9 @@
+{"file":".trellis/tasks/12-14-assistant-memory-p2/research/integration-points.md","reason":"入库、上限实测、来源定位与临时授权接线；按末节索引补读超出注入大小的附件与组件规范。"}
+{"file":".trellis/spec/backend/index.md","reason":"鉴权、共享 schema、Route Handler 与服务分层，按涉及的生成和文件链路定位专项约束。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"同步 SQLite 事务、级联、增量迁移、触发器、UDF 和旧 PostgreSQL 导入。"}
+{"file":".trellis/spec/backend/search.md","reason":"复用中文分词、FTS 短语与原文复核，不改变消息搜索的索引范围。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"复用开关保存、接纳快照、私有工具流投影及来源核对，保持知识库授权独立。"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"区分建话题标记与真实临时状态，覆盖首发、退出、同路由新建和附件回收。"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"多步工具共用预算、末步文本及网页引用编号，知识库独立于联网选项。"}
+{"file":".trellis/spec/frontend/index.md","reason":"助手侧栏、输入框和消息操作的组件边界、触屏适配及双语反馈。"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"管理与来源查询使用中立 API 和查询键，不跨组件域导入。"}

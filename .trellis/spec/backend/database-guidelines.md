@@ -125,6 +125,14 @@ Constraints that follow:
 - Tests that list migrated tables (`import-postgres.test.ts`) must skip
   `message_search*` (the virtual table and its shadow tables).
 
+`0011` adds `assistants.knowledge_enabled` (default true),
+`assistant_knowledge_documents` and `assistant_knowledge_chunks`. Exclude all
+three additions from the legacy import. `0012_knowledge_search.sql` indexes
+immutable chunks in a separate contentless FTS5 table keyed by chunk `id`.
+Insert triggers use `split_cjk(body)` from `openSqlite`, **not** the message
+JSON UDF; deletion cascades fire the delete trigger. There is no update
+trigger. Never use a reusable chunk rowid as a [source anchor](./assistant-memory.md).
+
 > **Warning**: the PostgreSQL boot import runs **after** `migrate()` (on the
 > then-empty schema), so a data migration never sees imported rows.
 > `importFromPostgres` therefore executes the same file

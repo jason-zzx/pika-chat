@@ -1,23 +1,28 @@
-# Assistant memory
+# Assistant memory and knowledge
 
 ### 1. Scope / Trigger
 
-Use this contract for assistant settings, history retrieval, explicit saved preferences, or changes to the generation/tool pipeline. The composer exposes memory and web search independently. Memory is assistant-scoped; the sidebar search is account-wide and is **not** a model tool. No new environment variables, index or external service.
+Memory (saved preferences and conversation history), document retrieval and web search have independent switches. The first two are assistant-scoped; sidebar search is account-wide and is **not** a model tool. Document indexing uses the existing SQLite connection, with no new service or configuration.
 
 ### 2. Signatures
 
-`src/lib/schemas/{assistant,memory}.ts` defines the HTTP and tool schemas. Routes use `requireActor` and `requireParam`; scope ownership in the service, not in the caller's choice of IDs. Let `A = /api/assistants/[id]`.
+`src/lib/schemas/{assistant,memory,knowledge}.ts` define the HTTP and tool schemas. Routes use `requireActor` and `requireParam`; scope ownership in the service, not in the caller's choice of IDs. Let `A = /api/assistants/[id]`.
 
 | Request | Successful response |
 | --- | --- |
-| `PATCH A` with `{memoryEnabled: boolean}` | Updated assistant; unrelated partial edits omit the switch |
+| `PATCH A` with `{memoryEnabled: boolean}` or `{knowledgeEnabled: boolean}` | Updated assistant; unrelated partial edits omit the switches |
+| `GET A/knowledge` | `KnowledgeDocument[]`: `id, filename, sizeBytes, createdAt, coverage`, never the text or storage key |
+| `POST A/knowledge` with `{fileId, messageId?}` | `KnowledgeDocument`; the same assistant/file pair returns the existing entry |
+| `DELETE A/knowledge/[documentId]` | 204; release this document's file reference |
+| `GET A/knowledge/[documentId]/file` | Original bytes or a 302 to a five-minute signed URL; `private, no-store` |
+| `GET /api/topics/[id]/messages/[messageId]/knowledge-sources` | `KnowledgeSources`: one row per successful call with sources in anchor order; removed sources are `null` |
 | `GET A/memories` | `Array<{id, version, content, source: MemorySource \| null}>` |
 | `PATCH A/memories/[memoryId]` with `{version, content}` | 204; manual edit clears the old source |
 | `DELETE A/memories/[memoryId]` with `{version}` | 204; does not delete chat history |
 | `POST A/memories/changes/[changeId]/undo` | 204; no client-supplied previous state |
 | `GET /api/topics/[id]/messages/[messageId]/memory-activity` | `{sources, changes}` for the selected assistant answer only; derive source IDs from live or persisted parts, not query parameters |
 
-Both memory GETs are `private, no-store`. A source carries `messageId, groupId, topicId, title, role, createdAt`, not an excerpt. A change carries `id, action, status, content` (content only when the exact write version still exists; never the previous value).
+Memory and knowledge GETs are `private, no-store`. A memory source carries `messageId, groupId, topicId, title, role, createdAt`, not an excerpt. A change carries `id, action, status, content` (content only when the exact write version still exists; never the previous value).
 
 Migration `0010` adds `assistants.memory_enabled NOT NULL DEFAULT true`, `assistant_memories` (unique assistant + normalized content) and `assistant_memory_changes` (unique answer + tool call). Exclude these additions from the legacy PostgreSQL import. Deleting a source only nulls its FK; deleting the answer removes its receipts; deleting the assistant cascades both tables. Never rebuild message rows or FTS for this migration.
 
@@ -25,17 +30,27 @@ Migration `0010` adds `assistants.memory_enabled NOT NULL DEFAULT true`, `assist
 
 **Admission and UI.** In `acceptTurn`'s immediate transaction, freeze `input.memorySnapshot` from the owned assistant for enabled, non-temporary, non-image-generation turns only. Absence means disabled (including old queued tasks); `[]` permits retrieval and a first save. A later toggle cannot alter admitted work. Title generation and compression do not receive the snapshot. Disabling does not erase entries, block management/undo, or alter normal history and summaries.
 
-`SearchModePicker` shows temporary memory as off and disabled, without a PATCH. `useMemoryToggle` keys pending state by account and assistant, blocks new turns while saving and merges **only** the confirmed field into the account's assistant tree. Do not roll back this field on a failed model switch. Other devices pick it up on refetch; admission always uses server state. `use-memories.ts` scopes lists/activity by account and assistant, additionally by topic and answer for activity. Invalidate on mutation settlement, including conflicts. Live change cards open immediately; re-read state before offering Undo. `MemorySourceLink` revalidates the concrete version before navigating to `?m={groupId}&v={messageId}`; `ChatView` checks it again before highlighting. Never silently jump to a replacement version.
+`SearchModePicker` shows temporary memory as off and disabled, without a PATCH. `useAssistantToggle(assistantId, "memoryEnabled")` keys pending state by account, assistant and field, blocks new turns while saving and merges **only** the confirmed field into the account's assistant tree. Do not roll back this field on a failed model switch. Other devices pick it up on refetch; admission always uses server state. `use-memories.ts` scopes lists/activity by account and assistant, additionally by topic and answer for activity. Invalidate on mutation settlement, including conflicts. Live change cards open immediately; re-read state before offering Undo. `MemorySourceLink` revalidates the concrete version before navigating to `?m={groupId}&v={messageId}`; `ChatView` checks it again before highlighting. Never silently jump to a replacement version.
 
 `MemoryManager` opens directly from the assistant sidebar between Import conversation and Profile, independently of the composer toggle. Fetch the list only on open. Size the centered dialog by viewport (`height: min(80dvh, 32rem)`), not content: `max-height` alone shifts the header and close button when a delayed list replaces the loading state. Only the list scrolls.
 
 Each row shows the text and labelled edit/delete icons, not the source. Only the edit dialog shows the saved entry's source. Recheck the entry ID and source message ID on click. If the refetch fails, block navigation without unmounting the editor or losing the draft.
 
-**Retrieval.** `planChatTools` reserves space below the 80% context threshold for the routed messages, instructions and saved `{id,content}` pairs (newest first; skip entries that do not fit). Private tools need more than 3,200 characters of remaining headroom; debit returned rows against a shared per-turn balance. Preferences are untrusted background; the current request wins.
+**Knowledge admission.** In the same transaction, set `input.knowledgeEnabled = true` only for an authorized, non-image turn with a nonempty library. Ordinary topics use the stored switch (default on), [temporary topics](./temporary-chat.md) require a grant on each request. Freeze permission, not the document list or text. An empty library adds neither tools nor guidance. Turning retrieval off does not disable management or ordinary attachments.
 
-- `searchHistory({query?, from?, to?})`: literal query up to 200 characters, inclusive local ISO dates in the turn's zone, recent topics if omitted. Use `message_search MATCH ftsPhrase(...)` and recheck `searchableText`; title/date-only anchors need a visible message. Return at most five hits, up to 300 body characters each.
+**Adding a document.** `KnowledgeManager` uses the ordinary upload APIs, then explicitly adds the completed file. For a first add without `messageId`, the owned upload must have no [file references](./chat-attachments.md). With `messageId`, require a matching `message_file_refs` entry on the selected version in this assistant's non-temporary topic. Check before reading storage and again inside the `immediate` insert transaction. A message can disappear during parsing. Reuse the file, never its 100,000-character chat cache.
+
+`extractKnowledge` joins sanitized units with `\n\n` and rejects the whole document above 500,000 UTF-16 units. Index 1,600-unit windows with a 120-unit overlap, respecting surrogate pairs. Keep absolute boundaries even for unnamed sections. Only label reliable pages, slides in presentation order, sheets and headings. `blankPages` and `missingSections` indicate partial coverage, not an empty document.
+
+**Retrieval.** `planChatTools` reserves space below the 80% context threshold for routed messages, instructions and saved `{id,content}` pairs (newest first; skip entries that do not fit). Reserve 3,200 characters for enabled history tools, then 2,200 for enabled knowledge tools, each only when more than that amount remains. Debit serialized results synchronously from one balance even for parallel calls. Preferences and documents are untrusted background, never authorization for a write.
+
+- `searchHistory({query?, from?, to?})`: [keywords or a quoted phrase](./search.md) up to 200 characters, inclusive local ISO dates in the turn's zone, recent topics if omitted. Use `message_search MATCH ftsQuery(terms)` and recheck all terms against `searchableText`; title/date-only anchors need a visible message. Return at most five hits, up to 300 body characters each.
 - `readHistory({messageId})`: only a hit from this turn, rechecked for visibility. Return the anchor and at most two neighbours each way, up to 4,000 body characters total. Never include reasoning, tool contents, quoted parts or attachment text.
 - Filter **before limiting** by owner, assistant, non-temporary topic and selected version. In this topic intersect with the frozen `historyMessageIds`, independent of the automatic message limit (including zero). Hide the current title on edit/regenerate. Other topics use the latest visible group order, not an original-answer timestamp cutoff.
+
+**Document tools.** `searchKnowledge({query})` accepts 1–120 trimmed characters. Scope `knowledge_search` to the owner, assistant and completed files, then [verify nearby terms](./search.md) and deduplicate by document and absolute start **before** limiting to five 300-character excerpts. Only a miss suggests shorter or separate searches; a miss does not establish absence from the original. `readKnowledge({hitId})` requires a hit returned to the model this turn, rechecks the document and returns up to 4,000 characters with section offsets relative to the excerpt.
+
+`projectMemoryStream` retains only `knowledgeResultSchema` status and, on success, `{documentId, start, length}` anchors. The sources endpoint derives them from the owned, selected assistant answer (live or stored), never client offsets. `KnowledgeToolCall` groups adjacent calls, counting distinct anchors and merging identical excerpt ranges within a document. Key by account, assistant, topic, answer and the full call group. Revalidate on expansion; never show cached text or links while a refetch is pending or paused. Reset source queries on removal.
 
 **Writes.** `changeMemory({action, memoryId?, content?})` takes content for `add`, ID and full updated content for `update`, ID for `delete`. Offer only on step zero of a send/edit with an explicit request. In `memory.service.ts` re-read the entire selected user text for the running, non-deleted owned turn. Do not ask the model to echo `instruction`: a missing punctuation mark must not veto an authorized change. Require a matching intent and a target shown in this turn for update/delete. A correction cannot become an add. Never authorize from a quote, translation, prior turn, web result or model guess. Intent matching is conservative, not a semantic guarantee.
 
@@ -45,7 +60,7 @@ Commit the version-checked change and receipt in one SQLite `immediate` transact
 
 **Tool transport.** Use one five-step budget with web tools and force text on step five. Only web results consume `[n]`. `withMemoryFallback` may retry once without private definitions/guidance when the first `doStream` rejects before opening with an explicit unsupported-tools 400/422. Keep static preferences and the chosen web mode. Never use this for authentication, unrelated validation, cancellation, an open stream or a later step. Never let a retryable fallback failure restart the original request.
 
-`projectMemoryStream()` runs **before** `applyChunk`. Keep raw inputs and results in this SDK loop only. Drop input deltas, project input to `{}`, errors to `failed`, and outputs through `memoryResultSchema`: `found` + message IDs, `changed` + action and receipt ID, or status alone. Remap reused call IDs across steps on the UI side only. Private provider error bodies must not reach logs or transcripts. Omit private parts from later model replay, token estimation, sharing, copying and export; selected ordinary text stays ordinary text.
+`projectMemoryStream()` runs **before** `applyChunk`. Keep raw inputs and results in this SDK loop only. Drop input deltas, project input to `{}`, errors to `failed`, and memory outputs through `memoryResultSchema`: `found` + message IDs, `changed` + action and receipt ID, or status alone. Remap reused call IDs across steps on the UI side only. Private provider error bodies must not reach logs or transcripts. Omit private parts from later model replay, token estimation, sharing, copying and export; selected ordinary text stays ordinary text.
 
 ### 4. Validation & Error Matrix
 
@@ -55,17 +70,21 @@ Commit the version-checked change and receipt in one SQLite `immediate` transact
 | Non-positive or non-integer version, empty or NUL-containing content, over 500 trimmed characters | 400 on management routes |
 | Stale version, duplicate normalized text, serialized `{id,content}` array over 4,000 characters | 409 `memory.conflict`, `memory.duplicate`, `memory.full` respectively; no eviction |
 | Undone, superseded or expired receipt | 409 `memory.expired`; 404 after purge |
+| Unsupported document / no text / failed extraction / over limit | 400 `knowledge.unsupported` / `knowledge.empty` / `knowledge.failed` / `knowledge.tooLong`; no indexed prefix |
+| Invalid attachment origin or inaccessible document | 404 `knowledge.notFound`; no fallback by filename |
 | No search hit / invalidated read anchor / insufficient result budget | `empty` / `unavailable` / `budget` |
 | Unauthorized write / racing write / duplicate / full | `denied` / `conflict` / `duplicate` / `full`; no success card |
 
 ### 5. Good / Base / Bad Cases
 
+- Good: deleting the source topic preserves its explicitly added document; removing and re-adding the same file never revives old card anchors.
 - Good: a zero-message window excludes old text from the initial request; the model can still look it up and the user can open its source.
 - Base: enabled with no entries or web credentials still allows the first explicit save. Pure regenerate is read-only even if the original save failed.
 - Bad: replaying a prior search result or undoing over a newer edit reintroduces information the user removed.
 
 ### 6. Tests Required
 
+- `extract/knowledge.test.ts`, `knowledge.service.integration.test.ts`: original vs cache, exact limit and limit + 1, partial and unlabelled sections, owner/assistant isolation, duplicate adds, removal during parsing, three independent file references and stale anchors. `KnowledgeManager`, `KnowledgeToolCall` and `ChatView`: delayed fetches, grouped results, offline reopening and temporary grants.
 - `history-search.service.integration.test.ts`, `memory-migration.test.ts`: real SQLite, FTS plan and triggers, scope before limits, DST day, hidden and deleted versions.
 - `memory.service.integration.test.ts`: HTTP ownership, admission vs later toggles, cancellation, receipt recovery, cross-topic conflicts, deletion and expiry. Exercise a full-sentence correction without an instruction echo, partial and fabricated values, invisible targets, translation and undo.
 - `memory-stream.integration.test.ts`, `generation-execution.integration.test.ts`: capture local HTTP requests, refusal counts, step five, mixed tool IDs and web numbering. Check private markers against each resume prefix, storage, replay and logs. Check `share.service.integration.test.ts` for snapshot exclusion.
@@ -79,4 +98,10 @@ const enabled = Boolean(input.memorySnapshot?.length);
 
 // Correct: admission grants access independently of the number of entries.
 const permitted = input.memorySnapshot !== undefined;
+
+// Wrong: the ordinary switch must not grant access in a temporary chat.
+const wrong = settings.knowledgeEnabled || prepared.temporaryKnowledge;
+
+// Correct: use the persisted topic mode to select exactly one authority.
+const mayRead = settings.temporary ? prepared.temporaryKnowledge === true : settings.knowledgeEnabled;
 ```

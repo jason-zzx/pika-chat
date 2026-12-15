@@ -44,7 +44,7 @@ parts → UI — change them together.
   (`src/server/ai/model-messages.ts`) — both streaming routes MUST use it
   instead of bare `convertToModelMessages` (see Contracts).
 - Instructions: `buildChatInstructions({ systemPrompt, searchEnabled,
-  historySummary?, memories?, historyTools?, writable?, timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
+  historySummary?, memories?, historyTools?, knowledgeTools?, writable?, timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
   assembly point for both streaming routes (see Contracts).
 - Builtin: `withBuiltinWebSearch(format, base?)`
   (`src/server/ai/builtin-search.ts`) returns a `fetch` that injects the
@@ -74,7 +74,7 @@ parts → UI — change them together.
   `FORCED_STEP_DIRECTIVE` ("answer now, do not call tools or emit tool-call
   markup"). Without configured providers, omit web tools and log no secrets.
   `builtin` attaches the fetch wrapper; `off` attaches neither web mechanism.
-  [Assistant memory](./assistant-memory.md) is independent in every mode.
+  [Memory and document retrieval](./assistant-memory.md) are independent of web mode.
   `planChatTools` shares the step budget across registered functions; use
   `toolsEnabled()` / `onToolsChanged` for live and persisted markup stripping,
   including after a compatibility fallback. Regenerate inherits the composer's
@@ -149,7 +149,7 @@ parts → UI — change them together.
   (`src/server/ai/instructions.ts`). Both streaming routes call it —
   never assemble `instructions` inline in a route, or the sections drift.
   Order: the assistant's system prompt → the current date (always) →
-  history summary → saved preferences and memory guidance →
+  history summary → saved preferences → history, document and write guidance →
   (web functions registered only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
   The date is always injected so time-sensitive reasoning ("latest") is
   anchored to today in every mode; it renders in the request's IANA
