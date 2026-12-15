@@ -1721,3 +1721,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 65: 助手级长期记忆二期：助手知识库与多关键词搜索
+<!-- trellis-session: v=2 fp=da8b67ccf3a88112 -->
+
+**Date**: 2026-12-15
+**Task**: 助手级长期记忆二期：助手知识库与多关键词搜索
+**Branch**: `main`
+
+### Summary
+
+支持按助手直接上传资料或从普通附件显式入库，独立提取最多 50 万字符，超限整份拒绝。复用 SQLite FTS5，统一站内、历史和知识库的多关键词与精确短语搜索；知识库命中不跨页或章节拼接，合并重复来源卡片并保留原文定位。临时对话按话题授权，私有工具原文不进入后续历史或分享。修复存储删除失败后文件从列表和配额中消失的问题。lint、typecheck 和 2,212 项测试通过；本地并发验证 48 轮均能正常停答并保存，用户反馈真实模型三道原题复测 3/3 正确。真机触控全流程、跨设备交互及真实模型调用轨迹未独立核验。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7378b6f` | feat(chat): add assistant knowledge bases and multi-keyword search |
+| `3445157` | docs(trellis): document assistant knowledge and phase two verification |
+
+### Status
+
+[OK] **Completed**

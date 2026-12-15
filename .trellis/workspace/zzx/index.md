@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 64
-- **Last Active**: 2026-12-14
+- **Total Sessions**: 65
+- **Last Active**: 2026-12-15
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1723 | Active |
+| `journal-1.md` | ~1746 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 65 | 2026-12-15 | 助手级长期记忆二期：助手知识库与多关键词搜索 | `7378b6f`, `3445157` | `main` |
 | 64 | 2026-12-14 | 助手级长期记忆一期：对话历史检索与显式记忆 | `163772b`, `a1994d4` | `main` |
 | 63 | 2026-12-14 | 键盘/查找滚动解除跟随锁定，预留空白按距离收缩 | `7fed158`, `da1f66e` | `main` |
 | 62 | 2026-12-14 | 长对话性能优化：尾部窗口、行 memo、content-visibility | `a4a6877`, `ed1e895` | `main` |
