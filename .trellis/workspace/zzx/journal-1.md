@@ -1744,3 +1744,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 66: 助手级长期记忆三期：日常对话中的主动记忆
+<!-- trellis-session: v=2 fp=334e85ba2fe78323 -->
+
+**Date**: 2026-12-15
+**Task**: 助手级长期记忆三期：日常对话中的主动记忆
+**Branch**: `main`
+
+### Summary
+
+由当前对话模型按需保存稳定偏好和非敏感长期事实，不另发后台提取请求。依据用户原话校验更新，保留适用范围，拦截高置信重复；通过助手记忆修订号阻止旧请求在删除或撤销后重新写入。主动变更卡片默认折叠，可追溯并在 24 小时内撤销。优化历史检索时机，在历史和知识库卡片展示搜索词，分享和导出不附带搜索词。lint、typecheck、差异检查及 2,340 项测试通过；用户反馈真实模型用例 2、7、10 通过。未做全量真实模型准确率、用量和延迟对照。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `038c242` | feat(chat): add proactive assistant memory and display search queries |
+| `f5ec8be` | docs(trellis): document proactive assistant memory and phase three design |
+
+### Status
+
+[OK] **Completed**
