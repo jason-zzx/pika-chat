@@ -1,0 +1,7 @@
+{"file":".trellis/tasks/12-14-assistant-memory-p3/research/integration-points.md","reason":"定位 P1/P2 接线点、迟到新增的反例、回执补卡和已验证基线。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"复用显式授权、来源可见性、撤销、共享预算和私有卡片投影；主动权限不可扩展到删除。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"接纳事务、重复请求、首步执行、停答顺序、检查点与终写恢复契约。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"SQLite 同步事务、增量迁移、旧 PostgreSQL 源列排除和所有者隔离。"}
+{"file":".trellis/spec/backend/index.md","reason":"沿用共享 schema 与服务分层，按涉及的消息版本、分享、联网检索链路补读专项约束。"}
+{"file":".trellis/spec/frontend/index.md","reason":"复用现有消息块和整行按钮；核对窄屏交互、跨组件边界及中英文目录规范。"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"展开明细才查询，管理或撤销后刷新，避免触屏重开时误用旧状态。"}

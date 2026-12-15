@@ -82,7 +82,8 @@ index for queued/running/stopping). `chat_messages` gains nullable
   plus the assistant's `temperature` / `topP` / `contextMessageLimit` (omitted
   when the assistant leaves them null). Admission separately freezes
   [memory and knowledge](./assistant-memory.md): `memorySnapshot` (absent =
-  disabled, `[]` = enabled with no entries) and `knowledgeEnabled` (only
+  disabled, `[]` = enabled with no entries), its `memoryRevision` (missing on
+  legacy turns, which cannot learn proactively), and `knowledgeEnabled` (only
   `true` grants retrieval; recheck current documents on each read).
   Background execution must not read request-scoped cookies/translations.
 - Assistant sampling settings reach `streamText` as `temperature` / `topP` and
@@ -150,9 +151,10 @@ index for queued/running/stopping). `chat_messages` gains nullable
   restart. The sweep's fire-and-forget `ensureGenerationRunning` catches and
   logs `errorName` only.
 - `applyChunk` updates one current message, active part IDs and unfinished
-  tool input. `projectMemoryStream` strips private tool arguments and result
-  bodies **before** they reach this accumulator. Finalization repairs missing
-  committed change cards from receipts, never by repeating a tool call.
+  tool input. `projectMemoryStream` strips raw private results and all arguments
+  except a validated history or knowledge search `query` **before** they reach
+  this accumulator. Finalization uses each receipt's `proactive` flag to restore
+  the correct change card, never repeating a tool call.
   Publish live deltas, not repeated full answers. Capture the
   recovery prefix and attach its subscriber synchronously, with no `await`
   between them. Text/reasoning/tool IDs must match subsequent live chunks.

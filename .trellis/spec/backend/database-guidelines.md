@@ -133,6 +133,12 @@ Insert triggers use `split_cjk(body)` from `openSqlite`, **not** the message
 JSON UDF; deletion cascades fire the delete trigger. There is no update
 trigger. Never use a reusable chunk rowid as a [source anchor](./assistant-memory.md).
 
+`0013_proactive_memory.sql` adds `assistants.memory_revision` (default 0)
+without rebuilding messages or FTS. Exclude the column from the legacy
+PostgreSQL import. `assistant_memory_changes.proactive` defaults to false
+so existing receipts restore explicit cards. The flag describes the operation,
+not the memory entry. See [write and undo rules](./assistant-memory.md).
+
 > **Warning**: the PostgreSQL boot import runs **after** `migrate()` (on the
 > then-empty schema), so a data migration never sees imported rows.
 > `importFromPostgres` therefore executes the same file

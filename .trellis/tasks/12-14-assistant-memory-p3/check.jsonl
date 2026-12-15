@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"授权反例使用真实 SQLite，脚本提供方仅替代网络；核实检查命令与隔离环境。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"核对行为测试收集、流式展示、键盘与窄屏触控，不靠悬停。"}
+{"file":".trellis/tasks/12-14-assistant-memory-p3/research/integration-points.md","reason":"复测空列表恢复、错用旧回执、首步隐私及折叠卡片路径，区分既有基线与新能力证据。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"检查 P1 显式写入与撤销、P2 临时查库、工具预算、私有结果和分享隔离无回退。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"核对跨话题交错、重连、停止、重启恢复均不重写，生成只增加必要工具请求。"}
+{"file":".trellis/spec/backend/chat-message-versions.md","reason":"检验编辑与直接重新生成的权限差异、精确来源切换、删除与还原。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"检查修订号和回执原子提交、迁移默认值、FTS 与旧库导入。"}
