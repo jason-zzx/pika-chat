@@ -23,6 +23,7 @@ export const assistantMemoryChanges = sqliteTable("assistant_memory_changes", {
   assistantMessageId: text("assistant_message_id").notNull().references(() => chatMessages.id, { onDelete: "cascade" }),
   toolCallId: text("tool_call_id").notNull(),
   action: text("action", { enum: ["add", "update", "delete"] }).notNull(),
+  proactive: integer("proactive", { mode: "boolean" }).notNull().default(false),
   memoryId: text("memory_id").notNull(),
   version: integer("version").notNull(),
   previousContent: text("previous_content"),

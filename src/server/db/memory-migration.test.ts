@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 
 import { openSqlite } from "./client";
 
-it.each([10, 11])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
+it.each([10, 11, 13])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
   const sqlite = openSqlite(":memory:");
   const config = { migrationsFolder: "./src/server/db/migrations" };
   const existing = readMigrationFiles(config).slice(0, count);
@@ -22,11 +22,25 @@ it.each([10, 11])("upgrades a populated database with %i migrations without renu
       (10,'old','t','user','[{"type":"text","text":"older"}]','g',0),
       (20,'new','t','user','[{"type":"text","text":"current"}]','g',1);
   `);
+  if (count === 13) sqlite.exec(`
+    insert into chat_messages(id,topic_id,role,parts,group_id,is_selected) values ('answer','t','assistant','[]','a',1);
+    insert into assistant_memories(id,assistant_id,content,source_message_id,version) values ('m','a','pnpm','new',2);
+    insert into assistant_memory_changes(id,assistant_id,assistant_message_id,tool_call_id,action,memory_id,version)
+      values ('c','a','answer','call','update','m',2);
+    insert into files(id,user_id,filename,media_type,size_bytes,storage_key) values ('f','u','doc','text/plain',5,'key');
+    insert into assistant_knowledge_documents(id,assistant_id,file_id,coverage) values ('d','a','f','complete');
+    insert into assistant_knowledge_chunks(id,document_id,ordinal,start,body,locations) values (8,'d',0,0,'hello','[]');
+  `);
   migrate(drizzle(sqlite), config);
   expect(sqlite.pragma("foreign_key_check")).toEqual([]);
   expect(sqlite.pragma("quick_check", { simple: true })).toBe("ok");
   expect(sqlite.prepare("select knowledge_enabled from assistants").pluck().get()).toBe(1);
-  expect(sqlite.prepare("select count(*) from knowledge_search").pluck().get()).toBe(0);
+  expect(sqlite.prepare("select memory_revision from assistants").pluck().get()).toBe(0);
+  expect(sqlite.prepare("select rowid from knowledge_search where knowledge_search match 'hello'").pluck().all()).toEqual(count === 13 ? [8] : []);
+  if (count === 13) {
+    expect(sqlite.prepare("select id, version, source_message_id from assistant_memories").get()).toEqual({ id: "m", version: 2, source_message_id: "new" });
+    expect(sqlite.prepare("select id, version, proactive from assistant_memory_changes").get()).toEqual({ id: "c", version: 2, proactive: 0 });
+  }
   expect(sqlite.prepare("select memory_enabled from assistants").pluck().get()).toBe(1);
   const search = sqlite.prepare("select rowid from message_search where message_search match ?").pluck();
   expect(search.all("current")).toEqual([20]);
@@ -34,5 +48,6 @@ it.each([10, 11])("upgrades a populated database with %i migrations without renu
   expect(search.all("next")).toEqual([20]);
   sqlite.exec("delete from assistants");
   expect(search.all("next")).toEqual([]);
+  expect(sqlite.prepare("select count(*) from knowledge_search").pluck().get()).toBe(0);
   sqlite.close();
 });

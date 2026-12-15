@@ -49,7 +49,7 @@ function finalSchemaColumns(sqlite: Database.Database): Record<string, string[]>
             !(table === "files" && name === "upload_state") &&
             !(
               table === "assistants" &&
-              ["temperature", "top_p", "context_message_limit", "memory_enabled", "knowledge_enabled"].includes(name)
+              ["temperature", "top_p", "context_message_limit", "memory_enabled", "knowledge_enabled", "memory_revision"].includes(name)
             ),
         );
       return [table, table === "accounts" ? [...columns, "issuer"] : columns];
@@ -394,6 +394,7 @@ describe("import", () => {
         .all(),
     ).toEqual([{ allow_registration: 1, file_storage_quota_bytes: 5368709120 }]);
     expect(count(sqlite, "demo_usage_counters")).toBe(1_250);
+    expect(sqlite.prepare("select memory_revision from assistants").pluck().get()).toBe(0);
     expect(
       sqlite.prepare("select day from demo_usage_counters where subject = 'guest-0'").get(),
     ).toEqual({ day: "2026-11-13" });

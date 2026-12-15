@@ -50,6 +50,20 @@ describe("estimateMessagesTokens", () => {
     expect(estimateMessagesTokens([message])).toBe(FILE_PART_TOKEN_ALLOWANCE);
   });
 
+  it("excludes private queries and proactive receipts from both the summary request and the token estimate", () => {
+    const message = textMessage("m1", "assistant", "OK");
+    for (const type of ["tool-searchHistory", "tool-searchKnowledge"] as const) {
+      message.parts.unshift({ type, toolCallId: type, state: "output-available",
+        input: { query: `PRIVATE-${type}` }, output: { status: "empty" } });
+    }
+    message.parts.unshift({
+      type: "tool-learnMemory", toolCallId: "PRIVATE-call", state: "output-available", input: {},
+      output: { status: "changed", action: "update", changeId: "PRIVATE-id" },
+    });
+    expect(estimateMessagesTokens([message])).toBe(1);
+    expect(transcriptForSummary([message])).not.toContain("PRIVATE-");
+  });
+
   it("estimates tool parts from their serialized size", () => {
     const part = {
       type: "tool-searchWeb",

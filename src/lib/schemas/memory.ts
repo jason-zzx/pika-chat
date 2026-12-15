@@ -1,7 +1,7 @@
 import type { ToolUIPart, UIMessage } from "ai";
 import { z } from "zod";
 
-export const memoryPartTypes = ["tool-searchHistory", "tool-readHistory", "tool-changeMemory"] as const;
+export const memoryPartTypes = ["tool-searchHistory", "tool-readHistory", "tool-changeMemory", "tool-learnMemory"] as const;
 export const isMemoryTool = (name: string) => memoryPartTypes.some((type) => type === `tool-${name}`);
 export const isMemoryPart = (
   part: UIMessage["parts"][number],
@@ -57,3 +57,9 @@ export const changeMemorySchema = z.object({
 }).refine((value) => (value.action === "add") === (value.memoryId === undefined) &&
   (value.action === "delete") === (value.content === undefined));
 export type MemoryChange = z.infer<typeof changeMemorySchema>;
+
+export const learnMemorySchema = z.strictObject({
+  action: z.enum(["add", "update"]),
+  content,
+  memoryId: z.string().min(1).optional(),
+}).refine((value) => (value.action === "add") === (value.memoryId === undefined));

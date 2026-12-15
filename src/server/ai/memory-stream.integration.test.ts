@@ -2,7 +2,8 @@ import { streamText, tool, toUIMessageStream, type ToolSet } from "ai";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { z } from "zod";
 
-import type { ChatUIMessage } from "@/lib/schemas/chat";
+import { chatStoredPartSchema, type ChatUIMessage } from "@/lib/schemas/chat";
+import { learnMemorySchema } from "@/lib/schemas/memory";
 import { applyChunk, createLiveStreamState, persistableParts, resumePrefixChunks } from "./generation-stream";
 import { withMemoryFallback, projectMemoryStream } from "./memory-stream";
 import { createLanguageModel } from "./provider-factory";
@@ -28,8 +29,12 @@ async function run(options: { builtin?: boolean; web?: boolean; signal?: AbortSi
     execute: ({ query }) => ({ status: "found", anchors: [{ documentId: "doc", start: 5, length: 1 }],
       model: { filename: "PRIVATE-FILE", text: `PRIVATE-BODY-${query}` } }),
   });
+  const learnMemory = tool({
+    inputSchema: learnMemorySchema,
+    execute: ({ action }) => ({ status: "changed", action, changeId: "receipt", previous: "PRIVATE-OLD" }),
+  });
   const tools: ToolSet = {
-    searchHistory, ...(options.web ? { searchWeb: searchHistory } : {}), ...(options.knowledge ? { searchKnowledge } : {}),
+    searchHistory, learnMemory, ...(options.web ? { searchWeb: searchHistory } : {}), ...(options.knowledge ? { searchKnowledge } : {}),
   };
   const result = streamText({
     model: withMemoryFallback(model, "STATIC", () => { fallback = true; }),
@@ -46,7 +51,7 @@ it.each([400, 422])("continues a first HTTP %s tools refusal once without droppi
   const { chunks, fallback } = await run({ builtin: true, web: true });
   expect(fallback).toBe(true);
   expect(provider.calls).toHaveLength(2);
-  expect(provider.calls.map((call) => call.tools?.map((t) => t.function.name))).toEqual([["searchHistory", "searchWeb"], ["searchWeb"]]);
+  expect(provider.calls.map((call) => call.tools?.map((t) => t.function.name))).toEqual([["searchHistory", "learnMemory", "searchWeb"], ["searchWeb"]]);
   expect(provider.calls[1]).toMatchObject({ web_search_options: {} });
   expect(provider.calls[1]?.messages?.[0]?.content).toBe("STATIC");
   expect(JSON.stringify(chunks)).toContain("Hello");
@@ -80,21 +85,31 @@ it("does not retry a cancelled open stream after text", async () => {
   expect(provider.calls).toHaveLength(1);
 });
 
-it("keeps parallel private inputs, results and errors out of UI, checkpoints and every resume prefix; no late retries", async () => {
+it("projects only complete queries from parallel private calls, never results or errors, including every resume prefix", async () => {
   provider.steps = [[
-    { name: "searchHistory", arguments: '{"query":"PRIVATE-INPUT"}' },
+    { name: "searchHistory", arguments: '{"query":"CARD-HISTORY"}' },
     { name: "searchHistory", arguments: '{"query":{"bad":"PRIVATE-ERROR"}}' },
-    { name: "searchKnowledge", arguments: '{"query":"PRIVATE-KEYWORD"}' },
+    { name: "searchKnowledge", arguments: '{"query":"CARD-KEYWORD"}' },
     { name: "searchKnowledge", arguments: '{"query":{"bad":"PRIVATE-DOCUMENT-ERROR"}}' },
+    { name: "learnMemory", arguments: '{"action":"add","content":"PRIVATE-NEW"}' },
+    { name: "learnMemory", arguments: '{"action":"delete","memoryId":"PRIVATE-DENIED"}' },
   ]];
   provider.failures.set(2, unsupported);
   const { chunks, fallback } = await run({ knowledge: true });
   expect(fallback).toBe(false);
   expect(provider.calls).toHaveLength(2);
-  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-PRIVATE-INPUT");
+  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-CARD-HISTORY");
+  expect(chunks.filter((c) => c.type === "tool-input-available").map((c) => c.input)).toEqual([
+    { query: "CARD-HISTORY" }, { query: "CARD-KEYWORD" }, {},
+  ]);
+  expect(chunks.some((c) => c.type === "tool-input-delta")).toBe(false);
   expect(JSON.stringify(chunks)).not.toContain("PRIVATE-");
   expect(JSON.stringify(chunks)).toContain("source-id");
-  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-PRIVATE-KEYWORD");
+  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-CARD-KEYWORD");
+  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-OLD");
+  expect(chunks).toContainEqual(expect.objectContaining({ type: "tool-output-available", output: {
+    status: "changed", action: "add", changeId: "receipt",
+  } }));
   expect(chunks).toContainEqual(expect.objectContaining({ type: "tool-output-available", output: {
     status: "found", anchors: [{ documentId: "doc", start: 5, length: 1 }],
   } }));
@@ -102,6 +117,48 @@ it("keeps parallel private inputs, results and errors out of UI, checkpoints and
   for (const chunk of chunks) {
     applyChunk(state, chunk);
     expect(JSON.stringify([persistableParts(state), resumePrefixChunks(state)])).not.toContain("PRIVATE-");
+  }
+});
+
+it("strips dates, invalid inputs and non-search arguments even when steps recycle a call ID", async () => {
+  const history = "h".repeat(200);
+  const knowledge = "k".repeat(120);
+  const cases = [
+    ["searchHistory", { query: ` ${history} `, from: "2026-01-01", to: "2026-02-01", extra: "PRIVATE-extra" }, { query: history }],
+    ["readHistory", { query: "PRIVATE-read", messageId: "PRIVATE-id" }, {}],
+    ["searchKnowledge", { query: ` ${knowledge} `, extra: "PRIVATE-extra" }, { query: knowledge }],
+    ["readKnowledge", { query: "PRIVATE-read", hitId: "PRIVATE-hit" }, {}],
+    ["changeMemory", { query: "PRIVATE-write", content: "PRIVATE-fact" }, {}],
+    ["learnMemory", { query: "PRIVATE-write", content: "PRIVATE-fact" }, {}],
+    ["searchHistory", { query: "PRIVATE-invalid", from: "invalid" }, {}],
+    ["searchHistory", { from: "2026-01-01" }, {}],
+    ["searchHistory", { query: "   " }, {}],
+    ["searchHistory", { query: `${history}x` }, {}],
+    ["searchKnowledge", { query: `${knowledge}x` }, {}],
+    ["searchKnowledge", { query: "   " }, {}],
+  ] as const;
+  const stream = projectMemoryStream();
+  const result = drainStream(stream.readable.getReader());
+  const writer = stream.writable.getWriter();
+  const toolCallId = "reused";
+  for (const [toolName, input] of cases) {
+    await writer.write({ type: "start-step" });
+    await writer.write({ type: "tool-input-start", toolCallId, toolName });
+    await writer.write({ type: "tool-input-delta", toolCallId, inputTextDelta: '{"query":"PRIVATE-partial' });
+    await writer.write({ type: "tool-input-available", toolCallId, toolName, input });
+  }
+  await writer.close();
+  const state = createLiveStreamState({ generationId: "g", assistantMessageId: "a", userId: "u", topicId: "t" });
+  for (const chunk of await result) applyChunk(state, chunk);
+  const inputs = resumePrefixChunks(state).filter((c) => c.type === "tool-input-available");
+  expect(new Set(inputs.map((c) => c.toolCallId)).size).toBe(cases.length);
+  expect(inputs.map((c) => c.input)).toEqual(cases.map(([, , projected]) => projected));
+  const parts = persistableParts(state);
+  expect(parts.map((part) => chatStoredPartSchema.parse(part))).toEqual(parts);
+  expect(JSON.stringify([parts, resumePrefixChunks(state)])).not.toMatch(/PRIVATE-|2026-/);
+  for (const type of ["tool-searchHistory", "tool-searchKnowledge"]) {
+    expect(chatStoredPartSchema.parse({ type, toolCallId, state: "input-streaming", input: { query: "partial" } }))
+      .toMatchObject({ input: {} });
   }
 });
 

@@ -1,6 +1,7 @@
 import type { ToolUIPart } from "ai";
 import type { z } from "zod";
 
+import { privateSearchInputSchema } from "@/lib/schemas/chat";
 import type {
   FetchPageToolOutput,
   SearchWebToolOutput,
@@ -33,6 +34,11 @@ export function toolStatus(
   }
   // Older messages can contain a successful fetch with a blank body.
   return "content" in output && !output.content.trim() ? "failed" : "done";
+}
+
+export function privateSearchQuery(part: ToolUIPart) {
+  if (part.state === "input-streaming") return;
+  return privateSearchInputSchema(part.type)?.safeParse(part.input).data?.query;
 }
 
 /** The parsed output of an `output-available` part; undefined otherwise. */

@@ -937,12 +937,20 @@ describe("MessageItem tap-to-reveal", () => {
       configurable: true,
     });
     try {
-      renderWithIntl(<MessageItem message={assistantMessage("Answer")} />);
+      const message = assistantMessage("Answer");
+      for (const type of ["tool-searchHistory", "tool-searchKnowledge"] as const) {
+        message.parts.unshift({ type, toolCallId: type, state: "output-available",
+          input: { query: `PRIVATE-${type}` }, output: { status: "empty" } });
+      }
+      renderWithIntl(<MessageItem message={message} />);
 
       const article = screen.getByRole("article", { name: "Assistant" });
       expect(article).toHaveAttribute("data-revealed", "false");
+      expect(article).toHaveTextContent("PRIVATE-tool-searchHistory");
+      expect(article).toHaveTextContent("PRIVATE-tool-searchKnowledge");
 
       fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+      expect(writeText).toHaveBeenCalledWith("Answer");
 
       // The 2s check-icon feedback must stay visible even though the pointer
       // and focus may have left the message row.
@@ -1061,6 +1069,26 @@ describe("MessageItem tool parts", () => {
     rerender(wrapWithIntl(<MessageItem message={message} hideActions />));
     expect(screen.queryByRole("button", { name: /^Checked|No matching messages/ })).not.toBeInTheDocument();
     expect(screen.getByText("Before reasoning")).toBeVisible();
+  });
+
+  it("only renders successful proactive writes, without flashing an open card or interrupting the shimmer", () => {
+    const pending = { type: "tool-learnMemory", toolCallId: "call", state: "input-available", input: {} } as const;
+    const message: ChatUIMessage = { id: "answer", role: "assistant", parts: [pending] };
+    const { rerender } = renderWithIntl(<MessageItem streaming message={message} />);
+    expect(screen.queryByRole("button", { expanded: true })).not.toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeVisible();
+    const parts = ["duplicate", "full", "failed", "denied", "conflict"].map((status) => ({
+      ...pending, toolCallId: status, state: "output-available" as const, output: { status },
+    }));
+    rerender(wrapWithIntl(<MessageItem streaming message={{ ...message, parts }} />));
+    expect(screen.queryByRole("button", { name: /memory|failed|not authorized/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeVisible();
+    const success = { ...pending, state: "output-available" as const, output: { status: "changed", action: "add", changeId: "r" } };
+    rerender(wrapWithIntl(<MessageItem streaming message={{ ...message, parts: [...parts, success] }} />));
+    expect(screen.getByRole("button", { name: "Memory saved automatically" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("Thinking…")).toBeVisible();
+    rerender(wrapWithIntl(<MessageItem hideActions message={{ ...message, parts: [success] }} />));
+    expect(screen.queryByText("Memory saved automatically")).not.toBeInTheDocument();
   });
 
   it("waits for all parallel knowledge calls before showing the next-step shimmer", () => {

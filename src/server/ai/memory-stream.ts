@@ -4,7 +4,7 @@ import { APICallError, RetryError, wrapLanguageModel, type LanguageModel, type U
 import { z } from "zod";
 
 import { newId } from "@/lib/id";
-import type { ChatDataParts, ChatMetadata } from "@/lib/schemas/chat";
+import { privateSearchInputSchema, type ChatDataParts, type ChatMetadata } from "@/lib/schemas/chat";
 import { isKnowledgeTool, knowledgeResultSchema } from "@/lib/schemas/knowledge";
 import { isMemoryTool, memoryResultSchema } from "@/lib/schemas/memory";
 
@@ -70,8 +70,8 @@ export function withMemoryFallback(
 
 type Chunk = UIMessageChunk<ChatMetadata, ChatDataParts>;
 
-/** Keep model output intact for this SDK loop, but never let tool arguments,
- * result bodies or SDK validation errors reach the live/replay accumulator. */
+/** Keep raw inputs and results in this SDK loop. Only completed search
+ * queries and projected results may reach the live/replay accumulator. */
 export function projectMemoryStream() {
   // Some providers number calls from zero again on each step. The SDK
   // scopes IDs to a step, but the live accumulator, cards and resume prefix
@@ -104,9 +104,11 @@ export function projectMemoryStream() {
         case "tool-input-start":
           controller.enqueue({ type, toolCallId, toolName: chunk.toolName });
           break;
-        case "tool-input-available":
-          controller.enqueue({ type, toolCallId, toolName: chunk.toolName, input: {} });
+        case "tool-input-available": {
+          const input = privateSearchInputSchema(`tool-${chunk.toolName}`)?.safeParse(chunk.input).data ?? {};
+          controller.enqueue({ type, toolCallId, toolName: chunk.toolName, input });
           break;
+        }
         case "tool-input-error":
           controller.enqueue({ type, toolCallId, toolName: chunk.toolName, input: {}, errorText: "failed" });
           break;

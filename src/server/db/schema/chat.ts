@@ -86,6 +86,8 @@ export type ChatGenerationInput = {
   /** Grants are independent. Missing means disabled, including legacy queued turns. */
   knowledgeEnabled?: boolean;
   memorySnapshot?: MemoryEntry[];
+  /** Absent on legacy turns, which retain explicit writes only. */
+  memoryRevision?: number;
   /** User/edit message driving the turn (already persisted). */
   userMessageId?: string;
   /** Assistant version group the placeholder joined (regenerate only). */

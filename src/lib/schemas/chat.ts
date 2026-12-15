@@ -1,8 +1,8 @@
 import type { UIMessage } from "ai";
 import { z } from "zod";
 
-import { knowledgePartTypes, knowledgeResultSchema } from "@/lib/schemas/knowledge";
-import { memoryPartTypes, memoryResultSchema } from "@/lib/schemas/memory";
+import { knowledgePartTypes, knowledgeResultSchema, knowledgeSearchSchema } from "@/lib/schemas/knowledge";
+import { historySearchSchema, memoryPartTypes, memoryResultSchema } from "@/lib/schemas/memory";
 import {
   fetchPageToolOutputSchema,
   searchModeSchema,
@@ -210,22 +210,34 @@ export const translateMessageResponseSchema = z.object({
 // `input-streaming` parts carry an incrementally parsed query/url.
 const searchWebToolInputPartSchema = z.object({ query: z.string().optional() });
 
+// Only complete searches can carry a query. Preserve {} for older cards and
+// date-only searches, and never project the dates themselves.
+const emptyInput = z.object({});
+const historyCardInput = historySearchSchema.transform(({ query }) => query ? { query } : {});
+const knowledgeCardInput = knowledgeSearchSchema.partial();
+export function privateSearchInputSchema(type: string) {
+  if (type === "tool-searchHistory") return historyCardInput;
+  if (type === "tool-searchKnowledge") return knowledgeCardInput;
+}
+
 /** Shared state-discriminated tool-part builder for a one-input-field tool. */
 function toolPartSchema<
   TType extends string,
   TInput extends z.ZodType,
   TOutput extends z.ZodType,
+  TStreaming extends z.ZodType = TInput,
 >(
   type: TType,
   inputSchema: TInput,
   outputSchema: TOutput,
+  streamingInput?: TStreaming,
 ) {
   return z.discriminatedUnion("state", [
     z.object({
       type: z.literal(type),
       toolCallId: z.string(),
       state: z.literal("input-streaming"),
-      input: inputSchema.optional(),
+      input: (streamingInput ?? inputSchema).optional(),
     }),
     z.object({
       type: z.literal(type),
@@ -281,8 +293,8 @@ export const chatStoredPartSchema = z.union([
   }),
   chatToolSearchWebPartSchema,
   chatToolFetchPagePartSchema,
-  ...knowledgePartTypes.map((type) => toolPartSchema(type, z.object({}), knowledgeResultSchema)),
-  ...memoryPartTypes.map((type) => toolPartSchema(type, z.object({}), memoryResultSchema)),
+  ...knowledgePartTypes.map((type) => toolPartSchema(type, privateSearchInputSchema(type) ?? emptyInput, knowledgeResultSchema, emptyInput)),
+  ...memoryPartTypes.map((type) => toolPartSchema(type, privateSearchInputSchema(type) ?? emptyInput, memoryResultSchema, emptyInput)),
 ]);
 
 export const chatUIMessageSchema = z.object({

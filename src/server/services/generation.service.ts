@@ -442,6 +442,7 @@ async function acceptTurn(
             summaryUpToMessageId: topics.summaryUpToMessageId,
             temporary: topics.temporary,
             memoryEnabled: assistants.memoryEnabled,
+            memoryRevision: assistants.memoryRevision,
             knowledgeEnabled: assistants.knowledgeEnabled,
           })
           .from(topics)
@@ -490,6 +491,7 @@ async function acceptTurn(
         }
         if (!prepared.isImage && !settings.temporary && settings.memoryEnabled) {
           input.memorySnapshot = memorySnapshot(tx, prepared.assistantId, actor);
+          input.memoryRevision = settings.memoryRevision;
         }
 
         if (actor.isGuest) {

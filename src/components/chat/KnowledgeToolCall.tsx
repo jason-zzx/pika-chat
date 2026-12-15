@@ -13,7 +13,7 @@ import { knowledgeResultSchema, type KnowledgeLocation } from "@/lib/schemas/kno
 
 import { MessageAvailabilityContext } from "./message-availability";
 import ToolCallShell from "./ToolCallShell";
-import { outputOf, toolPartFinished, type ToolStatus } from "./tool-part";
+import { outputOf, privateSearchQuery, toolPartFinished, type ToolStatus } from "./tool-part";
 
 export default function KnowledgeToolCall({ parts, streaming, messageId }: {
   parts: ToolUIPart[]; streaming: boolean; messageId: string;
@@ -21,10 +21,13 @@ export default function KnowledgeToolCall({ parts, streaming, messageId }: {
   const t = useTranslations("Chat.Knowledge");
   const { assistantId, topicId } = use(MessageAvailabilityContext);
   const calls: KnowledgeHitCall[] = [];
+  const queries: string[] = [];
   const warnings = new Set<string>();
   let pending: ToolUIPart | undefined;
   let error: ToolStatus | undefined;
   for (const part of parts) {
+    const query = privateSearchQuery(part);
+    if (query) queries.push(query);
     if (!toolPartFinished(part)) {
       pending = part;
       continue;
@@ -61,7 +64,14 @@ export default function KnowledgeToolCall({ parts, streaming, messageId }: {
       status={status}
       labels={labels}
       headerMode="button"
-      middle={<> <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">{summary}</span></>}
+      middle={
+        <>
+          {summary && <span className="wrap-anywhere text-muted-foreground">{summary}</span>}{" "}
+          {queries.length ? (
+            <span className="w-full wrap-anywhere whitespace-pre-wrap text-muted-foreground">{queries.join(" · ")}</span>
+          ) : null}
+        </>
+      }
       lazy
     >
       {calls.length && assistantId && topicId ? (

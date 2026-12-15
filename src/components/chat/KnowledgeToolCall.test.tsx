@@ -46,6 +46,27 @@ function renderCard(initial: ToolUIPart[], { streaming = false, locale = "en" }:
   return (parts: ToolUIPart[]) => rerender(wrapWithIntl(card(parts), { locale }));
 }
 
+it("lists actual queries in call order beside the collapsed summary, including misses but not reads or partial inputs", async () => {
+  vi.mocked(getKnowledgeSources).mockResolvedValue([source]);
+  const miss = { ...empty, input: { query: "refund deadline" } };
+  const phrase = '"13  days"';
+  const update = renderCard([miss]);
+  const toggle = screen.getByRole("button", { name: /No match in extracted text.*refund deadline/ });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  update([
+    miss, { ...hit, input: { query: phrase } },
+    { ...hit, type: "tool-readKnowledge", toolCallId: "read", input: { query: "PRIVATE-read" } },
+    { ...empty, toolCallId: "legacy" }, { ...miss, toolCallId: "again" },
+    { ...pending, toolCallId: "partial", state: "input-streaming", input: { query: "PRIVATE-partial" } },
+  ]);
+  expect(toggle).toHaveAccessibleName(/1 document · 1 match.*Document lookup interrupted/);
+  expect(toggle.textContent).toContain(`refund deadline · ${phrase} · refund deadline`);
+  expect(toggle).not.toHaveTextContent(/PRIVATE-|No match/);
+  expect(getKnowledgeSources).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  expect(await screen.findByRole("link", { name: "Open original" })).toBeVisible();
+});
+
 it("shows one context with every matching location and highlight, even after a repeated read", async () => {
   const text = "松岚站复验码和日间取件码。".padEnd(155, "甲") + "终验码和夜间取件码。";
   const terms = ["复验码", "日间取件码", "终验码", "夜间取件码"];

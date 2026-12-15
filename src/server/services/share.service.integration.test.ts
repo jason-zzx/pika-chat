@@ -161,18 +161,23 @@ describe("createShare", () => {
     const answer = await seedMessage(topicId, "assistant", [
       ...["searchHistory", "readHistory"].map((name) => ({
         type: `tool-${name}`, toolCallId: `PRIVATE-${name}`, state: "output-available",
-        input: {}, output: { status: "found", messageIds: ["PRIVATE-source"] },
+        input: name === "searchHistory" ? { query: "PRIVATE-history-query" } : {},
+        output: { status: "found", messageIds: ["PRIVATE-source"] },
       })),
       ...["searchKnowledge", "readKnowledge"].map((name) => ({
         type: `tool-${name}`, toolCallId: `PRIVATE-${name}`, state: "output-available",
-        input: {}, output: { status: "found", anchors: [{ documentId: "PRIVATE-doc", start: 5, length: 1 }] },
+        input: name === "searchKnowledge" ? { query: "PRIVATE-document-query" } : {},
+        output: { status: "found", anchors: [{ documentId: "PRIVATE-doc", start: 5, length: 1 }] },
       })),
+      { type: "tool-learnMemory", toolCallId: "PRIVATE-learn", state: "output-available",
+        input: {}, output: { status: "changed", action: "add", changeId: "PRIVATE-automatic" } },
       { type: "tool-changeMemory", toolCallId: "PRIVATE-write", state: "output-available",
         input: {}, output: { status: "changed", action: "delete", changeId: "PRIVATE-receipt" } },
       { type: "text", text: "Selected answer" },
     ]);
     const history = await listTopicMessages({ topicId }, actor);
-    expect(history[0]?.parts).toHaveLength(6);
+    expect(history[0]?.parts).toHaveLength(7);
+    expect(JSON.stringify(history)).toMatch(/PRIVATE-history-query.*PRIVATE-document-query/);
     const messages = buildShareMessages(history, { includeAttachments: true });
     const summary = await createShare({ ...base, topicId, groupIds: [answer] }, actor);
     const share = getPublicShare(summary.id);

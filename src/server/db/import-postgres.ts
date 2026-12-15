@@ -49,7 +49,7 @@ const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
           !(name === "files" && column.name === "upload_state") &&
           !(
             name === "assistants" &&
-            ["temperature", "top_p", "context_message_limit", "memory_enabled", "knowledge_enabled"].includes(
+            ["temperature", "top_p", "context_message_limit", "memory_enabled", "knowledge_enabled", "memory_revision"].includes(
               column.name,
             )
           ),

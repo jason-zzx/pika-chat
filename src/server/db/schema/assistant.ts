@@ -34,6 +34,7 @@ export const assistants = sqliteTable(
     contextMessageLimit: integer("context_message_limit"),
     knowledgeEnabled: integer("knowledge_enabled", { mode: "boolean" }).notNull().default(true),
     memoryEnabled: integer("memory_enabled", { mode: "boolean" }).notNull().default(true),
+    memoryRevision: integer("memory_revision").notNull().default(0),
     createdAt: timestampMsDefaultNow("created_at"),
     updatedAt: timestampMsDefaultNow("updated_at"),
   },

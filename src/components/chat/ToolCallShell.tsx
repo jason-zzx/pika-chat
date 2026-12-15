@@ -101,8 +101,10 @@ export default function ToolCallShell({
           onClick={toggle}
         >
           {icon}
-          <span className="shrink-0 font-medium">{label}</span>
-          {middle}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+            <span className="font-medium">{label}</span>{" "}
+            {middle}
+          </span>
           {chevron}
         </button>
       ) : (

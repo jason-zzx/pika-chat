@@ -28,7 +28,7 @@ import type {
   ChatUIMessage,
 } from "@/lib/schemas/chat";
 import { isKnowledgePart } from "@/lib/schemas/knowledge";
-import { isMemoryPart } from "@/lib/schemas/memory";
+import { isMemoryPart, memoryResultSchema } from "@/lib/schemas/memory";
 import {
   translateLanguageNativeName,
   type TranslateTargetLanguageCode,
@@ -66,7 +66,7 @@ import ReasoningBlock from "./ReasoningBlock";
 import SearchToolCall, { type SearchWebToolPart } from "./SearchToolCall";
 import UserMessageEditor from "./UserMessageEditor";
 import { SHIMMER_TEXT_CLASS } from "./shimmer";
-import { toolPartFinished } from "./tool-part";
+import { outputOf, toolPartFinished } from "./tool-part";
 import {
   collectCitationSources,
   type CitationSource,
@@ -362,6 +362,12 @@ function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
         blocks.push({ kind: "knowledge", key: part.toolCallId, parts: [part] });
       }
     } else if (isMemoryPart(part)) {
+      // A running tool auto-expands. Learning should first appear as a
+      // collapsed receipt, never as a pending or unsuccessful operation.
+      if (part.type === "tool-learnMemory") {
+        const result = outputOf(part, memoryResultSchema);
+        if (result?.status !== "changed" || result.action === "delete") return;
+      }
       blocks.push({ kind: "memory", key: part.toolCallId, part });
     } else if (part.type === "tool-searchWeb") {
       blocks.push({

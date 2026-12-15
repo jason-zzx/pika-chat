@@ -20,13 +20,14 @@ import {
   chatMessages,
   files,
   providerConfigs,
+  providerModels,
   topics,
   users,
 } from "@/server/db/schema";
 import { uploadFile } from "@/server/files/file.service";
 import { getFileStorage } from "@/server/files/storage";
 import { logger } from "@/server/logger";
-import type { GenerationRow } from "@/server/services/generation.service";
+import type { GenerationRow, PreparedTurn } from "@/server/services/generation.service";
 import {
   appendUserMessage,
   appendUserMessageVersion,
@@ -1153,11 +1154,16 @@ describe("generation execution: model resolution", () => {
 
 describe("generation execution: assistant memory", () => {
   // Suppress unrelated title calls so HTTP request ordinals are deterministic.
-  async function start(prepared: Awaited<ReturnType<typeof prepareSendTurn>>, actor: Seed["actor"]) {
+  async function start(prepared: PreparedTurn, actor: Seed["actor"]) {
     const { generation } = await admitPrepared({ ...prepared, titleCandidate: false }, actor);
     const entry = await ensureGenerationRunning(generation.id);
     if (!entry || !generation.topicId || !generation.assistantMessageId) throw new Error("missing generation");
     return { entry, topicId: generation.topicId, answer: generation.assistantMessageId };
+  }
+
+  async function complete(prepared: PreparedTurn, actor: Seed["actor"]) {
+    const { entry, topicId, answer } = await start(prepared, actor);
+    return { topicId, answer, chunks: await drainStream(subscribeToGeneration(entry).getReader()) };
   }
 
   async function seedKnowledge(seed: Seed) {
@@ -1181,7 +1187,8 @@ describe("generation execution: assistant memory", () => {
     const doc = await seedKnowledge(seed);
     provider.reset();
     let hitId = "";
-    provider.steps = [[{ name: "searchKnowledge", arguments: '{"query":"项目 退款期限"}' }], [{
+    const phrase = '"未命中  短语"';
+    provider.steps = [[{ name: "searchKnowledge", arguments: '{"query":"  项目 退款期限  "}' }], [{
       name: "readKnowledge",
       // Echo the actual opaque ID observed on the local provider's second request.
       get arguments() {
@@ -1189,7 +1196,7 @@ describe("generation execution: assistant memory", () => {
         hitId = typeof body === "string" ? /"hitId":"([^"]+)"/.exec(body)?.[1] ?? "" : "";
         return JSON.stringify({ hitId });
       },
-    }]];
+    }, { name: "searchKnowledge", arguments: JSON.stringify({ query: phrase }) }]];
     provider.holdOpen = true;
     provider.deltas = ["Public answer: 13 days."];
     const { entry, answer } = await start(await prepareSendTurn(request(), actor), actor);
@@ -1216,7 +1223,14 @@ describe("generation execution: assistant memory", () => {
     const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
     if (!reply) throw new Error("missing answer");
     expect(knowledgeSources(topicId, answer, actor)).toEqual(liveSources);
-    expect(JSON.stringify([chunks, reply])).not.toMatch(/PRIVATE-|项目\s*退款期限|我用 npm/);
+    const inputs = chunks.filter((chunk) => chunk.type === "tool-input-available");
+    expect(inputs.map(({ toolName, input }) => [toolName, input])).toEqual([
+      ["searchKnowledge", { query: "项目 退款期限" }], ["readKnowledge", {}], ["searchKnowledge", { query: phrase }],
+    ]);
+    expect(reply.parts.filter((part) => "toolCallId" in part)).toMatchObject(
+      inputs.map(({ toolName, toolCallId, input }) => ({ type: `tool-${toolName}`, toolCallId, input })),
+    );
+    expect(JSON.stringify([chunks, reply])).not.toMatch(/PRIVATE-|我用 npm|fewer keywords|Extracted text only/);
     expect(JSON.stringify([chunks, reply])).not.toContain(hitId);
     expect(JSON.stringify(reply)).toContain(doc.id);
     const shared = buildShareMessages([reply], { includeAttachments: true });
@@ -1227,7 +1241,7 @@ describe("generation execution: assistant memory", () => {
     await drainStream(subscribeToGeneration(follow.entry).getReader());
     expect(JSON.stringify(provider.calls[0]?.messages)).toContain("Public answer");
     expect(JSON.stringify(provider.calls[0]?.messages)).not.toContain(doc.id);
-    expect(JSON.stringify(provider.calls[0]?.messages)).not.toMatch(/PRIVATE-|项目\s*退款期限/);
+    expect(JSON.stringify(provider.calls[0]?.messages)).not.toMatch(/PRIVATE-|项目\s*退款期限|未命中\s*短语/);
     expect(provider.calls[1]?.messages?.at(-1)?.content).toContain("unavailable");
     await removeKnowledge(assistantId, doc.id, actor);
     expect(knowledgeSources(topicId, answer, actor)).toMatchObject([{ sources: [null] }, { sources: [null] }]);
@@ -1272,7 +1286,7 @@ describe("generation execution: assistant memory", () => {
     const { actor, assistantId } = seed;
     await seedKnowledge(seed);
     await updateAssistant(assistantId, { knowledgeEnabled }, actor);
-    const first = sendRequest({ assistantId, text: "lookup" });
+    const first = sendRequest({ assistantId, text: "我常用 pnpm" });
     first.request.temporary = true;
     first.request.temporaryKnowledge = !knowledgeEnabled;
     const run = async (turn: Awaited<ReturnType<typeof prepareSendTurn>>, enabled: boolean) => {
@@ -1304,15 +1318,70 @@ describe("generation execution: assistant memory", () => {
     await run(await prepareSendTurn(next, actor), false);
   });
 
+  it("keeps history queries distinct on resume and reload, but sends miss and stale-ID hints only to the model", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    const { actor, assistantId, topicId } = seed;
+    const other = await topicWithHistory(seed, [{ role: "user", text: "pnpm PRIVATE-snippet" }]);
+    const [source] = await listTopicMessages({ topicId: other }, actor);
+    if (!source) throw new Error("missing history hit");
+    provider.steps = [
+      [{ name: "searchHistory", arguments: '{"query":"包管理器"}' }],
+      [{ name: "searchHistory", arguments: '{"query":"  pnpm  "}' }],
+      [{ name: "readHistory", arguments: '{"messageId":"PRIVATE-guess"}' }, {
+        name: "readHistory",
+        get arguments() {
+          // Remove the real hit between the provider seeing it and requesting context.
+          db.delete(chatMessages).where(eq(chatMessages.id, source.id)).run();
+          return JSON.stringify({ messageId: source.id });
+        },
+      }],
+    ];
+    provider.holdOpen = true;
+    const request = sendRequest({ assistantId, topicId, text: "之前决定用什么？" });
+    const { entry } = await start(await prepareSendTurn(request, actor), actor);
+    await waitFor(() => provider.holds.length);
+    const resumed = drainStream(subscribeToGeneration(entry, { reconnect: true }).getReader());
+    provider.release();
+    const chunks = await resumed;
+    expect(provider.calls).toHaveLength(4);
+    expect(provider.calls[1]?.messages?.at(-1)?.content).toMatch(/fewer keywords.*AND.*category.*specific names separately/);
+    expect(provider.calls[2]?.messages?.at(-1)?.content).toContain("PRIVATE-snippet");
+    expect(provider.calls[3]?.messages?.slice(-2).map((m) => m.content)).toEqual([
+      expect.stringMatching(/Invalid messageId.*exactly.*searchHistory.*this turn/), expect.stringContaining("no longer visible"),
+    ]);
+    const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
+    expect(chunks.filter((c) => c.type === "tool-input-available").map((c) => c.input)).toEqual([
+      { query: "包管理器" }, { query: "pnpm" }, {}, {},
+    ]);
+    expect(reply?.parts.filter((p) => "toolCallId" in p)).toMatchObject([
+      { type: "tool-searchHistory", input: { query: "包管理器" }, output: { status: "empty" } },
+      { type: "tool-searchHistory", input: { query: "pnpm" }, output: { status: "found", messageIds: [source.id] } },
+      { type: "tool-readHistory", input: {}, output: { status: "unavailable" } },
+      { type: "tool-readHistory", input: {}, output: { status: "unavailable" } },
+    ]);
+    expect(JSON.stringify([chunks, reply])).not.toMatch(/PRIVATE-|hint|fewer keywords|Invalid messageId|no longer visible/);
+  });
+
+  it.each(["searchHistory", "readHistory"])("charges %s feedback to the remaining result budget", async (name) => {
+    const { actor, assistantId } = await seedChat(provider.baseUrl, { model: { contextTokens: 2350 } });
+    const args = name === "searchHistory" ? { query: "missing" } : { messageId: "PRIVATE-guess" };
+    provider.steps = [[0, 1].map(() => ({ name, arguments: JSON.stringify(args) }))];
+    const { chunks } = await complete(await prepareSendTurn(sendRequest({ assistantId, text: "Past?" }), actor), actor);
+    expect(provider.calls[1]?.messages?.slice(-2).map((m) => m.content)).toEqual([
+      expect.stringContaining('"hint"'), '{"status":"budget"}',
+    ]);
+    expect(JSON.stringify(chunks)).not.toMatch(/PRIVATE-|hint/);
+  });
+
   it.each([3000, 4096])("reserves history first and shares remaining space with parallel document results (%i tokens)", async (contextTokens) => {
     const seed = await seedChat(provider.baseUrl, { model: { contextTokens } });
     const { actor, assistantId } = seed;
     await seedKnowledge(seed);
-    await topicWithHistory(seed, [{ role: "user", text: "PRIVATE-history " + "x".repeat(350) }]);
+    await topicWithHistory(seed, [{ role: "user", text: "lookup PRIVATE-history " + "x".repeat(350) }]);
     // At 3k only history fits. At 4k either result alone fits, but not both.
     const both = contextTokens === 4096;
     provider.steps = [[
-      { name: "searchHistory", arguments: '{"query":"PRIVATE-history"}' },
+      { name: "searchHistory", arguments: '{"query":"lookup"}' },
       ...(both ? [{ name: "searchKnowledge", arguments: '{"query":"退款期限"}' }] : []),
     ]];
     const request = sendRequest({ assistantId, text: "refund?" });
@@ -1325,6 +1394,7 @@ describe("generation execution: assistant memory", () => {
     expect(outputs).toHaveLength(both ? 2 : 1);
     expect(outputs?.filter(({ content }) => String(content).includes("PRIVATE-"))).toHaveLength(1);
     expect(outputs?.filter(({ content }) => String(content).includes('"status":"budget"'))).toHaveLength(both ? 1 : 0);
+    expect(chunks).toContainEqual(expect.objectContaining({ type: "tool-input-available", input: { query: "lookup" } }));
     expect(JSON.stringify(chunks)).not.toContain("PRIVATE-");
   });
 
@@ -1362,6 +1432,194 @@ describe("generation execution: assistant memory", () => {
     expect(JSON.stringify(provider.calls[1])).not.toMatch(/searchHistory|searchKnowledge|readKnowledge|document evidence/);
   });
 
+  function expectProactiveFollowup(status: "changed" | "duplicate" | "denied") {
+    const messages = provider.calls[1]?.messages;
+    expect(messages).toContainEqual(expect.objectContaining({
+      role: "tool", content: expect.stringContaining(`"status":"${status}"`),
+    }));
+    expect(messages?.[0]?.content).toMatch(/Do not retry.*Never mention memory writes, their results or failures.*Respond naturally/);
+    expect(messages?.[0]?.content).not.toMatch(/Confirm the requested change|Otherwise explain/);
+  }
+
+  function expectExplicitFollowup(instructions: unknown) {
+    expect(instructions).toMatch(/Confirm the requested change only if its tool result says changed.*Otherwise explain accurately that it was not made/);
+    expect(instructions).not.toContain("Never mention memory writes");
+  }
+
+  it("learns inside the answer loop, reconnects without a second write and injects on another model's first request", async () => {
+    const { assistantId, actor, topicId } = await seedChat(provider.baseUrl);
+    const content = "我平时一直用 pnpm";
+    const request = sendRequest({ assistantId, topicId, text: `${content}，帮我初始化一个 Next.js 项目` });
+    provider.steps = [[{ name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) }]];
+    provider.deltas = ["Project instructions"];
+    provider.holdOpen = true;
+    const { entry, answer } = await start(await prepareSendTurn(request, actor), actor);
+    const first = subscribeToGeneration(entry).getReader();
+    await waitFor(() => provider.holds.length);
+    await first.cancel();
+    const resumed = drainStream(subscribeToGeneration(entry, { reconnect: true }).getReader());
+    provider.release();
+    const chunks = await resumed;
+    expect(provider.calls).toHaveLength(2);
+    const tools = provider.calls[0]?.tools;
+    expect(tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory", "learnMemory"]);
+    expect(tools?.at(-1)).toHaveProperty("function.parameters.properties.action.enum", ["add", "update"]);
+    const instruction = String(provider.calls[0]?.messages?.[0]?.content);
+    expect(instruction).toContain("Use learnMemory");
+    expect(instruction).not.toContain("changeMemory");
+    // Keep the new definition and instructions inside the extra reserved budget.
+    expect(JSON.stringify(tools?.at(-1)).length + instruction.slice(instruction.indexOf("Use learnMemory")).length + 3).toBeLessThanOrEqual(1500);
+    expect(provider.calls[1]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
+    expect(provider.calls[1]?.messages?.[0]?.content).not.toContain("learnMemory");
+    expectProactiveFollowup("changed");
+    expect(await assistantText(topicId, actor)).toBe("Project instructions");
+    expect(listMemories(assistantId, actor)).toMatchObject([{ content, version: 1, source: { messageId: request.request.message.id } }]);
+    const { changes } = memoryActivity(topicId, answer, actor);
+    expect(changes).toMatchObject([{ action: "add", content, status: "applied" }]);
+    const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
+    expect(reply?.parts.filter((p) => p.type === "tool-learnMemory")).toEqual([{
+      type: "tool-learnMemory", toolCallId: "call-0", state: "output-available", input: {},
+      output: { status: "changed", action: "add", changeId: changes[0]?.id },
+    }]);
+    expect(JSON.stringify([chunks, reply])).not.toContain(content);
+    expect(JSON.stringify(chunks)).toContain(changes[0]?.id);
+
+    provider.reset();
+    db.insert(providerModels).values({ id: "pm-alt", providerConfigId: "cfg-local", modelId: "other",
+      metadataSource: "user", contextTokens: 32_000, inputModalities: ["text"] }).run();
+    const follow = sendRequest({ assistantId, text: "怎么安装这个依赖？" });
+    follow.request.modelId = "other";
+    await complete(await prepareSendTurn(follow, actor), actor);
+    expect(provider.calls).toHaveLength(1);
+    expect(provider.calls[0]).toMatchObject({ model: "other" });
+    expect(provider.calls[0]?.messages?.[0]?.content).toContain(content);
+    expect(JSON.stringify(provider.calls[0])).not.toMatch(/learnMemory|changeMemory|memoryRevision|Project instructions/);
+
+    provider.reset();
+    await complete(await prepareSendTurn(sendRequest({ assistantId, topicId, text: "好的" }), actor), actor);
+    expect(provider.calls).toHaveLength(1);
+    expect(JSON.stringify(provider.calls[0])).toContain("Project instructions");
+    expect(JSON.stringify(provider.calls[0])).not.toMatch(/learnMemory|changeMemory|changeId/);
+  });
+
+  it("accepts parallel first-step facts verbatim alongside a task and rejects a cross-language duplicate", async () => {
+    const { assistantId, actor } = await seedChat(provider.baseUrl);
+    const facts = ["我是一名前端工程师", "我常用 React 和 TypeScript", "我的工作电脑一直用 Fedora", "我默认用 pnpm"];
+    const request = sendRequest({ assistantId, text: `${facts.join("。")}。帮我搭一个博客。` });
+    provider.steps = [facts.map((content) => ({ name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) }))];
+    const { topicId, answer } = await complete(await prepareSendTurn(request, actor), actor);
+    expect(provider.calls).toHaveLength(2);
+    expect(provider.calls[0]?.messages?.[0]?.content).toMatch(/first step.*parallel.*per independent fact.*Never merge or rephrase/);
+    expect(provider.calls[0]?.tools?.at(-1)).toMatchObject({ function: {
+      name: "learnMemory", description: expect.stringMatching(/one complete first-person statement verbatim.*qualifiers/),
+    } });
+    expect(provider.calls[1]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
+    expect(memoryActivity(topicId, answer, actor).changes).toHaveLength(4);
+    const saved = listMemories(assistantId, actor);
+    expect(saved.map((m) => m.content).sort()).toEqual(facts.toSorted());
+
+    provider.reset();
+    const content = "My work laptop runs Fedora";
+    provider.steps = [[{ name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) }]];
+    const follow = sendRequest({ assistantId, text: `${content}.` });
+    const next = await complete(await prepareSendTurn(follow, actor), actor);
+    expect(provider.calls).toHaveLength(2);
+    expectProactiveFollowup("duplicate");
+    expect(memoryActivity(next.topicId, next.answer, actor).changes).toEqual([]);
+    expect(listMemories(assistantId, actor)).toEqual(saved);
+    expect(await assistantText(next.topicId, actor)).toBe("Hello");
+    const instructions = provider.calls[0]?.messages?.[0]?.content;
+    for (const fact of facts) expect(instructions).toContain(fact);
+    expect(instructions).toMatch(/all saved entries.*equivalent facts.*another language.*If unsure, skip/);
+    expect(instructions).not.toContain("博客");
+  });
+
+  it("allows edited self-reports, never pure regeneration, and corrects only the original entry", async () => {
+    const { assistantId, actor, topicId } = await seedChat(provider.baseUrl);
+    const content = "我默认用 pnpm";
+    const request = sendRequest({ assistantId, topicId, text: content });
+    const learn = { name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) };
+    await complete(await prepareSendTurn(request, actor), actor);
+    expect(provider.calls).toHaveLength(1); // The model ignored the tool: no extraction retry.
+    const regen = { topicId, messageId: request.request.message.id, defaultTopicTitle: "New topic", actorRole: "user" as const,
+      request: { providerConfigId: "cfg-local", modelId: "gpt-4o" } };
+    provider.reset();
+    provider.steps = [[learn]];
+    await complete(await prepareRegenerateTurn(regen, actor), actor);
+    expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
+    expect(listMemories(assistantId, actor)).toEqual([]);
+
+    provider.reset();
+    provider.steps = [[learn]];
+    const edit = sendRequest({ assistantId, topicId, text: `${content}。` }).request.message;
+    await complete(await prepareRegenerateTurn({ ...regen, request: { ...regen.request, edit } }, actor), actor);
+    const [saved] = listMemories(assistantId, actor);
+    if (!saved) throw new Error("missing edit write");
+    expect(saved.source?.messageId).toBe(edit.id);
+
+    provider.reset();
+    const update = { action: "update", memoryId: saved.id, content: "Bun" };
+    provider.steps = [[{ name: "learnMemory", arguments: JSON.stringify(update) }]];
+    const input = sendRequest({ assistantId, text: "我已经全面换成 Bun，不再用 pnpm" });
+    const corrected = await complete(await prepareSendTurn(input, actor), actor);
+    expect(provider.calls[0]?.tools?.at(-1)).toMatchObject({ function: {
+      name: "learnMemory", description: expect.stringMatching(/give memoryId.*names both old and new values.*send only the new value as content/),
+    } });
+    expectProactiveFollowup("changed");
+    const updated = "我默认用 Bun";
+    expect(listMemories(assistantId, actor)).toMatchObject([{ id: saved.id, content: updated, version: 2,
+      source: { messageId: input.request.message.id } }]);
+    const [receipt] = memoryActivity(corrected.topicId, corrected.answer, actor).changes;
+    if (!receipt) throw new Error("missing proactive update");
+    expect(receipt).toMatchObject({ action: "update", content: updated, status: "applied" });
+    undoMemory(assistantId, receipt.id, actor);
+    expect(listMemories(assistantId, actor)).toEqual([{ ...saved, version: 3 }]);
+  });
+
+  it("denies forged, late and fallback learning without breaking the answer or exposing private input", async () => {
+    const { assistantId, actor } = await seedChat(provider.baseUrl);
+    const content = "I prefer PRIVATE-pnpm";
+    const learn = { name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) };
+    for (const kind of ["invalid", "late", "fallback", "quote", "file", "opt-out", "disabled"]) {
+      provider.reset();
+      if (kind === "disabled") await updateAssistant(assistantId, { memoryEnabled: false }, actor);
+      if (kind === "fallback") provider.failures.set(1, { status: 422, error: { message: "This model does not support tools" } });
+      const files = kind === "file" ? [{
+        ...await upload(actor, { filename: "notes.txt", mediaType: "text/plain", data: content }), mediaType: "text/plain",
+      }] : [];
+      const text = kind === "quote" ? "Translate this" : kind === "file" ? "" : kind === "opt-out" ? `${content}, don't remember this` : content;
+      const request = sendRequest({ assistantId, text, files });
+      if (kind === "quote") request.request.message.parts.unshift({ type: "data-quote", data: { messageKey: "q", text: content, offset: 0 } });
+      provider.steps = kind === "invalid" ? [[
+        { name: "learnMemory", arguments: '{"action":"delete","memoryId":"PRIVATE-id"}' },
+        { name: "learnMemory", arguments: '{"action":"add","content":"I use PRIVATE-fabricated"}' },
+        { ...learn, name: "changeMemory" },
+      ]] : kind === "late" ? [[{ name: "searchHistory", arguments: "{}" }], [learn]] : kind === "disabled" ? [] : [[learn]];
+      const { topicId, answer, chunks } = await complete(await prepareSendTurn(request, actor), actor);
+      const initialTools = provider.calls[0]?.tools?.map((t) => t.function.name) ?? [];
+      expect(initialTools.includes("learnMemory")).toBe(["invalid", "late", "fallback"].includes(kind));
+      expect(initialTools).not.toContain("changeMemory");
+      if (kind === "invalid") expectProactiveFollowup("denied");
+      if (kind === "fallback") expect(provider.calls[1]?.tools).toBeUndefined();
+      expect(provider.calls.length, kind).toBe(kind === "disabled" ? 1 : kind === "late" || kind === "fallback" ? 3 : 2);
+      for (const call of provider.calls.slice(1)) expect(call.messages?.[0]?.content).not.toContain("learnMemory");
+      expect(listMemories(assistantId, actor)).toEqual([]);
+      expect(memoryActivity(topicId, answer, actor).changes).toEqual([]);
+      const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
+      expect(JSON.stringify([chunks, reply])).not.toContain("PRIVATE-");
+      expect(await assistantText(topicId, actor)).toBe("Hello");
+    }
+  });
+
+  it("keeps history read-only when the remaining budget cannot fit proactive guidance and its schema", async () => {
+    const { assistantId, actor } = await seedChat(provider.baseUrl, { model: { contextTokens: 3000 } });
+    const request = sendRequest({ assistantId, text: "我默认用 pnpm" });
+    await complete(await prepareSendTurn(request, actor), actor);
+    expect(provider.calls).toHaveLength(1);
+    expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
+    expect(JSON.stringify(provider.calls[0])).not.toMatch(/learnMemory|changeMemory/);
+  });
+
   it("commits once before disconnect; pure regenerate cannot change it, editing can, and undo is durable", async () => {
     const { assistantId, actor, topicId } = await seedChat(provider.baseUrl);
     const request = sendRequest({ assistantId, topicId, text: "记住，我用 npm" });
@@ -1379,6 +1637,8 @@ describe("generation execution: assistant memory", () => {
     expect(provider.calls).toHaveLength(2);
     expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toContain("changeMemory");
     expect(provider.calls[1]?.tools?.map((t) => t.function.name)).not.toContain("changeMemory");
+    expect(provider.calls[1]?.messages?.at(-1)?.content).toContain('"status":"changed"');
+    expectExplicitFollowup(provider.calls[1]?.messages?.[0]?.content);
     const [saved] = listMemories(assistantId, actor);
     if (!saved) throw new Error("write was not committed");
     expect(saved).toMatchObject({ content: "我用 npm", version: 1, source: { messageId } });
@@ -1467,11 +1727,11 @@ describe("generation execution: assistant memory", () => {
   it.each([0, 10])("retrieves outside a %i-message window, keeps web numbering and excludes private material from replay and sharing", async (limit) => {
     const seed = await seedChat(provider.baseUrl);
     const { assistantId, actor } = seed;
-    const other = await topicWithHistory(seed, [{ role: "user", text: "PRIVATE-lookup remote" }]);
+    const other = await topicWithHistory(seed, [{ role: "user", text: "PRIVATE-lookup remote package draft" }]);
     const [anchor] = await listTopicMessages({ topicId: other }, actor);
     if (!anchor) throw new Error("missing anchor");
     const topicId = await topicWithHistory(seed, [
-      { role: "user", text: "PRIVATE-lookup local" },
+      { role: "user", text: "PRIVATE-lookup local package draft" },
       ...Array.from({ length: 10 }, () => ({ role: "user" as const, text: "ordinary" })),
     ]);
     await updateAssistant(assistantId, { contextMessageLimit: limit }, actor);
@@ -1479,7 +1739,7 @@ describe("generation execution: assistant memory", () => {
     const request = sendRequest({ assistantId, topicId, text: "Upload plan?" });
     request.request.searchMode = "tool";
     provider.steps = [[
-      { id: "h", name: "searchHistory", arguments: '{"query":"PRIVATE-lookup"}' },
+      { id: "h", name: "searchHistory", arguments: '{"query":"draft package"}' },
       { id: "w", name: "searchWeb", arguments: '{"query":"upload"}' },
     ], [
       // Some compatible providers restart call IDs each step. The two tools
@@ -1505,12 +1765,14 @@ describe("generation execution: assistant memory", () => {
     expect(reply.parts).toContainEqual(expect.objectContaining({ type: "tool-searchWeb", output: expect.objectContaining({
       results: [expect.objectContaining({ num: 2, snippet: "public result" })],
     }) }));
-    expect(reply.parts).toContainEqual(expect.objectContaining({ type: "tool-readHistory" }));
+    expect(reply.parts).toContainEqual(expect.objectContaining({ type: "tool-searchHistory", toolCallId: "h", input: { query: "draft package" } }));
+    expect(reply.parts).toContainEqual(expect.objectContaining({ type: "tool-readHistory", input: {} }));
     expect(memoryActivity(topicId, answer, actor).sources).toHaveLength(2);
     expect(listMemories(assistantId, actor)).toEqual([]);
     const shared = buildShareMessages([reply], { includeAttachments: true });
     expect(shared[0]?.parts.map((p) => p.type)).toEqual(["tool-searchWeb", "tool-searchWeb", "text"]);
     expect(JSON.stringify(shared)).not.toContain(anchor.id);
+    expect(JSON.stringify(shared)).not.toContain("draft package");
 
     provider.reset();
     await updateAssistant(assistantId, { memoryEnabled: false, contextMessageLimit: null }, actor);
@@ -1520,7 +1782,7 @@ describe("generation execution: assistant memory", () => {
     await drainStream(subscribeToGeneration(next.entry).getReader());
     expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(["searchWeb", "fetchPage"]);
     const replay = JSON.stringify(provider.calls[0]?.messages);
-    expect(replay).not.toMatch(/searchHistory|readHistory|changeMemory|PRIVATE-lookup remote/);
+    expect(replay).not.toMatch(/searchHistory|readHistory|changeMemory|PRIVATE-lookup remote|draft package/);
     expect(replay).toContain("public result");
     expect(replay).toContain("Answer [1]");
     expect(replay).toContain("PRIVATE-lookup local");
@@ -1641,10 +1903,12 @@ describe("generation execution: assistant memory", () => {
     expect(listMemories(assistantId, actor)).toEqual([]);
   });
 
-  it.each([true, false])("never logs or persists an echoed preference on the first failure (memory enabled: %s)", async (memoryEnabled) => {
+  it.each([
+    [true, "changeMemory"], [false, "changeMemory"], [true, "learnMemory"], [false, "learnMemory"],
+  ] as const)("never logs or persists an echoed preference on the first failure (memory enabled: %s, %s)", async (memoryEnabled, tool) => {
     const { assistantId, actor } = await seedChat(provider.baseUrl);
     await updateAssistant(assistantId, { memoryEnabled }, actor);
-    const text = "Remember I prefer PRIVATE-no-leak";
+    const text = tool === "changeMemory" ? "Remember I prefer PRIVATE-no-leak" : "I prefer PRIVATE-no-leak";
     const request = sendRequest({ assistantId, text });
     request.request.searchMode = "tool";
     provider.failures.set(1, { status: 400, error: { message: text, param: "temperature" } });
@@ -1655,7 +1919,7 @@ describe("generation execution: assistant memory", () => {
       const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
       expect(provider.calls).toHaveLength(1);
       expect(provider.calls[0]?.tools?.map((t) => t.function.name) ?? []).toEqual(
-        memoryEnabled ? ["searchHistory", "readHistory", "changeMemory"] : [],
+        memoryEnabled ? ["searchHistory", "readHistory", tool] : [],
       );
       expect(reply?.metadata?.outcome).toBe("failed");
       expect(JSON.stringify([log.mock.calls, chunks, reply])).not.toContain("PRIVATE-no-leak");
@@ -1674,6 +1938,7 @@ describe("generation execution: assistant memory", () => {
     await drainStream(subscribeToGeneration(first.entry).getReader());
     expect(provider.calls[1]?.messages?.[0]?.content).not.toContain("Use changeMemory now");
     expect(provider.calls[2]?.messages?.at(-1)?.content).toContain("unavailable tool 'changeMemory'");
+    expectExplicitFollowup(provider.calls[2]?.messages?.[0]?.content);
     expect(listMemories(assistantId, actor)).toEqual([]);
     for (const kind of ["quote", "temporary", "disabled"]) {
       provider.reset();
