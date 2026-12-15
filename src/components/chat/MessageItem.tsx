@@ -14,7 +14,10 @@ import {
 import ImagePreviewDialog from "@/components/common/ImagePreviewDialog";
 import { Button } from "@/components/ui/button";
 import { SharedTooltip } from "@/components/ui/tooltip";
-import { classifyFile } from "@/lib/files/media-types";
+import { toast } from "@/components/ui/toast";
+import { useKnowledgeMutation } from "@/hooks/use-knowledge";
+import { apiErrorMessage } from "@/lib/api/error-message";
+import { classifyFile, fileIdFromUrl } from "@/lib/files/media-types";
 import { formatBytes } from "@/lib/files/format";
 import { isShareable } from "@/lib/share/content";
 import { DEFAULT_ASSISTANT_ICON } from "@/lib/schemas/assistant";
@@ -24,6 +27,7 @@ import type {
   ChatRequestPart,
   ChatUIMessage,
 } from "@/lib/schemas/chat";
+import { isKnowledgePart } from "@/lib/schemas/knowledge";
 import { isMemoryPart } from "@/lib/schemas/memory";
 import {
   translateLanguageNativeName,
@@ -51,6 +55,7 @@ const HIGHLIGHT_CLASS = {
 const SKIP_OFFSCREEN_CLASS =
   "[content-visibility:auto] [contain-intrinsic-block-size:auto_400px]";
 import FetchToolCall, { type FetchPageToolPart } from "./FetchToolCall";
+import KnowledgeToolCall from "./KnowledgeToolCall";
 import MemoryToolCall from "./MemoryToolCall";
 import MessageActions from "./MessageActions";
 import { MessageAvailabilityContext } from "./message-availability";
@@ -61,6 +66,7 @@ import ReasoningBlock from "./ReasoningBlock";
 import SearchToolCall, { type SearchWebToolPart } from "./SearchToolCall";
 import UserMessageEditor from "./UserMessageEditor";
 import { SHIMMER_TEXT_CLASS } from "./shimmer";
+import { toolPartFinished } from "./tool-part";
 import {
   collectCitationSources,
   type CitationSource,
@@ -81,6 +87,7 @@ type ContentBlock =
   | { kind: "text"; key: string; text: string }
   | { kind: "files"; key: string; parts: ChatFilePart[] }
   | { kind: "memory"; key: string; part: ToolUIPart }
+  | { kind: "knowledge"; key: string; parts: ToolUIPart[] }
   | { kind: "tool-searchWeb"; key: string; part: SearchWebToolPart }
   | { kind: "tool-fetchPage"; key: string; part: FetchPageToolPart };
 
@@ -93,6 +100,7 @@ const EXTERNAL_LINK_REL = "noreferrer noopener";
 
 type AttachmentCardProps = {
   part: FilePart;
+  messageId?: string;
   /** "Edit this image" (image parts only): stage the file as a composer
    * reference. Rendered as a thumbnail overlay button plus a preview-dialog
    * button, both invoking this handler. */
@@ -125,9 +133,10 @@ function shrinkLinkToRenderedImage(img: HTMLImageElement | null) {
 /** Attachment card: a thumbnail for images, a native player for
  * audio/video, a name card for everything else. Shared by user attachments
  * and generated images on assistant messages. */
-function AttachmentCard({ part, onEdit: onEditProp }: AttachmentCardProps) {
+function AttachmentCard({ part, messageId, onEdit: onEditProp }: AttachmentCardProps) {
   const t = useTranslations("Files");
-  const onEdit = use(MessageAvailabilityContext).canEditImage ? onEditProp : undefined;
+  const { canEditImage, canAddKnowledge, assistantId } = use(MessageAvailabilityContext);
+  const onEdit = canEditImage ? onEditProp : undefined;
   const [previewOpen, setPreviewOpen] = useState(false);
   const filename = part.filename ?? "";
   const category = classifyFile({ mediaType: part.mediaType, filename });
@@ -250,7 +259,33 @@ function AttachmentCard({ part, onEdit: onEditProp }: AttachmentCardProps) {
       </div>
     );
   }
-  return card;
+  const fileId = fileIdFromUrl(part.url);
+  if (!category || !messageId || !canAddKnowledge || !assistantId || !fileId) return card;
+  return (
+    <div className="flex max-w-full flex-col items-end">
+      {card}
+      <AddAttachment assistantId={assistantId} messageId={messageId} fileId={fileId} />
+    </div>
+  );
+}
+
+function AddAttachment({ assistantId, messageId, fileId }: {
+  assistantId: string; messageId: string; fileId: string;
+}) {
+  const t = useTranslations("Chat.Knowledge");
+  const tErrors = useTranslations("Errors");
+  const add = useKnowledgeMutation(assistantId);
+  function handleAdd() {
+    add.mutate({ messageId, fileId }, {
+      onSuccess: (entry) => toast.add({ type: "success", title: t("added"), description: entry ? t(entry.coverage) : undefined }),
+      onError: (error) => toast.add({ type: "error", title: apiErrorMessage(error, tErrors, "actions.addKnowledge") }),
+    });
+  }
+  return (
+    <Button type="button" size="sm" variant="link" disabled={add.isPending} className="h-10 md:h-7" onClick={handleAdd}>
+      {t(add.isPending ? "parsing" : "add")}
+    </Button>
+  );
 }
 
 /** Neutral placeholder for a user attachment the sharer withheld. */
@@ -273,22 +308,12 @@ function durationMsOf(part: object): number | undefined {
   return undefined;
 }
 
-/** True once a tool part has a final outcome (output or error) — i.e. the
- * tool stopped running and the model's next step has not started yet. */
-function toolPartFinished(part: SearchWebToolPart | FetchPageToolPart): boolean {
-  return (
-    part.state !== "input-streaming" &&
-    part.state !== "input-available" &&
-    part.state !== "approval-requested"
-  );
-}
-
 /**
  * Folds message parts into renderable blocks in part order: adjacent
  * reasoning parts collapse into one block (the previous single-block
- * behavior), adjacent images share one wrapping row, text renders as
- * Markdown, searchWeb/fetchPage tool calls render
- * as collapsible blocks; step-start and unknown parts render nothing.
+ * behavior), adjacent images share one wrapping row, and adjacent knowledge
+ * searches/reads share one card. Text renders as Markdown, other tools as
+ * individual cards; step-start and unknown parts render nothing.
  */
 function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
   const blocks: ContentBlock[] = [];
@@ -328,6 +353,13 @@ function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
         last.parts.push(part);
       } else {
         blocks.push({ kind: "files", key: `files-${index}`, parts: [part] });
+      }
+    } else if (isKnowledgePart(part)) {
+      const last = blocks.at(-1);
+      if (last?.kind === "knowledge") {
+        last.parts.push(part);
+      } else {
+        blocks.push({ kind: "knowledge", key: part.toolCallId, parts: [part] });
       }
     } else if (isMemoryPart(part)) {
       blocks.push({ kind: "memory", key: part.toolCallId, part });
@@ -563,6 +595,7 @@ function MessageItem({
   const showThinkingShimmer =
     streaming &&
     (lastBlock === undefined ||
+      (lastBlock.kind === "knowledge" && lastBlock.parts.every(toolPartFinished)) ||
       ((lastBlock.kind === "memory" || lastBlock.kind === "tool-searchWeb" ||
         lastBlock.kind === "tool-fetchPage") &&
         toolPartFinished(lastBlock.part)));
@@ -703,6 +736,7 @@ function MessageItem({
                   <AttachmentCard
                     key={`${part.url}-${index}`}
                     part={part}
+                    messageId={hideActions ? undefined : message.id}
                     onEdit={onEditImage}
                   />
                 ))}
@@ -774,6 +808,7 @@ function MessageItem({
                 <AttachmentCard
                   key={`${part.url}-${index}`}
                   part={part}
+                  messageId={hideActions ? undefined : message.id}
                   onEdit={onEditImage}
                 />
               ))}
@@ -815,6 +850,16 @@ function MessageItem({
                   not the row's reveal or collapse state. */}
               <Markdown key={message.id} text={block.text} citations={citations} />
             </div>
+          );
+        }
+        if (block.kind === "knowledge") {
+          return hideActions ? null : (
+            <KnowledgeToolCall
+              key={`${message.id}:${block.key}`}
+              messageId={message.id}
+              parts={block.parts}
+              streaming={streaming}
+            />
           );
         }
         if (block.kind === "memory") {

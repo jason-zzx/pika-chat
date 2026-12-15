@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { newId } from "@/lib/id";
 import type { ChatDataParts, ChatMetadata } from "@/lib/schemas/chat";
+import { isKnowledgeTool, knowledgeResultSchema } from "@/lib/schemas/knowledge";
 import { isMemoryTool, memoryResultSchema } from "@/lib/schemas/memory";
 
 const rejection = z.object({ error: z.object({
@@ -41,7 +42,7 @@ export function withMemoryFallback(
           return await doStream();
         } catch (error) {
           if (params.abortSignal?.aborted || !rejectsTools(error)) throw error;
-          const tools = params.tools?.filter((tool) => !isMemoryTool(tool.name));
+          const tools = params.tools?.filter((tool) => !isMemoryTool(tool.name) && !isKnowledgeTool(tool.name));
           if (!tools || tools.length === params.tools?.length) throw error;
           onFallback();
           try {
@@ -76,7 +77,7 @@ export function projectMemoryStream() {
   // scopes IDs to a step, but the live accumulator, cards and resume prefix
   // key by ID within the entire answer. Remap collisions on the UI side only;
   // first-step IDs must still match committed write receipts.
-  const calls = new Map<string, { step: number; id: string; private: boolean }>();
+  const calls = new Map<string, { step: number; id: string; private: boolean; knowledge: boolean }>();
   let step = 0;
   return new TransformStream<Chunk, Chunk>({
     transform(chunk, controller) {
@@ -87,13 +88,14 @@ export function projectMemoryStream() {
       }
       let call = calls.get(chunk.toolCallId);
       if ("toolName" in chunk && call?.step !== step) {
-        call = { step, id: call ? newId() : chunk.toolCallId, private: isMemoryTool(chunk.toolName) };
+        call = { step, id: call ? newId() : chunk.toolCallId, private: isMemoryTool(chunk.toolName), knowledge: isKnowledgeTool(chunk.toolName) };
         calls.set(chunk.toolCallId, call);
       }
       if (!call) return;
       if ("toolName" in chunk && isMemoryTool(chunk.toolName)) call.private = true;
+      if ("toolName" in chunk && isKnowledgeTool(chunk.toolName)) call.knowledge = true;
       const toolCallId = call.id;
-      if (!call.private) {
+      if (!call.private && !call.knowledge) {
         controller.enqueue({ ...chunk, toolCallId });
         return;
       }
@@ -112,7 +114,7 @@ export function projectMemoryStream() {
           controller.enqueue({ type, toolCallId, errorText: "failed" });
           break;
         case "tool-output-available":
-          controller.enqueue({ type, toolCallId, output: memoryResultSchema.safeParse(chunk.output).data ?? { status: "failed" } });
+          controller.enqueue({ type, toolCallId, output: (call.knowledge ? knowledgeResultSchema : memoryResultSchema).safeParse(chunk.output).data ?? { status: "failed" } });
           break;
       }
     },

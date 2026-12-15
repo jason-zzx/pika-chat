@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import { z } from "zod";
 
+import { knowledgePartTypes, knowledgeResultSchema } from "@/lib/schemas/knowledge";
 import { memoryPartTypes, memoryResultSchema } from "@/lib/schemas/memory";
 import {
   fetchPageToolOutputSchema,
@@ -161,6 +162,7 @@ export const chatRequestSchema = z.object({
   modelId: z.string().min(1),
   reasoningEffort: z.string().trim().min(1).optional(),
   searchMode: searchModeSchema.optional(),
+  temporaryKnowledge: z.boolean().optional(),
   image: imageGenerationParamsSchema.optional(),
   // Browser IANA zone; the server falls back to its own zone when unset.
   timeZone: z.string().trim().min(1).max(64).optional(),
@@ -177,6 +179,7 @@ export const regenerateMessageRequestSchema = z.object({
   modelId: z.string().min(1),
   reasoningEffort: z.string().trim().min(1).optional(),
   searchMode: searchModeSchema.optional(),
+  temporaryKnowledge: z.boolean().optional(),
   image: imageGenerationParamsSchema.optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
   // Edit-and-regenerate: the new user-message version to persist before
@@ -278,6 +281,7 @@ export const chatStoredPartSchema = z.union([
   }),
   chatToolSearchWebPartSchema,
   chatToolFetchPagePartSchema,
+  ...knowledgePartTypes.map((type) => toolPartSchema(type, z.object({}), knowledgeResultSchema)),
   ...memoryPartTypes.map((type) => toolPartSchema(type, z.object({}), memoryResultSchema)),
 ]);
 

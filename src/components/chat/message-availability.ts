@@ -9,6 +9,7 @@ export type MessageAvailability = {
   canEdit: boolean;
   canShare: boolean;
   canEditImage: boolean;
+  canAddKnowledge?: boolean;
   canTranslate: boolean;
   assistantId?: string;
   topicId?: string;

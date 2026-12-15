@@ -83,7 +83,8 @@ export type ChatGenerationInput = {
   /** Fixed selected-version history the model sees (assistant placeholder
    * excluded). */
   historyMessageIds: string[];
-  /** Missing disables private tools, including legacy queued turns. */
+  /** Grants are independent. Missing means disabled, including legacy queued turns. */
+  knowledgeEnabled?: boolean;
   memorySnapshot?: MemoryEntry[];
   /** User/edit message driving the turn (already persisted). */
   userMessageId?: string;

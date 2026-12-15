@@ -7,6 +7,7 @@ import { chatMessages, topics } from "@/server/db/schema";
 import { resetState, seedChat } from "@/test-utils/generation-harness";
 import { createAssistant } from "./assistant.service";
 import { readHistory, searchHistory, visibleMemorySources } from "./history-search.service";
+import { searchForActor } from "./search.service";
 import { createTopicForChat } from "./topic.service";
 
 const db = getDb();
@@ -62,6 +63,41 @@ it("scopes before limits, verifies FTS matches and respects frozen order, versio
   expect(JSON.stringify(plan)).toContain("message_search VIRTUAL TABLE INDEX");
 });
 
+it("matches the same keywords within one title or one message in sidebar and history search", async () => {
+  const { actor, topicId, assistantId } = await seedChat("http://localhost");
+  const scope = { topicId, assistantId, historyMessageIds: [] };
+  const notes = await createTopicForChat({ assistantId }, actor, "雾桥项目");
+  const titled = await createTopicForChat({ assistantId }, actor, "复验码见雾桥项目 plan-b");
+  insert(titled.id, "title", "title anchor");
+  insert(notes.id, "one", "雾桥项目");
+  insert(notes.id, "two", "复验码");
+  insert(notes.id, "literal", "雾桥项目 复验码 C 申请完成");
+  insert(notes.id, "joined", "雾桥项目复验码 C++ 申请 -> 完成");
+  insert(notes.id, "suffix", "雾桥项目 C ABC++");
+  insert(notes.id, "spaced", "雾桥项目的复验码 🛠️Plan B");
+  const late = "复验码见雾桥项目";
+  insert(notes.id, "reverse", "plan-b 雾桥项目" + "甲".repeat(4200) + late);
+
+  const check = async (query: string, ids: string[], title = false) => {
+    const site = await searchForActor(actor, query);
+    expect(site.topics.map((row) => row.id)).toEqual(title ? [titled.id] : []);
+    expect(site.messages.map((row) => row.messageId).sort()).toEqual(ids.toSorted());
+    const history = searchHistory(scope, actor, { query });
+    expect(history.map((row) => row.messageId).sort()).toEqual((title ? [...ids, "title"] : ids).toSorted());
+    return { site, history };
+  };
+  const query = "雾桥项目　 复验码 雾桥项目";
+  const { site, history } = await check(query, ["literal", "joined", "spaced", "reverse"], true);
+  expect(site.messages.find((hit) => hit.messageId === "reverse")?.snippet).toContain(late);
+  expect(history.find((hit) => hit.messageId === "reverse")?.text).toContain(late);
+  expect(readHistory(scope, actor, "reverse", query).find((hit) => hit.messageId === "reverse")?.text).toContain(late);
+  await check("雾桥项目 C++", ["joined"]);
+  await check("申请 -> 完成", ["joined"]);
+  await check("plan b", ["spaced", "reverse"], true);
+  await check('"plan b"', ["spaced"]);
+  await check('""', []);
+});
+
 it("finds recent topics and uses inclusive local dates over the 23-hour DST day", async () => {
   const { actor, topicId, assistantId } = await seedChat("http://localhost");
   const scope = { topicId, assistantId, historyMessageIds: ["before", "start", "end", "after"], timeZone: "America/New_York" };
@@ -71,6 +107,6 @@ it("finds recent topics and uses inclusive local dates over the 23-hour DST day"
   }
   const days = { from: "2026-03-08", to: "2026-03-08" };
   expect(searchHistory(scope, actor, days).map((hit) => hit.messageId)).toEqual(["end"]);
-  expect(searchHistory(scope, actor, { ...days, query: "DST" }).map((hit) => hit.messageId)).toEqual(["end", "start"]);
+  expect(searchHistory(scope, actor, { ...days, query: "event DST" }).map((hit) => hit.messageId)).toEqual(["end", "start"]);
   expect(searchHistory(scope, actor, {}).map((hit) => hit.messageId)).toEqual(["after"]);
 });

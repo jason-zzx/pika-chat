@@ -127,6 +127,35 @@ describe("SearchDialog", () => {
     expect(mockedSearch).toHaveBeenCalledWith("weekend");
   });
 
+  it("marks every visible keyword in the tight title window and snippet without duplicating overlaps", async () => {
+    const title = "雾桥项目" + "甲".repeat(60) + "复验码见雾桥项目";
+    mockedSearch.mockResolvedValue({
+      topics: FIXTURE.topics.map((topic) => ({ ...topic, title })),
+      messages: FIXTURE.messages.slice(0, 1).map((hit) => ({ ...hit, snippet: "雾桥项目的复验码，雾桥" })),
+    });
+    await openAndType("雾桥　 雾桥项目 复验码");
+    const rows = await screen.findAllByRole("option");
+    expect(rows.map((row) => Array.from(row.querySelectorAll("mark"), (mark) => mark.textContent)))
+      .toEqual([["复验码", "雾桥项目"], ["雾桥项目", "复验码", "雾桥"]]);
+    expect(rows[1]).toHaveTextContent("雾桥项目的复验码，雾桥");
+  });
+
+  it("marks substrings of titles, but only real word starts in message snippets", async () => {
+    mockedSearch.mockResolvedValue({
+      topics: FIXTURE.topics.map((topic) => ({ ...topic, title: "ABC++" })),
+      messages: FIXTURE.messages.slice(0, 1).map((hit) => ({ ...hit, snippet: "ABC++ 和 C++" })),
+    });
+    await openAndType("C++");
+    const rows = await screen.findAllByRole("option");
+    expect(rows.map((row) => row.querySelectorAll("mark").length)).toEqual([1, 1]);
+  });
+
+  it("marks a quoted phrase as a whole without its delimiters", async () => {
+    await openAndType('"Weekend hikes"');
+    const row = await screen.findByRole("option", { name: /Tell me about/ });
+    expect(Array.from(row.querySelectorAll("mark"), (mark) => mark.textContent)).toEqual(["weekend hikes"]);
+  });
+
   it("shows the empty state when nothing matches", async () => {
     mockedSearch.mockResolvedValue({ topics: [], messages: [] });
     await openAndType("zzz");

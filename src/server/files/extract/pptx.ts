@@ -1,5 +1,8 @@
 import "server-only";
 
+import { posix } from "node:path";
+
+import type { KnowledgeText } from "./knowledge";
 import { DOMParser } from "@xmldom/xmldom";
 import JSZip from "jszip";
 
@@ -8,7 +11,6 @@ import { errorMessage } from "./truncate";
 import type { ExtractionResult } from "./types";
 import { isZipContainer } from "./zip";
 
-const SLIDE_PREFIX = "ppt/slides/slide";
 const NOTES_PREFIX = "ppt/notesSlides/notesSlide";
 
 interface SlidePart {
@@ -16,30 +18,13 @@ interface SlidePart {
   entry: JSZip.JSZipObject;
 }
 
-/** `ppt/slides/slide12.xml` → 12; null for any other archive entry. */
-function pageNumber(name: string, prefix: string): number | null {
-  if (!name.startsWith(prefix)) {
-    return null;
-  }
-  const digits = /^(\d+)\.xml$/.exec(name.slice(prefix.length))?.[1];
-  return digits === undefined ? null : Number(digits);
-}
-
-/**
- * Slide (or notes) parts of one directory, ordered by page number. The archive
- * order is not trustworthy and a lexicographic sort would put `slide10.xml`
- * before `slide2.xml`.
- */
-function collectParts(zip: JSZip, prefix: string): SlidePart[] {
+/** Without a presentation order, sort slide filenames numerically so slide2 precedes slide10. */
+function fallbackSlides(zip: JSZip): SlidePart[] {
   const parts: SlidePart[] = [];
   for (const [name, entry] of Object.entries(zip.files)) {
-    if (entry.dir) {
-      continue;
-    }
-    const page = pageNumber(name, prefix);
-    if (page !== null) {
-      parts.push({ page, entry });
-    }
+    if (entry.dir) continue;
+    const page = /^ppt\/slides\/slide(\d+)\.xml$/.exec(name)?.[1];
+    if (page) parts.push({ page: Number(page), entry });
   }
   return parts.sort((left, right) => left.page - right.page);
 }
@@ -74,6 +59,48 @@ function partText(xml: string): string {
   return lines.join("\n");
 }
 
+// A slide's filename is a part id, not its position in the show. Resolve
+// both the presentation order and speaker notes through package relationships.
+async function relationships(zip: JSZip, owner: string, type: string) {
+  const dir = posix.dirname(owner);
+  const rels = zip.file(`${dir}/_rels/${posix.basename(owner)}.rels`);
+  const targets = new Map<string, string>();
+  if (!rels) return targets;
+  const xml = new DOMParser().parseFromString(await rels.async("string"), "text/xml");
+  for (const rel of Array.from(xml.getElementsByTagNameNS("*", "Relationship"))) {
+    const target = rel.getAttribute("Target");
+    const id = rel.getAttribute("Id");
+    if (target && id && rel.getAttribute("Type")?.endsWith(`/${type}`) && rel.getAttribute("TargetMode") !== "External") {
+      targets.set(id, posix.resolve("/", dir, target).slice(1));
+    }
+  }
+  return targets;
+}
+
+async function presentationParts(zip: JSZip, knowledge: KnowledgeText) {
+  const path = "ppt/presentation.xml";
+  const entry = zip.file(path);
+  if (!entry) return null;
+  const xml = new DOMParser().parseFromString(await entry.async("string"), "text/xml");
+  const list = xml.getElementsByTagNameNS("*", "sldIdLst")[0];
+  const targets = await relationships(zip, path, "slide");
+  if (!list || !targets.size) return null;
+  const seen = new Set<string>();
+  const parts: SlidePart[] = [];
+  for (const [index, slide] of Array.from(list.getElementsByTagNameNS("*", "sldId")).entries()) {
+    const id = Array.from(slide.attributes).find((attr) => attr.localName === "id" && attr.prefix)?.value;
+    const name = id && targets.get(id);
+    const entry = name && zip.file(name);
+    if (!entry || seen.has(entry.name)) {
+      knowledge.coverage = "missingSections";
+      continue;
+    }
+    seen.add(entry.name);
+    parts.push({ page: index + 1, entry });
+  }
+  return parts;
+}
+
 /**
  * pptx → per-slide Markdown with speaker notes. Slides are emitted in page
  * order as `## Slide N` sections; when `ppt/notesSlides/notesSlideN.xml`
@@ -83,51 +110,57 @@ function partText(xml: string): string {
  * deck; when nothing survives the failure is reported (`failed`) instead of
  * masquerading as a text-free document.
  */
-export async function extractPptx(buffer: Buffer): Promise<ExtractionResult> {
+export async function extractPptx(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
   if (!isZipContainer(buffer)) {
     return extractionFailure("not a pptx (zip) container");
   }
 
   let zip: JSZip;
+  let order: SlidePart[] | null;
   try {
     zip = await JSZip.loadAsync(buffer);
+    order = knowledge ? await presentationParts(zip, knowledge) : null;
   } catch (error) {
     return extractionFailure(errorMessage(error));
   }
+  if (knowledge && !order) {
+    knowledge.coverage = "missingSections";
+  }
 
   const errors: unknown[] = [];
-  const notes = new Map<number, string>();
-  for (const part of collectParts(zip, NOTES_PREFIX)) {
-    try {
-      const text = partText(await part.entry.async("string"));
-      if (text.length > 0) {
-        notes.set(part.page, text);
-      }
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-
   const sections: string[] = [];
-  for (const part of collectParts(zip, SLIDE_PREFIX)) {
+  const notes = new Set<string>();
+  for (const part of order ?? fallbackSlides(zip)) {
+    const blocks: string[] = [];
     try {
       const body = partText(await part.entry.async("string"));
-      const note = notes.get(part.page) ?? "";
-      if (body.length === 0 && note.length === 0) {
-        continue;
-      }
-      const blocks = [`## Slide ${part.page}`];
-      if (body.length > 0) {
-        blocks.push(body);
-      }
-      if (note.length > 0) {
-        blocks.push(`Notes:\n${note}`);
-      }
-      sections.push(blocks.join("\n\n"));
+      if (body) blocks.push(body);
     } catch (error) {
       errors.push(error);
     }
+    try {
+      const target = knowledge
+        ? (await relationships(zip, part.entry.name, "notesSlide")).values().next().value
+        : `${NOTES_PREFIX}${part.page}.xml`;
+      if (target && !notes.has(target)) {
+        notes.add(target);
+        const entry = zip.file(target);
+        if (entry) {
+          const note = partText(await entry.async("string"));
+          if (note) blocks.push(knowledge ? note : `Notes:\n${note}`);
+        } else if (knowledge) knowledge.coverage = "missingSections";
+      }
+    } catch (error) {
+      errors.push(error);
+    }
+    if (!blocks.length) continue;
+    knowledge?.add(blocks.join("\n\n"), order ? { slide: part.page } : undefined);
+    sections.push([`## Slide ${part.page}`, ...blocks].join("\n\n"));
+    if (knowledge?.tooLong) break;
   }
-
+  if (knowledge && errors.length) knowledge.coverage = "missingSections";
+  if (knowledge && !sections.length && knowledge.coverage === "missingSections" && !knowledge.tooLong) {
+    return extractionFailure("missing presentation parts");
+  }
   return extractionResult(sections, errors);
 }

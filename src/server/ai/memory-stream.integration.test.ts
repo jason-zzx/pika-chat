@@ -14,7 +14,7 @@ const unsupported = { status: 400, error: { message: "This model does not suppor
 afterAll(() => provider.close());
 beforeEach(() => { provider.reset(); });
 
-async function run(options: { builtin?: boolean; web?: boolean; signal?: AbortSignal } = {}) {
+async function run(options: { builtin?: boolean; web?: boolean; signal?: AbortSignal; knowledge?: boolean } = {}) {
   const model = createLanguageModel({
     apiFormat: "openai-compatible", name: "local", baseUrl: provider.baseUrl, apiKey: "",
   }, "gpt-4o", { builtinSearch: options.builtin });
@@ -23,7 +23,14 @@ async function run(options: { builtin?: boolean; web?: boolean; signal?: AbortSi
     inputSchema: z.object({ query: z.string() }),
     execute: async ({ query }) => ({ status: "found", messageIds: ["source-id"], text: `PRIVATE-BODY-${query}` }),
   });
-  const tools: ToolSet = { searchHistory, ...(options.web ? { searchWeb: searchHistory } : {}) };
+  const searchKnowledge = tool({
+    inputSchema: z.object({ query: z.string() }),
+    execute: ({ query }) => ({ status: "found", anchors: [{ documentId: "doc", start: 5, length: 1 }],
+      model: { filename: "PRIVATE-FILE", text: `PRIVATE-BODY-${query}` } }),
+  });
+  const tools: ToolSet = {
+    searchHistory, ...(options.web ? { searchWeb: searchHistory } : {}), ...(options.knowledge ? { searchKnowledge } : {}),
+  };
   const result = streamText({
     model: withMemoryFallback(model, "STATIC", () => { fallback = true; }),
     prompt: "hello", instructions: "STATIC + TOOL GUIDANCE", tools, ...toolTurnStepSettings(),
@@ -77,14 +84,20 @@ it("keeps parallel private inputs, results and errors out of UI, checkpoints and
   provider.steps = [[
     { name: "searchHistory", arguments: '{"query":"PRIVATE-INPUT"}' },
     { name: "searchHistory", arguments: '{"query":{"bad":"PRIVATE-ERROR"}}' },
+    { name: "searchKnowledge", arguments: '{"query":"PRIVATE-KEYWORD"}' },
+    { name: "searchKnowledge", arguments: '{"query":{"bad":"PRIVATE-DOCUMENT-ERROR"}}' },
   ]];
   provider.failures.set(2, unsupported);
-  const { chunks, fallback } = await run();
+  const { chunks, fallback } = await run({ knowledge: true });
   expect(fallback).toBe(false);
   expect(provider.calls).toHaveLength(2);
   expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-PRIVATE-INPUT");
   expect(JSON.stringify(chunks)).not.toContain("PRIVATE-");
   expect(JSON.stringify(chunks)).toContain("source-id");
+  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-PRIVATE-KEYWORD");
+  expect(chunks).toContainEqual(expect.objectContaining({ type: "tool-output-available", output: {
+    status: "found", anchors: [{ documentId: "doc", start: 5, length: 1 }],
+  } }));
   const state = createLiveStreamState({ generationId: "g", assistantMessageId: "a", userId: "u", topicId: "t" });
   for (const chunk of chunks) {
     applyChunk(state, chunk);

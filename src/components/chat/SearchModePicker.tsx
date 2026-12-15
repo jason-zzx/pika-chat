@@ -64,7 +64,7 @@ function serverSnapshot(): SearchMode {
   return SERVER_SNAPSHOT;
 }
 
-export type MemoryToggle = {
+export type AssistantToolToggle = {
   enabled: boolean;
   temporary: boolean;
   onChange?: (enabled: boolean) => void;
@@ -72,13 +72,17 @@ export type MemoryToggle = {
 
 type SearchModePickerProps = {
   disabled?: boolean;
-  memory?: MemoryToggle;
+  memory?: AssistantToolToggle;
+  knowledge?: AssistantToolToggle;
 };
 
 export default function SearchModePicker({
   disabled = false,
   memory,
+  knowledge,
 }: SearchModePickerProps) {
+  const knowledgeId = useId();
+  const tKnowledge = useTranslations("Chat.Knowledge");
   const memoryId = useId();
   const tMemory = useTranslations("Chat.Memory");
   const t = useTranslations("Chat.Pickers");
@@ -124,24 +128,24 @@ export default function SearchModePicker({
         <WrenchIcon aria-hidden="true" className="text-icon" />
       </SharedTooltip>
       <ComposerPickerContent className="w-80 gap-1">
-        <label
-          htmlFor={memoryId}
-          className="flex items-center gap-3 border-b px-2.5 py-2 md:px-2"
-        >
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-base font-medium md:text-sm">{tMemory("memory")}</span>
-            <span className="text-sm text-muted-foreground md:text-xs">
-              {memory?.temporary ? tMemory("temporary") : tMemory("memoryHint")}
+        {[
+          {
+            id: memoryId, label: tMemory("memory"), hint: tMemory(memory?.temporary ? "temporary" : "memoryHint"),
+            checked: Boolean(memory?.enabled && !memory.temporary), onChange: memory?.temporary ? undefined : memory?.onChange,
+          },
+          {
+            id: knowledgeId, label: tKnowledge("title"), hint: tKnowledge(knowledge?.temporary ? "temporary" : "hint"),
+            checked: Boolean(knowledge?.enabled), onChange: knowledge?.onChange,
+          },
+        ].map(({ id, label, hint, checked, onChange }) => (
+          <label key={id} htmlFor={id} className="flex items-center gap-3 border-b px-2.5 py-2 md:px-2">
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="text-base font-medium md:text-sm">{label}</span>
+              <span className="text-sm text-muted-foreground md:text-xs">{hint}</span>
             </span>
-          </span>
-          <Switch
-            id={memoryId}
-            aria-label={tMemory("memory")}
-            checked={Boolean(memory?.enabled && !memory.temporary)}
-            disabled={disabled || memory?.temporary || !memory?.onChange}
-            onCheckedChange={memory?.onChange}
-          />
-        </label>
+            <Switch id={id} aria-label={label} checked={checked} disabled={disabled || !onChange} onCheckedChange={onChange} />
+          </label>
+        ))}
         <p className="px-2.5 pt-1.5 text-sm font-medium text-muted-foreground md:px-2 md:text-xs">
           {tMemory("web")}
         </p>

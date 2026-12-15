@@ -27,6 +27,7 @@ import { z } from "zod";
 
 import AssistantEditorDialog from "@/components/assistant/AssistantEditorDialog";
 import DeleteAssistantDialog from "@/components/assistant/DeleteAssistantDialog";
+import KnowledgeManager from "@/components/assistant/KnowledgeManager";
 import MemoryManager from "@/components/assistant/MemoryManager";
 import SidebarSearch from "@/components/assistant/SidebarSearch";
 import { readConversationZip } from "@/components/share/import-zip";
@@ -649,6 +650,9 @@ function AssistantPane({
                 assistantId={assistant.id}
                 onNavigate={() => setOpenMobile(false)}
               />
+            </SidebarMenuItem>
+            <SidebarMenuItem className="min-w-0">
+              <KnowledgeManager key={assistant.id} assistantId={assistant.id} />
             </SidebarMenuItem>
             <SidebarMenuItem className="min-w-0 overflow-hidden">
               <SidebarMenuButton

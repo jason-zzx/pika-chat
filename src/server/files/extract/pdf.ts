@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { KnowledgeText } from "./knowledge";
 import { getDocumentProxy } from "unpdf";
 
 import { MAX_EXTRACTED_CHARS } from "@/lib/files/constants";
@@ -28,13 +29,13 @@ let queue: Promise<unknown> = Promise.resolve();
  * pure-JS paths alike) from `__pikaPdfInflateBudget` and throws when it runs
  * out; pdf.js may swallow that throw, so the budget is checked afterwards.
  */
-export function extractPdf(buffer: Buffer): Promise<ExtractionResult> {
-  const result = queue.then(() => extractPdfBounded(buffer));
+export function extractPdf(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
+  const result = queue.then(() => extractPdfBounded(buffer, knowledge));
   queue = result;
   return result;
 }
 
-async function extractPdfBounded(buffer: Buffer): Promise<ExtractionResult> {
+async function extractPdfBounded(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
   globalThis.__pikaPdfInflateBudget = PDF_INFLATE_BUDGET_BYTES;
   const parts: string[] = [];
   let failure: unknown = null;
@@ -53,13 +54,15 @@ async function extractPdfBounded(buffer: Buffer): Promise<ExtractionResult> {
           .map((item) => item.str + (item.hasEOL ? "\n" : ""))
           .join("")
           .trim();
+        knowledge?.add(page, { page: pageNumber });
+        if (knowledge?.tooLong) break;
         if (page.length === 0) {
           continue;
         }
         length += page.length + (parts.length > 0 ? 2 : 0);
         parts.push(page);
         // The text is truncated at the limit anyway; later pages cannot change it.
-        if (length > MAX_EXTRACTED_CHARS) {
+        if (!knowledge && length > MAX_EXTRACTED_CHARS) {
           break;
         }
       }

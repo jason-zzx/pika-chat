@@ -29,6 +29,7 @@ import {
 } from "@/test-utils/render-with-intl";
 
 import ChatView from "./ChatView";
+import type { AssistantToolToggle } from "./SearchModePicker";
 import { acquireChat, noteSendStarted, resetChatPool } from "./chat-pool";
 
 const nav = vi.hoisted(() => ({
@@ -59,6 +60,8 @@ const composerProps = vi.hoisted(() => ({
   latest: undefined as
     | {
         draftKey?: string;
+        knowledge?: AssistantToolToggle;
+        memory?: AssistantToolToggle;
         showAssistantPicker?: boolean;
         canSend?: boolean;
         inFlight?: boolean;
@@ -2239,6 +2242,34 @@ describe("ChatView temporary chat", () => {
     expect(useComposerStore.getState().drafts["temp-draft:a1"]).toBeUndefined();
   });
 
+  it.each(["leave", "assistant"])("forgets a grant on %s before the first data-topic", (exit) => {
+    const view = renderChatView({ assistantId: "a1" });
+    const toggle = () => fireEvent.click(screen.getByRole("button", { name: "Temporary" }));
+    toggle();
+    expect(composerProps.latest?.knowledge).toMatchObject({ temporary: true, enabled: false });
+    act(() => composerProps.latest?.knowledge?.onChange?.(true));
+    expect(composerProps.latest?.knowledge?.enabled).toBe(true);
+    expect(composerProps.latest?.memory?.onChange).toBeUndefined();
+    act(() => {
+      useComposerStore.getState().setPickedModel({ configId: "c1", modelId: "m1" });
+      typeDraft("look it up");
+    });
+    act(() => composerProps.latest?.onSend?.());
+    expect(captured.sendMessage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      body: expect.objectContaining({ temporary: true, temporaryKnowledge: true }),
+    }));
+    if (exit === "leave") {
+      act(() => useTemporaryTopicStore.getState().requestLeaveTemporaryTopic());
+    } else {
+      for (const id of ["a2", "a1"]) {
+        view.rerender(wrapWithIntl(<QueryClientProvider client={view.client}><ChatView assistantId={id} /></QueryClientProvider>));
+      }
+    }
+    expect(composerProps.latest?.knowledge?.temporary).toBe(false);
+    toggle();
+    expect(composerProps.latest?.knowledge).toMatchObject({ temporary: true, enabled: false });
+  });
+
   it("sends temporary: true, keeps the draft URL across turns, and exits back to a clean draft via the header toggle", () => {
     const replaceStateSpy = vi.spyOn(window.history, "replaceState");
     const client = new QueryClient({
@@ -2256,6 +2287,7 @@ describe("ChatView temporary chat", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Temporary" }));
     act(() => {
+      composerProps.latest?.knowledge?.onChange?.(true);
       typeDraft("hello temp");
     });
     act(() => {
@@ -2270,6 +2302,7 @@ describe("ChatView temporary chat", () => {
         body: expect.objectContaining({
           assistantId: "a1",
           temporary: true,
+          temporaryKnowledge: true,
         }),
       }),
     );
@@ -2283,6 +2316,7 @@ describe("ChatView temporary chat", () => {
 
     expect(replaceStateSpy).not.toHaveBeenCalled();
     expect(useTemporaryTopicStore.getState().temporaryTopicId).toBe("t-temp");
+    expect(composerProps.latest?.knowledge).toMatchObject({ temporary: true, enabled: true });
     const toggle = screen.getByRole("button", { name: "Temporary" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(
@@ -2307,6 +2341,16 @@ describe("ChatView temporary chat", () => {
       });
     });
     expect(replaceStateSpy).not.toHaveBeenCalled();
+
+    expect(captured.sendMessage).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      body: expect.objectContaining({ topicId: "t-temp", temporaryKnowledge: true }),
+    }));
+    act(() => composerProps.latest?.knowledge?.onChange?.(false));
+    act(() => typeDraft("without documents"));
+    act(() => composerProps.latest?.onSend?.());
+    expect(captured.sendMessage).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      body: expect.not.objectContaining({ temporaryKnowledge: expect.anything() }),
+    }));
 
     // Clicking the active toggle exits the temporary chat and resets to a normal draft.
     fireEvent.click(toggle);

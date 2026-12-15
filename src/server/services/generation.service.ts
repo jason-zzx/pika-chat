@@ -23,6 +23,7 @@ import {
   topics,
   type ChatGenerationInput,
 } from "@/server/db/schema";
+import { hasKnowledge } from "@/server/services/knowledge.service";
 import { memorySnapshot, withCommittedChanges } from "@/server/services/memory.service";
 import { consumeGuestModelTurnQuota } from "@/server/services/demo-usage.service";
 import { insertWithShortId } from "@/server/db/short-id-insert";
@@ -82,6 +83,7 @@ export type PreparedTurn = {
   defaultTopicTitle: string;
   /** Send only: create the fresh topic as a temporary chat. */
   temporary?: boolean;
+  temporaryKnowledge?: boolean;
   /** Whether the turn may generate a title (topic still sentinel-titled). */
   titleCandidate: boolean;
   /** Actor role captured at admission so the background turn resolves the
@@ -440,6 +442,7 @@ async function acceptTurn(
             summaryUpToMessageId: topics.summaryUpToMessageId,
             temporary: topics.temporary,
             memoryEnabled: assistants.memoryEnabled,
+            knowledgeEnabled: assistants.knowledgeEnabled,
           })
           .from(topics)
           .innerJoin(assistants, eq(assistants.id, topics.assistantId))
@@ -481,6 +484,10 @@ async function acceptTurn(
           }
         }
 
+        const mayRead = settings.temporary ? prepared.temporaryKnowledge === true : settings.knowledgeEnabled;
+        if (!prepared.isImage && mayRead && hasKnowledge(tx, prepared.assistantId, actor)) {
+          input.knowledgeEnabled = true;
+        }
         if (!prepared.isImage && !settings.temporary && settings.memoryEnabled) {
           input.memorySnapshot = memorySnapshot(tx, prepared.assistantId, actor);
         }

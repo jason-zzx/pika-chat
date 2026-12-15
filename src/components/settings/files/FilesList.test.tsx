@@ -93,7 +93,7 @@ describe("FilesList", () => {
     fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
     fireEvent.mouseEnter(trigger);
     expect(
-      await screen.findByText("Still used by a message, so it cannot be deleted.", {
+      await screen.findByText("Still used by a message, share or knowledge base, so it cannot be deleted.", {
         selector: "[data-slot=tooltip-content]",
       }),
     ).toBeInTheDocument();

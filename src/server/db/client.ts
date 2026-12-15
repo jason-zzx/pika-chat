@@ -36,6 +36,7 @@ export function openSqlite(path: string): Database.Database {
   sqlite.function("casefold", { deterministic: true }, (text: string | null) =>
     text === null ? null : text.toLowerCase(),
   );
+  sqlite.function("split_cjk", { deterministic: true }, splitCjk);
   sqlite.function("search_index_text", { deterministic: true }, (parts: string) =>
     splitCjk(searchableText(JSON.parse(parts))),
   );

@@ -303,17 +303,21 @@ export function classifyFile(input: {
  * extension as well as by media type — as are audio/video, whose media types
  * browsers leave blank often enough that a type-only list would hide them.
  */
-export const SUPPORTED_FILE_ACCEPT: string = [
-  ...IMAGE_MEDIA_TYPES,
+export const DOCUMENT_FILE_ACCEPT: string = [
   PDF_MEDIA_TYPE,
   ...OFFICE_MEDIA_TYPES,
   EPUB_MEDIA_TYPE,
-  ...AUDIO_MEDIA_TYPES,
-  ...VIDEO_MEDIA_TYPES,
   ...TEXT_FILE_EXTENSIONS.map((extension) => `.${extension}`),
-  ...Object.keys(AV_EXTENSION_MEDIA_TYPES).map((extension) => `.${extension}`),
   ".pptx",
   ".epub",
+].join(",");
+
+export const SUPPORTED_FILE_ACCEPT: string = [
+  ...IMAGE_MEDIA_TYPES,
+  DOCUMENT_FILE_ACCEPT,
+  ...AUDIO_MEDIA_TYPES,
+  ...VIDEO_MEDIA_TYPES,
+  ...Object.keys(AV_EXTENSION_MEDIA_TYPES).map((extension) => `.${extension}`),
 ].join(",");
 
 /**

@@ -13,6 +13,7 @@ export const assistantSchema = z.object({
   topP: z.number().nullable(),
   contextMessageLimit: z.number().int().nullable(),
   memoryEnabled: z.boolean(),
+  knowledgeEnabled: z.boolean(),
   topicCount: z.number().int(),
 });
 export type Assistant = z.infer<typeof assistantSchema>;
@@ -37,5 +38,6 @@ export type CreateAssistantInput = z.infer<typeof createAssistantSchema>;
 
 export const updateAssistantSchema = createAssistantSchema.partial().extend({
   memoryEnabled: z.boolean().optional(),
+  knowledgeEnabled: z.boolean().optional(),
 });
 export type UpdateAssistantInput = z.infer<typeof updateAssistantSchema>;

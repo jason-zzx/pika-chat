@@ -39,6 +39,7 @@ import { getDb, type DbExecutor } from "@/server/db/client";
 import {
   chatMessages,
   files,
+  knowledgeDocuments,
   messageFileRefs,
   shareFileRefs,
 } from "@/server/db/schema";
@@ -204,20 +205,30 @@ function isObjectMissing(error: unknown): boolean {
  * sweep to retry instead of a row pointing at nothing.
  */
 async function removeFileOrHold(
-  file: Pick<FileRecord, "id" | "storageKey" | "createdAt">,
+  file: Pick<FileRecord, "id" | "storageKey" | "createdAt" | "uploadState">,
 ): Promise<boolean> {
+  // Claim the unreferenced row before awaiting object storage. An in-flight
+  // parse must not publish the file between the reference check and DELETE.
+  const db = getDb();
+  const claimed = db.update(files).set({ uploadState: "cancelled", updatedAt: new Date() })
+    .where(and(eq(files.id, file.id), eq(files.uploadState, file.uploadState), not(fileReferencedSql()))).run();
+  if (!claimed.changes) return false;
   if (
     isS3DirectAccessEnabled() &&
     Date.now() - file.createdAt.getTime() < PRESIGN_EXPIRES_SEC * 1000
   ) {
-    await getDb()
-      .update(files)
-      .set({ uploadState: "cancelled", updatedAt: new Date() })
-      .where(eq(files.id, file.id));
     return false;
   }
-  await getFileStorage().delete(file.storageKey);
-  await getDb().delete(files).where(eq(files.id, file.id));
+  try {
+    await getFileStorage().delete(file.storageKey);
+  } catch (error) {
+    // Outside the policy hold, leaving a failed delete cancelled hides the
+    // file, releases its quota and makes a second DELETE a no-op.
+    db.update(files).set({ uploadState: file.uploadState, updatedAt: new Date() })
+      .where(and(eq(files.id, file.id), eq(files.uploadState, "cancelled"))).run();
+    throw error;
+  }
+  db.delete(files).where(eq(files.id, file.id)).run();
   return true;
 }
 
@@ -651,14 +662,16 @@ export async function resolveOwnedFileParts(
 }
 
 /**
- * EXISTS over `message_file_refs` / `share_file_refs` for the list's in-use
- * badge and the orphan sweep: true when a persisted message or a public share
- * still points at this row's file id.
+ * Single attachment-lifetime predicate for the list, sweep, deletion and
+ * admission of previously unreferenced uploads to an assistant library.
  */
-function referencedByMessageSql(): SQL<boolean> {
+export function fileReferencedSql(): SQL<boolean> {
   return sql`(exists (
     select 1 from ${messageFileRefs}
     where ${eq(messageFileRefs.fileId, files.id)}
+  ) or exists (
+    select 1 from ${knowledgeDocuments}
+    where ${eq(knowledgeDocuments.fileId, files.id)}
   ) or exists (
     select 1 from ${shareFileRefs}
     where ${eq(shareFileRefs.fileId, files.id)}
@@ -720,7 +733,7 @@ export async function listFilesForActor(
         sizeBytes: files.sizeBytes,
         extractionStatus: files.extractionStatus,
         createdAt: files.createdAt,
-        referenced: referencedByMessageSql(),
+        referenced: fileReferencedSql(),
       })
       .from(files)
       .where(where)
@@ -755,15 +768,15 @@ export async function listFilesForActor(
 }
 
 /**
- * True when any persisted message or share still references the attachment.
+ * True when any message, share or knowledge document still references the attachment.
  * Not scoped to the owner: a file referenced by anyone must survive until that
- * reference is gone. Reuses {@link referencedByMessageSql}, the same predicate
+ * reference is gone. Reuses {@link fileReferencedSql}, the same predicate
  * as the list badge and the orphan sweep.
  */
 function isFileReferenced(fileId: string): boolean {
   return (
     getDb()
-      .select({ referenced: referencedByMessageSql() })
+      .select({ referenced: fileReferencedSql() })
       .from(files)
       .where(eq(files.id, fileId))
       .get()?.referenced === true
@@ -803,10 +816,8 @@ export async function deleteFile(id: string, actor: Actor): Promise<void> {
 }
 
 /**
- * Best-effort cascade cleanup after messages or shares are deleted: drops
- * each id that is owned by the actor and no longer referenced by any message
- * or share. Never throws — the deletion has already committed, and a leftover
- * row is reclaimed later by `sweepOrphanFiles`.
+ * Best-effort cleanup of the actor's files after their last reference is removed.
+ * Never throws — the deletion has committed; `sweepOrphanFiles` reclaims leftovers.
  */
 export async function deleteFilesIfUnreferenced(
   ids: string[],
@@ -824,16 +835,14 @@ export async function deleteFilesIfUnreferenced(
           id: files.id,
           storageKey: files.storageKey,
           createdAt: files.createdAt,
+          uploadState: files.uploadState,
           providerReferences: files.providerReferences,
         })
         .from(files)
         .where(and(eq(files.id, id), eq(files.userId, actor.userId)))
         .limit(1);
       const row = rows[0];
-      if (!row || isFileReferenced(id)) {
-        continue;
-      }
-      if (!(await removeFileOrHold(row))) {
+      if (!row || !(await removeFileOrHold(row))) {
         continue;
       }
       logger.info(
@@ -866,6 +875,8 @@ export async function sweepOrphanFiles(actor: Actor): Promise<void> {
       .select({
         id: files.id,
         storageKey: files.storageKey,
+        createdAt: files.createdAt,
+        uploadState: files.uploadState,
         providerReferences: files.providerReferences,
       })
       .from(files)
@@ -879,14 +890,13 @@ export async function sweepOrphanFiles(actor: Actor): Promise<void> {
               lt(files.createdAt, cancelledCutoff),
             ),
           ),
-          not(referencedByMessageSql()),
+          not(fileReferencedSql()),
         ),
       );
 
     for (const row of rows) {
       try {
-        await getFileStorage().delete(row.storageKey);
-        await db.delete(files).where(eq(files.id, row.id));
+        if (!(await removeFileOrHold(row))) continue;
         logger.info(
           { userId: actor.userId, fileId: row.id },
           "orphan attachment swept",

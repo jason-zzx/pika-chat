@@ -168,7 +168,7 @@ describe("FilesScreen", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     expect(
-      await screen.findByText("This file is still used by a message"),
+      await screen.findByText("This file is still used by a message, share or knowledge base"),
     ).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });

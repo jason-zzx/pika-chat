@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { KnowledgeText } from "./knowledge";
 import mammoth from "mammoth";
 import { NodeHtmlMarkdown } from "node-html-markdown";
 import * as XLSX from "xlsx";
@@ -51,7 +52,7 @@ function officeFormat(
 
 const OFFICE_EXTRACTORS: Record<
   OfficeFormat,
-  (buffer: Buffer) => ExtractionResult | Promise<ExtractionResult>
+  (buffer: Buffer, knowledge?: KnowledgeText) => ExtractionResult | Promise<ExtractionResult>
 > = {
   docx: extractDocx,
   xlsx: extractXlsx,
@@ -62,10 +63,11 @@ export async function extractOffice(
   buffer: Buffer,
   mediaType: string,
   filename = "",
+  knowledge?: KnowledgeText,
 ): Promise<ExtractionResult> {
   const format = officeFormat(mediaType, filename);
   if (format !== null) {
-    return OFFICE_EXTRACTORS[format](buffer);
+    return OFFICE_EXTRACTORS[format](buffer, knowledge);
   }
   return {
     status: "failed",
@@ -85,7 +87,7 @@ export async function extractOffice(
  * `convertToMarkdown` is deprecated and untyped, so it is deliberately not
  * used.
  */
-async function extractDocx(buffer: Buffer): Promise<ExtractionResult> {
+async function extractDocx(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
   try {
     const { value } = await mammoth.convertToHtml({ buffer });
     if (value.trim().length === 0) {
@@ -95,6 +97,7 @@ async function extractDocx(buffer: Buffer): Promise<ExtractionResult> {
     if (markdown.length === 0) {
       return { status: "empty", text: "", truncated: false };
     }
+    knowledge?.add(markdown, "markdown");
     const { text, truncated } = truncateText(markdown);
     return { status: "ok", text, truncated };
   } catch (error) {
@@ -112,23 +115,26 @@ async function extractDocx(buffer: Buffer): Promise<ExtractionResult> {
  * model needs without pulling in a markdown table writer, and survives ragged
  * rows that a markdown table would mangle.
  */
-function workbookToText(workbook: XLSX.WorkBook): string {
+function workbookToText(workbook: XLSX.WorkBook, knowledge?: KnowledgeText): string {
   const sections: string[] = [];
   for (const name of workbook.SheetNames) {
     const sheet = workbook.Sheets[name];
     if (!sheet) {
+      if (knowledge) knowledge.coverage = "missingSections";
       continue;
     }
     const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
     if (csv.length === 0) {
       continue;
     }
+    knowledge?.add(csv, { sheet: name });
+    if (knowledge?.tooLong) break;
     sections.push(`## ${name}\n\n${csv}`);
   }
   return sections.join("\n\n");
 }
 
-function extractXlsx(buffer: Buffer): ExtractionResult {
+function extractXlsx(buffer: Buffer, knowledge?: KnowledgeText): ExtractionResult {
   // SheetJS happily parses arbitrary bytes as a text/CSV sheet, so a corrupt
   // file would otherwise look like a successful extraction. Real .xlsx files
   // are ZIP containers; reject anything that isn't one.
@@ -142,7 +148,7 @@ function extractXlsx(buffer: Buffer): ExtractionResult {
   }
   try {
     const workbook = XLSX.read(buffer, { type: "buffer" });
-    const joined = workbookToText(workbook);
+    const joined = workbookToText(workbook, knowledge);
     if (joined.length === 0) {
       return { status: "empty", text: "", truncated: false };
     }

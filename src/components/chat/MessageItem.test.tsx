@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { addKnowledge } from "@/lib/api/knowledge";
 import { DEFAULT_FILE_LIMITS } from "@/lib/api/files";
 import { SharedTooltipHost, TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatFilePart, ChatUIMessage } from "@/lib/schemas/chat";
@@ -10,6 +11,9 @@ import { useComposerStore } from "@/stores/composer-store";
 import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 
 import MessageItem from "./MessageItem";
+import { MessageAvailabilityContext } from "./message-availability";
+
+vi.mock("@/lib/api/knowledge", () => ({ addKnowledge: vi.fn() }));
 
 const filesApi = vi.hoisted(() => ({
   uploadChatFile: vi.fn(),
@@ -1020,6 +1024,59 @@ describe("MessageItem tool parts", () => {
     ).toHaveAttribute("href", "https://github.com/example/pika-chat");
   });
 
+  it("groups adjacent knowledge lookups across steps, but not across other content or tools", () => {
+    const hit = {
+      type: "tool-searchKnowledge", toolCallId: "first", input: {}, state: "output-available",
+      output: { status: "found", anchors: [{ documentId: "doc", start: 5, length: 3 }] },
+    } as const;
+    const miss = { ...hit, output: { status: "empty" } };
+    const message: ChatUIMessage = {
+      id: "answer", role: "assistant",
+      parts: [
+        { ...miss, toolCallId: "miss-1" }, hit, { type: "step-start" }, { ...miss, toolCallId: "miss-2" },
+        { ...hit, toolCallId: "second", output: { status: "found", anchors: [{ documentId: "doc", start: 12, length: 3 }] } },
+        { ...hit, type: "tool-readKnowledge", toolCallId: "read" },
+        { type: "text", text: "Before reasoning" }, { ...hit, toolCallId: "third" },
+        { type: "reasoning", text: "Check the file" }, { ...hit, toolCallId: "fourth" },
+        { type: "file", filename: "report.txt", mediaType: "text/plain", url: "/api/files/report" },
+        { ...hit, toolCallId: "fifth" }, ...searchMessage().parts.slice(1, 2),
+        { ...hit, toolCallId: "sixth" }, { ...miss, type: "tool-searchHistory", toolCallId: "history" },
+        { ...hit, toolCallId: "seventh" },
+      ],
+    };
+    const { rerender } = renderWithIntl(<MessageItem message={message} />);
+    const cards = screen.getAllByRole("button", { name: /^Checked/ });
+    expect(cards).toHaveLength(6);
+    expect(cards[0]).toHaveAccessibleName("Checked 1 document · 2 matches");
+    expect(screen.queryByText(/No match in extracted text/)).not.toBeInTheDocument();
+    const separators = [
+      screen.getByText("Before reasoning"), screen.getByRole("button", { name: "Thought" }),
+      screen.getByRole("link", { name: "report.txt" }), screen.getByRole("button", { name: /Searched the web/ }),
+      screen.getByRole("button", { name: "No matching messages" }),
+    ];
+    for (const [i, separator] of separators.entries()) {
+      expect(cards[i]).toAppearBefore(separator);
+      expect(cards[i + 1]).toAppearAfter(separator);
+    }
+    rerender(wrapWithIntl(<MessageItem message={message} hideActions />));
+    expect(screen.queryByRole("button", { name: /^Checked|No matching messages/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Before reasoning")).toBeVisible();
+  });
+
+  it("waits for all parallel knowledge calls before showing the next-step shimmer", () => {
+    const pending = { type: "tool-readKnowledge", toolCallId: "first", state: "input-available", input: {} } as const;
+    const done = { ...pending, toolCallId: "last", state: "output-available", output: { status: "empty" } } as const;
+    const message: ChatUIMessage = { id: "answer", role: "assistant", parts: [pending, done] };
+    const { rerender } = renderWithIntl(<MessageItem streaming message={message} />);
+    const card = screen.getByRole("button", { name: "Reading file" });
+    expect(card).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
+    rerender(wrapWithIntl(<MessageItem streaming message={{ ...message, parts: [{ ...done, toolCallId: "first" }, done] }} />));
+    expect(card).toHaveAttribute("aria-expanded", "false");
+    expect(card).toHaveAccessibleName(/No match in extracted text/);
+    expect(screen.getByText("Thinking…")).toBeVisible();
+  });
+
   it("suppresses the thinking shimmer while a search tool call is running", () => {
     renderWithIntl(
       <MessageItem
@@ -1449,6 +1506,41 @@ describe("MessageItem attachments", () => {
     expect(
       screen.getByRole("button", { name: "More actions" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers explicit addition only for visible documents in the chat and sends the exact version", async () => {
+    const client = new QueryClient();
+    const message: ChatUIMessage = {
+      id: "version-2", role: "user", metadata: { groupId: "group" }, parts: [
+        { type: "file", url: "/api/files/f1", mediaType: "application/pdf", filename: "report.pdf" },
+        { type: "file", url: "/api/files/f2", mediaType: "video/mp4", filename: "clip.mp4" },
+        { type: "file", url: "/api/files/f3", mediaType: "image/png", filename: "photo.png" },
+      ],
+    };
+    function item(canAddKnowledge: boolean, hideActions = false) {
+      return (
+        <QueryClientProvider client={client}>
+          <MessageAvailabilityContext value={{
+            assistantId: "a", topicId: "t", canAddKnowledge,
+            canEdit: false, canEditImage: false, canShare: false, canTranslate: false,
+          }}>
+            <MessageItem message={message} hideActions={hideActions} />
+          </MessageAvailabilityContext>
+        </QueryClientProvider>
+      );
+    }
+    const view = renderWithIntl(item(false));
+    const add = () => screen.queryByRole("button", { name: "Add to knowledge base" });
+    expect(add()).toBeNull();
+    view.rerender(wrapWithIntl(item(true, true)));
+    expect(add()).toBeNull();
+    view.rerender(wrapWithIntl(item(true)));
+    const button = screen.getByRole("button", { name: "Add to knowledge base" });
+    expect(button.closest("a")).toBeNull();
+    expect(button.closest('[class*="opacity-0"]')).toBeNull();
+    expect(addKnowledge).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(addKnowledge).toHaveBeenCalledWith("a", { messageId: "version-2", fileId: "f1" }));
   });
 
   it("renders a file card linking to the canonical attachment url", () => {

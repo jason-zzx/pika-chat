@@ -14,6 +14,7 @@ import {
   useDebouncedValue,
   useSearch,
 } from "@/components/assistant/use-search";
+import HighlightedText from "@/components/common/HighlightedText";
 import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +26,10 @@ import { Input } from "@/components/ui/input";
 import { useSidebar } from "@/components/ui/sidebar";
 import { assistantTopicHref } from "@/lib/assistant-path";
 import {
+  literalMatches,
   type MessageHit,
+  SEARCH_QUERY_MAX_LENGTH,
+  searchTerms,
   TITLE_HEAD,
   TITLE_TOTAL,
   type TopicHit,
@@ -62,6 +66,7 @@ export default function SearchDialog() {
 
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
+  const resultQuery = trimmed.slice(0, SEARCH_QUERY_MAX_LENGTH);
   const debounced = useDebouncedValue(trimmed, 300);
   const search = useSearch(debounced);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -253,7 +258,7 @@ export default function SearchDialog() {
                     onSelect={() => selectResult({ kind: KIND_TOPIC, topic })}
                   >
                     <span className="w-full truncate text-base md:text-sm">
-                      <HighlightedTitle title={topic.title} query={trimmed} />
+                      <SearchHighlight text={topic.title} query={resultQuery} title />
                     </span>
                   </ResultItem>
                 ))}
@@ -275,10 +280,10 @@ export default function SearchDialog() {
                     onSelect={() => selectResult({ kind: KIND_MESSAGE, message: hit })}
                   >
                     <span className="w-full truncate text-sm text-muted-foreground md:text-xs">
-                      {hit.topicTitle}
+                      <SearchHighlight text={hit.topicTitle} query={resultQuery} title />
                     </span>
                     <span className="line-clamp-2 w-full whitespace-normal text-base md:text-sm">
-                      <HighlightedText text={hit.snippet} query={trimmed} />
+                      <SearchHighlight text={hit.snippet} query={resultQuery} />
                     </span>
                   </ResultItem>
                 ))}
@@ -334,29 +339,18 @@ function messageHitHref(hit: MessageHit): string {
   return `${base}?m=${encodeURIComponent(hit.groupId)}`;
 }
 
-/** Wraps the first case-insensitive occurrence of the query in `<mark>` by
- * splitting the string — never dangerouslySetInnerHTML. */
-function HighlightedText({ text, query }: { text: string; query: string }) {
-  const index = text.toLowerCase().indexOf(query.toLowerCase());
-  if (index < 0) {
-    return text;
-  }
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark className="bg-transparent font-semibold text-primary underline decoration-primary/40 decoration-2 underline-offset-2">
-        {text.slice(index, index + query.length)}
-      </mark>
-      {text.slice(index + query.length)}
-    </>
-  );
-}
-
-function HighlightedTitle({ title, query }: { title: string; query: string }) {
+function SearchHighlight({ text, query, title = false }: { text: string; query: string; title?: boolean }) {
+  const visible = title
+    ? windowAroundMatch(text, query, { head: TITLE_HEAD, total: TITLE_TOTAL, title })
+    : text;
+  const matches = searchTerms(query)
+    .flatMap((term) => [...literalMatches(visible, term, { title })])
+    .sort((a, b) => a.start - b.start);
   return (
     <HighlightedText
-      text={windowAroundMatch(title, query, { head: TITLE_HEAD, total: TITLE_TOTAL })}
-      query={query}
+      text={visible}
+      matches={matches}
+      className="bg-transparent font-semibold text-primary underline decoration-primary/40 decoration-2 underline-offset-2"
     />
   );
 }

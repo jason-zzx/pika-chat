@@ -18,6 +18,7 @@ import {
 } from "@/stores/composer-store";
 
 import Composer from "./Composer";
+import type { AssistantToolToggle } from "./SearchModePicker";
 
 vi.mock("@/lib/api/provider", () => ({
   listAvailableModels: vi.fn(),
@@ -53,7 +54,8 @@ function renderComposer(options?: {
   onCompress?: () => void;
   compressDisabled?: boolean;
   imageParams?: ComposerImageParams;
-  memory?: { enabled: boolean; temporary: boolean; onChange?: (enabled: boolean) => void };
+  memory?: AssistantToolToggle;
+  knowledge?: AssistantToolToggle;
 }) {
   vi.mocked(listAvailableModels).mockResolvedValue(options?.models ?? []);
   const client = new QueryClient({
@@ -80,6 +82,7 @@ function renderComposer(options?: {
           onAssistantChange={() => undefined}
           showAssistantPicker={options?.showAssistantPicker ?? false}
           memory={options?.memory}
+          knowledge={options?.knowledge}
           inFlight={options?.inFlight ?? false}
           locked={options?.locked ?? false}
           canSend={options?.canSend ?? true}
@@ -323,6 +326,23 @@ describe("Composer", () => {
       // A server save hasn't been acknowledged yet. Do not flip optimistically.
       expect(toggle).toHaveAttribute("aria-checked", "true");
     }
+    expect(onSend).not.toHaveBeenCalled();
+    expect(useComposerStore.getState().searchMode).toBe("off");
+  });
+
+  it.each([false, true])("allows knowledge alone, including in an otherwise private temporary chat (%s)", async (temporary) => {
+    const onChange = vi.fn();
+    const { onSend } = renderComposer({
+      memory: { enabled: false, temporary }, knowledge: { enabled: false, temporary, onChange },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    const toggle = await screen.findByRole("switch", { name: "Knowledge base" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("switch", { name: "Memory" })).toHaveAttribute("aria-disabled", "true");
+    if (temporary) expect(screen.getByText("Allow access only in this temporary chat.")).toBeVisible();
+    fireEvent.click(toggle);
+    expect(onChange.mock.calls[0]?.[0]).toBe(true);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(onSend).not.toHaveBeenCalled();
     expect(useComposerStore.getState().searchMode).toBe("off");
   });

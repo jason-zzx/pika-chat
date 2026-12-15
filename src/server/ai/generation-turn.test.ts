@@ -31,6 +31,20 @@ function request(overrides: Partial<ChatRequest> = {}): ChatRequest {
   };
 }
 
+it("hashes explicit temporary knowledge grants, preserving old receipts on omission or opt-out", () => {
+  for (const topicId of [undefined, "existing"]) {
+    const base = request({ topicId });
+    expect(sendRequestHash({ ...base, temporaryKnowledge: false })).toBe(sendRequestHash(base));
+    expect(sendRequestHash({ ...base, temporaryKnowledge: true })).not.toBe(sendRequestHash(base));
+  }
+  const base = { topicId: "t", messageId: "m", request: { providerConfigId: "c", modelId: "model" } };
+  const hash = (temporaryKnowledge: boolean) => regenerateRequestHash({
+    ...base, request: { ...base.request, temporaryKnowledge },
+  });
+  expect(hash(false)).toBe(regenerateRequestHash(base));
+  expect(hash(true)).not.toBe(regenerateRequestHash(base));
+});
+
 describe("sendRequestHash", () => {
   it("is stable for the same payload regardless of key order", () => {
     expect(sendRequestHash(request())).toBe(sendRequestHash(request()));

@@ -1,0 +1,124 @@
+"use client";
+
+import type { ToolUIPart } from "ai";
+import { useTranslations } from "next-intl";
+import { use, useState } from "react";
+
+import HighlightedText from "@/components/common/HighlightedText";
+import KnowledgeOriginal from "@/components/common/KnowledgeOriginal";
+import { Button } from "@/components/ui/button";
+import { useKnowledgeSources, type KnowledgeHitCall } from "@/hooks/use-knowledge";
+import { apiErrorMessage } from "@/lib/api/error-message";
+import { knowledgeResultSchema, type KnowledgeLocation } from "@/lib/schemas/knowledge";
+
+import { MessageAvailabilityContext } from "./message-availability";
+import ToolCallShell from "./ToolCallShell";
+import { outputOf, toolPartFinished, type ToolStatus } from "./tool-part";
+
+export default function KnowledgeToolCall({ parts, streaming, messageId }: {
+  parts: ToolUIPart[]; streaming: boolean; messageId: string;
+}) {
+  const t = useTranslations("Chat.Knowledge");
+  const { assistantId, topicId } = use(MessageAvailabilityContext);
+  const calls: KnowledgeHitCall[] = [];
+  const warnings = new Set<string>();
+  let pending: ToolUIPart | undefined;
+  let error: ToolStatus | undefined;
+  for (const part of parts) {
+    if (!toolPartFinished(part)) {
+      pending = part;
+      continue;
+    }
+    const output = outputOf(part, knowledgeResultSchema);
+    if (output?.status === "found") {
+      calls.push({ toolCallId: part.toolCallId, anchors: output.anchors });
+    } else if (output?.status !== "empty") {
+      warnings.add(t(output?.status ?? (part.state === "output-denied" ? "denied" : "failed")));
+      if (error !== "failed") error = output?.status === "budget" ? "limited" : "failed";
+    }
+  }
+  if (pending && !streaming) warnings.add(t("interrupted"));
+  const status: ToolStatus = pending && streaming ? "running" : error ?? (pending ? "interrupted" : "done");
+  const label = t(calls.length ? "read" : "title");
+  const labels = {
+    running: t(pending?.type === "tool-readKnowledge" ? "reading" : "searching"),
+    interrupted: label, failed: label, limited: label, done: label,
+  };
+  const details = [...warnings];
+  if (calls.length) {
+    const anchors = calls.flatMap((call) => call.anchors);
+    details.unshift(t("found", {
+      documents: new Set(anchors.map((a) => a.documentId)).size,
+      matches: new Set(anchors.map((a) => `${a.documentId}:${a.start}:${a.length}`)).size,
+    }));
+  } else if (status === "done") {
+    details.push(t("empty"));
+  }
+  const summary = details.join(" · ");
+  const runningLabel = status === "running" ? labels.running : undefined;
+  return (
+    <ToolCallShell
+      status={status}
+      labels={labels}
+      headerMode="button"
+      middle={<> <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">{summary}</span></>}
+      lazy
+    >
+      {calls.length && assistantId && topicId ? (
+        <Sources assistantId={assistantId} topicId={topicId} messageId={messageId} calls={calls} runningLabel={runningLabel} />
+      ) : runningLabel ?? summary}
+    </ToolCallShell>
+  );
+}
+
+function Sources({ assistantId, topicId, messageId, calls, runningLabel }: {
+  assistantId: string; topicId: string; messageId: string; calls: KnowledgeHitCall[]; runningLabel?: string;
+}) {
+  const t = useTranslations("Chat.Knowledge");
+  const tErrors = useTranslations("Errors");
+  // The shell auto-opens while running. Only a manually expanded result
+  // should stay subscribed as more calls start and finish in the group.
+  const [openedWhileRunning] = useState(runningLabel !== undefined);
+  const waiting = openedWhileRunning && runningLabel;
+  const query = useKnowledgeSources(assistantId, topicId, messageId, waiting ? [] : calls);
+  if (waiting) return waiting;
+  if (query.isError) {
+    return (
+      <div role="alert">
+        {apiErrorMessage(query.error, tErrors, "actions.loadKnowledge")}
+        <Button type="button" variant="ghost" onClick={() => void query.refetch()}>{t("retry")}</Button>
+      </div>
+    );
+  }
+  // A fast reopen can reuse cached text, even offline with a paused refetch.
+  // Wait for verification before displaying any excerpt or link.
+  if (query.fetchStatus !== "idle" || !query.data) return <span role="status">{t("loading")}</span>;
+  function locationLabel(location: KnowledgeLocation) {
+    if ("page" in location) return t("page", { number: location.page });
+    if ("slide" in location) return t("slide", { number: location.slide });
+    if ("sheet" in location) return t("sheet", { name: location.sheet });
+    return t("heading", { name: location.heading });
+  }
+  return (
+    <ul className="thin-scrollbar max-h-[50dvh] divide-y overflow-y-auto overscroll-contain wrap-anywhere">
+      {query.data.map(({ key, sources }) => {
+        const source = sources[0];
+        if (!source) return <li key={key}>{t("unavailable")}</li>;
+        const labels = new Set(sources.flatMap((s) => s.locations.map(locationLabel)));
+        const matches = sources.map(({ offset, length }) => ({ start: offset, end: offset + length }));
+        return (
+          <li key={key} className="space-y-1 py-2">
+            <p className="font-medium">{[source.filename, ...labels].join(" · ")}</p>
+            <p className="text-muted-foreground">{t(source.coverage)}</p>
+            <p className="whitespace-pre-wrap">
+              {source.clippedBefore ? "…" : null}
+              <HighlightedText text={source.text} matches={matches} className="bg-primary/15 text-foreground" />
+              {source.clippedAfter ? "…" : null}
+            </p>
+            <KnowledgeOriginal assistantId={assistantId} documentId={source.documentId} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

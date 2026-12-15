@@ -109,7 +109,10 @@ describe("apiErrorMessageFromUnknown", () => {
 
     expect(
       apiErrorMessageFromUnknown(error, en, "actions.sendMessage"),
-    ).toBe("This file is still used by a message");
+    ).toBe("This file is still used by a message, share or knowledge base");
+    expect(
+      apiErrorMessageFromUnknown(error, zh, "actions.sendMessage"),
+    ).toBe("该文件仍被消息、分享或知识库使用");
   });
 
   it("falls back for a non-JSON network error string", () => {

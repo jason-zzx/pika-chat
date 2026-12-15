@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { KnowledgeText } from "./knowledge";
 import { posix } from "node:path";
 
 import { DOMParser } from "@xmldom/xmldom";
@@ -74,7 +75,7 @@ function opfPath(containerXml: string): string | null {
  * mapped through the manifest onto chapter hrefs. Local-name matching keeps
  * this working whatever namespace prefixes the producer used.
  */
-function spineHrefs(opfXml: string): string[] {
+function spineHrefs(opfXml: string, knowledge?: KnowledgeText): string[] {
   const doc = new DOMParser().parseFromString(opfXml, "text/xml");
   const hrefsById = new Map<string, string>();
   const items = doc.getElementsByTagNameNS("*", "item");
@@ -94,11 +95,14 @@ function spineHrefs(opfXml: string): string[] {
   for (let index = 0; index < itemrefs.length; index += 1) {
     const idref = itemrefs[index]?.getAttribute("idref");
     if (idref === null || idref === undefined) {
+      if (knowledge) knowledge.coverage = "missingSections";
       continue;
     }
     const href = hrefsById.get(idref);
     if (href !== undefined) {
       hrefs.push(href);
+    } else if (knowledge) {
+      knowledge.coverage = "missingSections";
     }
   }
   return hrefs;
@@ -111,7 +115,7 @@ function spineHrefs(opfXml: string): string[] {
  * book; a missing `META-INF/container.xml`, a missing OPF or an empty spine
  * leaves nothing to read at all and is reported as `failed`.
  */
-export async function extractEpub(buffer: Buffer): Promise<ExtractionResult> {
+export async function extractEpub(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
   if (!isZipContainer(buffer)) {
     return extractionFailure("not an epub (zip) container");
   }
@@ -139,7 +143,7 @@ export async function extractEpub(buffer: Buffer): Promise<ExtractionResult> {
       return extractionFailure(`missing OPF package: ${opf}`);
     }
     // A spine listing one chapter many times would re-parse it each time.
-    hrefs = [...new Set(spineHrefs(opfXml))];
+    hrefs = [...new Set(spineHrefs(opfXml, knowledge))];
     opfDirectory = opf.slice(0, Math.max(opf.lastIndexOf("/"), 0));
   } catch (error) {
     return extractionFailure(errorMessage(error));
@@ -161,12 +165,17 @@ export async function extractEpub(buffer: Buffer): Promise<ExtractionResult> {
       }
       const markdown = NodeHtmlMarkdown.translate(stripProlog(xhtml)).trim();
       if (markdown.length > 0) {
+        knowledge?.add(markdown, "markdown");
+        // Count this readable chapter before stopping: otherwise an earlier
+        // missing chapter can turn an oversized book into a parse failure.
         chapters.push(markdown);
+        if (knowledge?.tooLong) break;
       }
     } catch (error) {
       errors.push(error);
     }
   }
 
+  if (knowledge && errors.length) knowledge.coverage = "missingSections";
   return extractionResult(chapters, errors);
 }

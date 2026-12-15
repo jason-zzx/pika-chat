@@ -2,12 +2,15 @@ import "server-only";
 
 import { tool, type LanguageModel, type ToolSet } from "ai";
 
+import { newId } from "@/lib/id";
+import { knowledgeReadSchema, knowledgeSearchSchema, type KnowledgeAnchor } from "@/lib/schemas/knowledge";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { changeMemorySchema, historyReadSchema, historySearchSchema } from "@/lib/schemas/memory";
 import { searchableText } from "@/lib/schemas/search";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { estimateMessagesTokens, HISTORY_COMPRESSION_RATIO } from "@/server/services/compression.service";
 import type { GenerationRow } from "@/server/services/generation.service";
+import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
 import { changeMemory, explicitMemoryAction } from "@/server/services/memory.service";
 import { buildChatInstructions } from "./instructions";
 import { withMemoryFallback } from "./memory-stream";
@@ -15,21 +18,23 @@ import { toolTurnStepSettings } from "./search/tool";
 import type { Actor } from "@/server/auth/actor";
 import { readHistory, searchHistory, type HistoryScope } from "@/server/services/history-search.service";
 
+type Spend = (output: unknown) => boolean;
+
 function buildHistoryTools(
-  scope: HistoryScope, actor: Actor, availableChars: number, enabled: () => boolean,
+  scope: HistoryScope, actor: Actor, spend: Spend, enabled: () => boolean,
 ): ToolSet {
   const hits = new Map<string, string>();
   function result(rows: ReturnType<typeof searchHistory>, query?: string) {
-    if (!rows.length) return { status: query === undefined ? "unavailable" : "empty" };
-    const size = JSON.stringify(rows).length + 100;
-    if (size > availableChars) return { status: "budget" };
-    availableChars -= size;
+    const output = rows.length
+      ? { status: "found", messageIds: rows.map((row) => row.messageId), results: rows }
+      : { status: query === undefined ? "unavailable" : "empty" };
+    if (!spend(output)) return { status: "budget" };
     if (query !== undefined) for (const row of rows) hits.set(row.messageId, query);
-    return { status: "found", messageIds: rows.map((row) => row.messageId), results: rows };
+    return output;
   }
   return {
     searchHistory: tool({
-      description: "Find prior discussions by a short literal keyword, inclusive local dates (YYYY-MM-DD), or recent topics if omitted. Returns up to five clues; use readHistory for context.",
+      description: "Find prior discussions by keywords, inclusive local dates (YYYY-MM-DD), or recent topics if omitted. Space-separated keywords must all appear in any order. Double-quote the entire query for a literal phrase. Use readHistory for context.",
       inputSchema: historySearchSchema,
       execute: (input, { abortSignal }) => {
         if (!enabled() || abortSignal?.aborted) return { status: "denied" };
@@ -49,9 +54,58 @@ function buildHistoryTools(
   };
 }
 
+function buildKnowledgeTools(assistantId: string, actor: Actor, spend: Spend, enabled: () => boolean): ToolSet {
+  const hits = new Map<string, KnowledgeAnchor>();
+  // The anchors are for the private UI projection, not the model or the next turn.
+  const toModelOutput = ({ output }: { output: { status: string; model?: unknown } }) =>
+    ({ type: "text" as const, value: JSON.stringify(output.model ?? output) });
+  return {
+    searchKnowledge: tool({
+      description: "Search this assistant's extracted document text by name, clause or keywords. Space-separated keywords must all appear nearby in any order. Double-quote the entire query for a literal phrase.",
+      inputSchema: knowledgeSearchSchema,
+      execute: ({ query }, { abortSignal }) => {
+        if (!enabled() || abortSignal?.aborted) return { status: "denied" };
+        const { hits: matches, gaps } = searchKnowledge(assistantId, actor, query);
+        const results = matches.map(({ filename, coverage, locations, text }) =>
+          ({ hitId: newId(), filename, coverage, locations, text }));
+        const status = matches.length ? "found" : "empty";
+        const model = {
+          status, scope: "Extracted text only; a miss does not establish absence.", gaps, results,
+          ...(status === "empty" ? { hint: "Try fewer keywords, a name alone, or search for each question separately." } : {}),
+        };
+        if (!spend(model)) return { status: "budget" };
+        const anchors = matches.map(({ anchor }) => anchor);
+        for (const [i, result] of results.entries()) {
+          const anchor = anchors[i];
+          if (anchor) hits.set(result.hitId, anchor);
+        }
+        return { status, anchors, model };
+      },
+      toModelOutput,
+    }),
+    readKnowledge: tool({
+      description: "Read nearby extracted text for context using a hitId from searchKnowledge this turn. Section offsets refer to the excerpt.",
+      inputSchema: knowledgeReadSchema,
+      execute: ({ hitId }, { abortSignal }) => {
+        if (!enabled() || abortSignal?.aborted) return { status: "denied" };
+        const anchor = hits.get(hitId);
+        if (!anchor) return { status: "unavailable" };
+        const context = readKnowledge(assistantId, actor, anchor);
+        if (!context) return { status: "unavailable" };
+        const { filename, coverage, locations, text, clippedBefore, clippedAfter } = context.source;
+        const model = { status: "found", filename, coverage, locations, text, clippedBefore, clippedAfter, sections: context.sections };
+        if (!spend(model)) return { status: "budget" };
+        return { status: "found", anchors: [anchor], model };
+      },
+      toModelOutput,
+    }),
+  };
+}
+
 // Reserve the private function definitions and guidance before allocating
 // result text. The usual history threshold leaves the remaining 20% for output.
-const TOOL_OVERHEAD_CHARS = 3200;
+const HISTORY_OVERHEAD_CHARS = 3200;
+const KNOWLEDGE_OVERHEAD_CHARS = 2200;
 
 export function planChatTools(options: {
   actor: Actor;
@@ -80,25 +134,39 @@ export function planChatTools(options: {
     memories.push(entry);
     available -= cost;
   }
-  const privateTools = input.memorySnapshot !== undefined && available > TOOL_OVERHEAD_CHARS;
+  const historyTools = input.memorySnapshot !== undefined && available > HISTORY_OVERHEAD_CHARS;
+  if (historyTools) available -= HISTORY_OVERHEAD_CHARS;
+  const knowledgeTools = input.knowledgeEnabled === true && available > KNOWLEDGE_OVERHEAD_CHARS;
+  if (knowledgeTools) available -= KNOWLEDGE_OVERHEAD_CHARS;
+  // Synchronous debits from one balance, including simultaneous calls.
+  const spend: Spend = (output) => {
+    const cost = JSON.stringify(output).length;
+    if (cost > available) return false;
+    available -= cost;
+    return true;
+  };
+  const privateTools = historyTools || knowledgeTools;
   const requestedChange = userMessage?.role === "user" &&
     explicitMemoryAction(searchableText(userMessage.parts)) !== undefined;
-  const writable = privateTools && options.kind !== "regenerate" && requestedChange;
-  const instructions = buildChatInstructions({ ...base, memories, historyTools: privateTools, writable });
+  const writable = historyTools && options.kind !== "regenerate" && requestedChange;
+  const instructions = buildChatInstructions({ ...base, memories, historyTools, knowledgeTools, writable });
   const afterFirstStep = writable
-    ? buildChatInstructions({ ...base, memories, historyTools: true, writable: "finished" })
+    ? buildChatInstructions({ ...base, memories, historyTools, knowledgeTools, writable: "finished" })
     : instructions;
   const fallback = buildChatInstructions({ ...base, memories, writable: false });
-  let memoryEnabled = privateTools;
+  let privateEnabled = privateTools;
   let firstStep = true;
-  const toolsEnabled = () => memoryEnabled || searchTools !== null;
+  const toolsEnabled = () => privateEnabled || searchTools !== null;
   const tools: ToolSet = { ...searchTools };
-  if (privateTools) {
+  if (historyTools) {
     Object.assign(tools, buildHistoryTools({
       topicId: input.topicId, assistantId: input.assistantId,
       includeCurrentTitle: options.kind === "send",
       historyMessageIds: input.historyMessageIds, timeZone: input.timeZone,
-    }, actor, available - TOOL_OVERHEAD_CHARS, () => memoryEnabled));
+    }, actor, spend, () => privateEnabled));
+  }
+  if (knowledgeTools) {
+    Object.assign(tools, buildKnowledgeTools(input.assistantId, actor, spend, () => privateEnabled));
   }
   if (writable) {
     const visible = new Set(memories.map(({ id }) => id));
@@ -108,13 +176,13 @@ export function planChatTools(options: {
       execute: (change, { toolCallId, abortSignal }) => {
         // In particular, the first doStream may already be a compatibility
         // fallback with private tools removed outside the SDK's activeTools.
-        if (!firstStep || !memoryEnabled || abortSignal?.aborted) return { status: "denied" };
+        if (!firstStep || !privateEnabled || abortSignal?.aborted) return { status: "denied" };
         return changeMemory(options.generationId, toolCallId, change, visible, actor);
       },
     });
   }
   const model = privateTools ? withMemoryFallback(options.model, fallback, () => {
-    memoryEnabled = false;
+    privateEnabled = false;
     onToolsChanged?.(toolsEnabled());
   }) : options.model;
   onToolsChanged?.(toolsEnabled());
@@ -131,10 +199,10 @@ export function planChatTools(options: {
         stopWhen: step.stopWhen,
         prepareStep: ({ stepNumber }: { stepNumber: number }) => {
           firstStep = stepNumber === 0;
-          const activeTools = memoryEnabled
+          const activeTools = privateEnabled
             ? Object.keys(tools).filter((name) => firstStep || name !== "changeMemory")
             : Object.keys(searchTools ?? {});
-          const current = !memoryEnabled ? fallback : firstStep ? instructions : afterFirstStep;
+          const current = !privateEnabled ? fallback : firstStep ? instructions : afterFirstStep;
           return { activeTools, instructions: current, ...step.prepareStep({ stepNumber, instructions: current }) };
         },
       } : {}),

@@ -104,7 +104,7 @@ describe("AssistantEditorDialog", () => {
       temperature: null,
       topP: null,
       contextMessageLimit: null,
-      memoryEnabled: true,
+      memoryEnabled: true, knowledgeEnabled: true,
       topicCount: 0,
     });
 
@@ -224,7 +224,7 @@ describe("AssistantEditorDialog", () => {
       temperature: null,
       topP: null,
       contextMessageLimit: null,
-      memoryEnabled: true,
+      memoryEnabled: true, knowledgeEnabled: true,
       topicCount: 0,
     });
 
@@ -251,7 +251,7 @@ describe("AssistantEditorDialog", () => {
       temperature: null,
       topP: null,
       contextMessageLimit: null,
-      memoryEnabled: true,
+      memoryEnabled: true, knowledgeEnabled: true,
       topicCount: 0,
     });
 
@@ -296,7 +296,7 @@ describe("AssistantEditorDialog", () => {
       temperature: null,
       topP: null,
       contextMessageLimit: null,
-      memoryEnabled: true,
+      memoryEnabled: true, knowledgeEnabled: true,
       topicCount: 0,
     });
 
@@ -323,7 +323,7 @@ describe("AssistantEditorDialog", () => {
       temperature: 0.7,
       topP: null,
       contextMessageLimit: 10,
-      memoryEnabled: true,
+      memoryEnabled: true, knowledgeEnabled: true,
       topicCount: 0,
     };
     vi.mocked(updateAssistant).mockResolvedValue(assistant);

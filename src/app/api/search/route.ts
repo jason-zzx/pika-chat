@@ -9,8 +9,5 @@ export const GET = withErrorHandling(async (request) => {
   // Overlong queries are truncated, not rejected; an empty query is a valid
   // "nothing to search" and returns empty groups rather than a 400.
   const query = raw.trim().slice(0, SEARCH_QUERY_MAX_LENGTH);
-  if (query.length === 0) {
-    return Response.json({ topics: [], messages: [] });
-  }
   return Response.json(await searchForActor(actor, query));
 });

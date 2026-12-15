@@ -44,7 +44,8 @@ import {
 } from "@/hooks/use-active-generations";
 import { useAccountUserId } from "@/hooks/use-account-user";
 import { demoUsageKeys } from "@/hooks/use-demo-usage";
-import { useMemoryToggle, memoryKeys } from "@/hooks/use-memories";
+import { useAssistantToggle } from "@/hooks/use-assistant-toggle";
+import { memoryKeys } from "@/hooks/use-memories";
 import { useModelPreferences } from "@/hooks/use-model-preferences";
 import { usePikaNative } from "@/hooks/use-pika-native";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -418,6 +419,11 @@ export default function ChatView({
   const resolvedAssistantId = assistantId ?? recentAssistantId ?? assistants[0]?.id;
   const isTemporary = draftTemporary;
   const isTemporaryTopic = Boolean(createdTopicId && draftTemporary);
+  // The grant belongs to this in-memory draft, not its changing draftKey.
+  // Retain it across data-topic, but never across an assistant change or exit.
+  const [knowledgeGrant, setKnowledgeGrant] = useState<string | null>(null);
+  const temporaryKnowledge = isTemporary && knowledgeGrant === resolvedAssistantId;
+  if (knowledgeGrant !== null && !temporaryKnowledge) setKnowledgeGrant(null);
   const draftKey = composerDraftKey(
     activeTopicId,
     resolvedAssistantId,
@@ -464,7 +470,20 @@ export default function ChatView({
   // id after a reload, and retired once the server confirmed the turn.
   const pendingSendRequestIdRef = useRef<string | null>(null);
   const resolvedAssistant = assistants.find((row) => row.id === resolvedAssistantId);
-  const { pending: memorySaving, setMemory } = useMemoryToggle(resolvedAssistantId);
+  const { pending: memorySaving, set: setMemory } = useAssistantToggle(resolvedAssistantId, "memoryEnabled");
+  const { pending: knowledgeSaving, set: setKnowledge } = useAssistantToggle(resolvedAssistantId, "knowledgeEnabled");
+  function toggleKnowledge(knowledgeEnabled: boolean) {
+    if (!resolvedAssistantId) return;
+    if (isTemporary) {
+      setKnowledgeGrant(knowledgeEnabled ? resolvedAssistantId : null);
+      return;
+    }
+    if (!resolvedAssistant || knowledgeSaving) return;
+    setActionError(null);
+    setKnowledge({ id: resolvedAssistant.id, knowledgeEnabled }, {
+      onError: (error) => setActionError(apiErrorMessage(error, tErrors, "actions.saveKnowledgeSetting")),
+    });
+  }
   function toggleMemory(memoryEnabled: boolean) {
     if (!resolvedAssistant || isTemporary || memorySaving) return;
     setActionError(null);
@@ -1092,12 +1111,13 @@ export default function ChatView({
     Boolean(resolvedAssistantId) &&
     Boolean(pickedModel) &&
     !memorySaving &&
+    !knowledgeSaving &&
     !inFlight &&
     (!topicId || history.isSuccess);
   // Delete/select do not need a model; regenerate paths check pickedModel
   // themselves (a user without providers must still be able to delete).
   const canActOnMessages =
-    !inFlight && !memorySaving && Boolean(activeTopicId) && (!topicId || history.isSuccess);
+    !inFlight && !memorySaving && !knowledgeSaving && Boolean(activeTopicId) && (!topicId || history.isSuccess);
   // The version the server is generating. Delete/select stay available during
   // a turn (the server locks only this version, and deletes until the context
   // is sent), once this view holds the version under its server id.
@@ -1319,6 +1339,7 @@ export default function ChatView({
           searchMode,
           ...(image ? { image } : {}),
           ...(edit ? { edit: edit.message } : {}),
+          ...(temporaryKnowledge ? { temporaryKnowledge: true } : {}),
           timeZone: localTimeZone(),
         },
       );
@@ -1891,6 +1912,7 @@ export default function ChatView({
       assistantId: resolvedAssistantId,
       topicId: activeTopicId,
       ...(sendingTemporary ? { temporary: true } : {}),
+      ...(temporaryKnowledge ? { temporaryKnowledge: true } : {}),
       requestId,
       providerConfigId: pickedModel.configId,
       modelId: pickedModel.modelId,
@@ -1973,12 +1995,13 @@ export default function ChatView({
     () => ({
       canEdit: canActOnMessages && Boolean(pickedModel),
       canShare,
+      canAddKnowledge: Boolean(activeTopicId) && !isTemporary && !inFlight,
       canEditImage: !composerLocked,
       canTranslate: Boolean(pickedModel),
       topicId: activeTopicId,
       assistantId: resolvedAssistantId,
     }),
-    [canActOnMessages, pickedModel, canShare, composerLocked, activeTopicId, resolvedAssistantId],
+    [canActOnMessages, pickedModel, canShare, composerLocked, activeTopicId, resolvedAssistantId, isTemporary, inFlight],
   );
   const listOnToggleShare = useStableCallback((key: string) =>
     setShareSelection((current) => {
@@ -2214,6 +2237,12 @@ export default function ChatView({
             enabled: resolvedAssistant?.memoryEnabled ?? false,
             temporary: isTemporary,
             onChange: resolvedAssistant && !memorySaving && !isTemporary ? toggleMemory : undefined,
+          }}
+          knowledge={{
+            enabled: isTemporary ? temporaryKnowledge : resolvedAssistant?.knowledgeEnabled ?? false,
+            temporary: isTemporary,
+            onChange: isTemporary ? (resolvedAssistantId ? toggleKnowledge : undefined)
+              : resolvedAssistant && !knowledgeSaving ? toggleKnowledge : undefined,
           }}
           onAssistantChange={setRecentAssistantId}
           showAssistantPicker={showAssistantPicker}

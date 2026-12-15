@@ -53,6 +53,7 @@ export interface FileStorage {
       expiresSec: number;
       responseContentType: string;
       responseContentDisposition: string;
+      responseCacheControl?: string;
     },
   ): Promise<string>;
 }
@@ -189,6 +190,7 @@ export class S3FileStorage implements FileStorage {
       expiresSec: number;
       responseContentType: string;
       responseContentDisposition: string;
+      responseCacheControl?: string;
     },
   ): Promise<string> {
     assertValidStorageKey(key);
@@ -200,6 +202,7 @@ export class S3FileStorage implements FileStorage {
         Key: key,
         ResponseContentType: options.responseContentType,
         ResponseContentDisposition: options.responseContentDisposition,
+        ResponseCacheControl: options.responseCacheControl,
       }),
       { expiresIn: options.expiresSec },
     );

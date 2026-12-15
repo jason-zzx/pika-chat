@@ -8,16 +8,21 @@ import type {
 
 export type ToolStatus = "running" | "interrupted" | "failed" | "limited" | "done";
 
+/** An unfinished call is running on a live stream, interrupted on replay. */
+export function toolPartFinished(part: ToolUIPart): boolean {
+  return (
+    part.state !== "input-streaming" &&
+    part.state !== "input-available" &&
+    part.state !== "approval-requested"
+  );
+}
+
 export function toolStatus(
   part: ToolUIPart,
   streaming: boolean,
   output: SearchWebToolOutput | FetchPageToolOutput | undefined,
 ): ToolStatus {
-  if (
-    part.state === "input-streaming" ||
-    part.state === "input-available" ||
-    part.state === "approval-requested"
-  ) {
+  if (!toolPartFinished(part)) {
     return streaming ? "running" : "interrupted";
   }
   if (!output) {

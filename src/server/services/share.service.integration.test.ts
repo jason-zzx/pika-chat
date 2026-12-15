@@ -163,12 +163,16 @@ describe("createShare", () => {
         type: `tool-${name}`, toolCallId: `PRIVATE-${name}`, state: "output-available",
         input: {}, output: { status: "found", messageIds: ["PRIVATE-source"] },
       })),
+      ...["searchKnowledge", "readKnowledge"].map((name) => ({
+        type: `tool-${name}`, toolCallId: `PRIVATE-${name}`, state: "output-available",
+        input: {}, output: { status: "found", anchors: [{ documentId: "PRIVATE-doc", start: 5, length: 1 }] },
+      })),
       { type: "tool-changeMemory", toolCallId: "PRIVATE-write", state: "output-available",
         input: {}, output: { status: "changed", action: "delete", changeId: "PRIVATE-receipt" } },
       { type: "text", text: "Selected answer" },
     ]);
     const history = await listTopicMessages({ topicId }, actor);
-    expect(history[0]?.parts).toHaveLength(4);
+    expect(history[0]?.parts).toHaveLength(6);
     const messages = buildShareMessages(history, { includeAttachments: true });
     const summary = await createShare({ ...base, topicId, groupIds: [answer] }, actor);
     const share = getPublicShare(summary.id);

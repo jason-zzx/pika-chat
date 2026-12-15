@@ -3,10 +3,12 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import {
-  ftsPhrase,
+  containsTerms,
+  ftsQuery,
   type MessageHit,
   type SearchResponse,
   searchableText,
+  searchTerms,
   SNIPPET_HEAD,
   SNIPPET_TOTAL,
   windowAroundMatch,
@@ -30,6 +32,8 @@ export async function searchForActor(
   actor: Actor,
   query: string,
 ): Promise<SearchResponse> {
+  const terms = searchTerms(query);
+  if (!terms.length) return { topics: [], messages: [] };
   const db = getDb();
 
   const topicHits = await db
@@ -40,7 +44,7 @@ export async function searchForActor(
       and(
         eq(assistants.ownerId, actor.userId),
         eq(topics.temporary, false),
-        sql`instr(casefold(${topics.title}), casefold(${query})) > 0`,
+        ...terms.map((term) => sql`instr(casefold(${topics.title}), casefold(${term})) > 0`),
       ),
     )
     .orderBy(desc(topics.updatedAt))
@@ -67,14 +71,12 @@ export async function searchForActor(
         // Unselected versions are hidden alternative answers; jumping to one
         // would land on different content than the snippet promised.
         eq(chatMessages.isSelected, true),
-        sql`${chatMessages}.rowid in (select rowid from message_search where message_search match ${ftsPhrase(query)})`,
+        sql`${chatMessages}.rowid in (select rowid from message_search where message_search match ${ftsQuery(terms)})`,
       ),
     )
     .orderBy(desc(chatMessages.createdAt));
 
-  // The index finds candidates by word start; the exact case-folded substring
-  // test below decides, so a hit always contains the query.
-  const folded = query.toLowerCase();
+  // The index checks word starts, but only the original text preserves punctuation.
   const messages: MessageHit[] = [];
   for (
     let start = 0;
@@ -105,7 +107,7 @@ export async function searchForActor(
       .orderBy(desc(chatMessages.createdAt));
     for (const row of rows) {
       const text = searchableText(row.parts);
-      if (!text.toLowerCase().includes(folded)) {
+      if (!containsTerms(text, terms)) {
         continue;
       }
       messages.push({
@@ -121,8 +123,9 @@ export async function searchForActor(
           total: SNIPPET_TOTAL,
         }),
       });
+      if (messages.length === RESULT_LIMIT) break;
     }
   }
 
-  return { topics: topicHits, messages: messages.slice(0, RESULT_LIMIT) };
+  return { topics: topicHits, messages };
 }

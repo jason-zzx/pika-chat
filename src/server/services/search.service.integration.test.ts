@@ -557,7 +557,7 @@ describe("search.service", () => {
         });
       }
 
-      expect(await messageIds(userActor, "plan b")).toEqual(
+      expect(await messageIds(userActor, '"plan b"')).toEqual(
         real.slice(5).reverse(),
       );
     });

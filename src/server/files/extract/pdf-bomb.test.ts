@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildTextPdf } from "@test/fixtures/pdf";
 
+import { extractKnowledge } from "./index";
 import { extractPdf } from "./pdf";
 
 const MIB = 1024 * 1024;
@@ -75,6 +76,7 @@ describe("extractPdf inflate bound", () => {
     const bomb = buildBombPdf([[spaceStream(105 * MIB)]]);
     expect(bomb.length).toBeLessThan(MIB);
 
+    expect(await extractKnowledge(bomb, "application/pdf", "terms.pdf")).toEqual({ status: "failed" });
     expect(await extractPdf(bomb)).toEqual({
       status: "failed",
       text: "",

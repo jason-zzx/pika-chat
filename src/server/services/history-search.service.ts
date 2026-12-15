@@ -4,7 +4,7 @@ import { and, desc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { historySearchSchema } from "@/lib/schemas/memory";
-import { ftsPhrase, searchableText, windowAroundMatch } from "@/lib/schemas/search";
+import { containsTerms, ftsQuery, searchableText, searchTerms, windowAroundMatch } from "@/lib/schemas/search";
 import type { Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
 import { assistants, chatMessages as m, topics } from "@/server/db/schema";
@@ -79,7 +79,7 @@ function excerpt(row: Row, scope: HistoryScope, query: string, limit: number) {
   return {
     messageId: row.messageId,
     ...(row.topicId === scope.topicId && !scope.includeCurrentTitle ? {} : {
-      title: windowAroundMatch(row.title, query, { head: 16, total: 148 }),
+      title: windowAroundMatch(row.title, query, { head: 16, total: 148, title: true }),
     }),
     role: row.role, date: localDay(scope.timeZone).format(row.createdAt),
     text: windowAroundMatch(body, query, { head: 45, total: limit - 2 }),
@@ -90,7 +90,10 @@ function excerpt(row: Row, scope: HistoryScope, query: string, limit: number) {
 export function searchHistory(scope: HistoryScope, actor: Actor, input: z.infer<typeof historySearchSchema>) {
   const db = getDb();
   const day = localDay(scope.timeZone);
-  const query = input.query ?? "";
+  const query = input.query?.trim() ?? "";
+  const terms = searchTerms(query);
+  // An empty quoted phrase is not a request for recent topics.
+  if (query && !terms.length) return [];
   const filters = and(
     visible(scope.assistantId, actor, scope),
     input.from ? gte(m.createdAt, boundary(input.from, day, false)) : undefined,
@@ -102,11 +105,11 @@ export function searchHistory(scope: HistoryScope, actor: Actor, input: z.infer<
       .innerJoin(topics, eq(topics.id, m.topicId))
       .innerJoin(assistants, eq(assistants.id, topics.assistantId))
       .where(and(filters,
-        sql`${m}.rowid in (select rowid from message_search where message_search match ${ftsPhrase(query)})`,
+        sql`${m}.rowid in (select rowid from message_search where message_search match ${ftsQuery(terms)})`,
       )).orderBy(desc(m.createdAt), desc(m.id)).all();
     for (let i = 0; i < candidates.length && hits.size < 5; i += 50) {
       for (const row of messages(scope, actor, candidates.slice(i, i + 50).map(({ id }) => id))) {
-        if (searchableText(row.parts).toLowerCase().includes(query.toLowerCase())) hits.set(row.messageId, row);
+        if (containsTerms(searchableText(row.parts), terms)) hits.set(row.messageId, row);
         if (hits.size === 5) break;
       }
     }
@@ -118,7 +121,7 @@ export function searchHistory(scope: HistoryScope, actor: Actor, input: z.infer<
   }).from(m).innerJoin(topics, eq(topics.id, m.topicId))
     .innerJoin(assistants, eq(assistants.id, topics.assistantId))
     .where(and(filters, query && !scope.includeCurrentTitle ? ne(m.topicId, scope.topicId) : undefined,
-      query ? sql`instr(casefold(${topics.title}), casefold(${query})) > 0` : undefined,
+      ...terms.map((term) => sql`instr(casefold(${topics.title}), casefold(${term})) > 0`),
     )).as("latest");
   const anchors = db.select({ id: latest.id }).from(latest).where(eq(latest.rank, 1))
     .orderBy(desc(latest.createdAt), desc(latest.id)).limit(5).all();

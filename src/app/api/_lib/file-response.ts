@@ -82,6 +82,7 @@ export async function presignedDownloadResponse(
   const url = await getFileStorage().createPresignedGet!(file.storageKey, {
     expiresSec: options.expiresSec,
     responseContentType: file.mediaType,
+    ...(options.cacheMaxAgeSec === 0 ? { responseCacheControl: "private, no-store" } : {}),
     responseContentDisposition: contentDisposition(
       file.filename,
       servesInline(file),
@@ -91,7 +92,7 @@ export async function presignedDownloadResponse(
     status: 302,
     headers: {
       Location: url,
-      "Cache-Control": `private, max-age=${options.cacheMaxAgeSec}`,
+      "Cache-Control": options.cacheMaxAgeSec === 0 ? "private, no-store" : `private, max-age=${options.cacheMaxAgeSec}`,
     },
   });
 }

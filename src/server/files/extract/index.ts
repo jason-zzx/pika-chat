@@ -1,8 +1,9 @@
 import "server-only";
 
-import { classifyFile, normalizeMediaType } from "@/lib/files/media-types";
+import { classifyFile, fileExtension, fileListCategoryOf, normalizeMediaType } from "@/lib/files/media-types";
 
 import { extractEpub } from "./epub";
+import { KnowledgeText, sanitizeExtractedText } from "./knowledge";
 import { extractOffice } from "./office";
 import { extractPdf } from "./pdf";
 import { extractPlainText } from "./text";
@@ -11,19 +12,17 @@ import { archiveInflateFailure } from "./zip";
 
 export type { ExtractionResult, ExtractionStatus } from "./types";
 
-// C0 control characters (except \t \n \r) plus DEL. Postgres `text` columns
-// reject NUL outright, and pdf.js emits NULs for some embedded fonts (math
-// glyphs), so persisting raw extractor output can fail the extraction-cache
-// update with `invalid byte sequence for encoding "UTF8": 0x00`.
-const DISALLOWED_CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+export { sanitizeExtractedText };
 
-/**
- * Strips characters Postgres cannot store from extracted text. Applied once
- * at the dispatcher so every extractor's output — including plain-text files,
- * which can carry NULs too — is safe to persist. Tab, LF and CR survive.
- */
-export function sanitizeExtractedText(text: string): string {
-  return text.replace(DISALLOWED_CONTROL_CHARS, "");
+export async function extractKnowledge(buffer: Buffer, mediaType: string, filename: string) {
+  if (fileListCategoryOf({ mediaType, filename }) !== "document") return { status: "unsupported" } as const;
+  const knowledge = new KnowledgeText();
+  const result = await extractDocument(buffer, mediaType, filename, knowledge);
+  if (result.status === "failed") return { status: "failed" } as const;
+  if (knowledge.tooLong) return { status: "tooLong" } as const;
+  const chunks = knowledge.chunks();
+  if (!chunks.length) return { status: "empty" } as const;
+  return { status: "ok", chunks, coverage: knowledge.coverage } as const;
 }
 
 /**
@@ -40,6 +39,7 @@ export async function extractDocument(
   buffer: Buffer,
   mediaType: string,
   filename = "",
+  knowledge?: KnowledgeText,
 ): Promise<ExtractionResult> {
   const normalized = normalizeMediaType(mediaType);
   const category = classifyFile({ mediaType: normalized, filename });
@@ -55,16 +55,17 @@ export async function extractDocument(
   let result: ExtractionResult;
   switch (category) {
     case "pdf":
-      result = await extractPdf(buffer);
+      result = await extractPdf(buffer, knowledge);
       break;
     case "office":
-      result = await extractOffice(buffer, normalized, filename);
+      result = await extractOffice(buffer, normalized, filename, knowledge);
       break;
     case "ebook":
-      result = await extractEpub(buffer);
+      result = await extractEpub(buffer, knowledge);
       break;
     case "text":
-      result = extractPlainText(buffer);
+      result = extractPlainText(buffer, knowledge,
+        normalized === "text/markdown" || ["md", "mdx", "markdown"].includes(fileExtension(filename)));
       break;
     case "image":
       throw new Error("extractDocument does not handle image attachments");

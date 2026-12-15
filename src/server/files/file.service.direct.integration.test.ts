@@ -80,6 +80,7 @@ vi.mock("./limits", async (importOriginal) => {
 });
 
 import { getEnv } from "@/server/env";
+import { addKnowledge, removeKnowledge } from "@/server/services/knowledge.service";
 import { createAssistant } from "@/server/services/assistant.service";
 import { createTopicForChat } from "@/server/services/topic.service";
 
@@ -424,6 +425,25 @@ describe("direct upload", () => {
 
     expect(await fileRowCount(owner.userId)).toBe(0);
     await expect(getFileStorage().get(key)).rejects.toThrow();
+  });
+
+  it("only admits completed uploads and respects the signed policy hold after removal", async () => {
+    const owner = await seedUser("owner");
+    const { id } = await createAssistant({ name: "My library", icon: "✨" }, owner);
+    const pending = await presignFile({ filename: "test.txt", mediaType: "text/plain", sizeBytes: 3 }, owner);
+    const add = (fileId: string) => addKnowledge(id, { fileId }, owner);
+    await expect(add(pending.fileId)).rejects.toMatchObject({ status: 404 });
+    await deleteFile(pending.fileId, owner);
+    await expect(add(pending.fileId)).rejects.toMatchObject({ status: 404 });
+    const uploaded = await uploadDirect(owner, "test.txt", "memo");
+    const document = await add(uploaded.id);
+    await expect(deleteFile(uploaded.id, owner)).rejects.toMatchObject({ status: 409 });
+    await removeKnowledge(id, document.id, owner);
+    expect(await fileRow(uploaded.id)).toMatchObject({ uploadState: "cancelled" });
+    expect(await usageBytes(owner.userId)).toBe(7);
+    await db.update(files).set({ createdAt: new Date(Date.now() - CANCELLED_UPLOAD_HOLD_MS - 60_000) });
+    await sweepOrphanFiles(owner);
+    expect(await fileRowCount(owner.userId)).toBe(0);
   });
 
   describe("deleting a completed file", () => {

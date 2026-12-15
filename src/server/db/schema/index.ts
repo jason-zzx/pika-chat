@@ -10,6 +10,7 @@ export {
   chatMessages,
   type ChatGenerationInput,
 } from "./chat";
+export { knowledgeDocuments, knowledgeChunks } from "./knowledge";
 export { assistantMemories, assistantMemoryChanges } from "./memory";
 export { demoUsageCounters } from "./demo";
 export {

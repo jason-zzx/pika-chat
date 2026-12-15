@@ -5,10 +5,10 @@ import { expect, it } from "vitest";
 
 import { openSqlite } from "./client";
 
-it("upgrades a populated pre-memory database without renumbering versions or losing FTS triggers", () => {
+it.each([10, 11])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
   const sqlite = openSqlite(":memory:");
   const config = { migrationsFolder: "./src/server/db/migrations" };
-  const existing = readMigrationFiles(config).slice(0, 10);
+  const existing = readMigrationFiles(config).slice(0, count);
   sqlite.exec("create table __drizzle_migrations(id integer primary key, hash text, created_at numeric)");
   for (const migration of existing) {
     for (const sql of migration.sql) sqlite.exec(sql);
@@ -24,6 +24,9 @@ it("upgrades a populated pre-memory database without renumbering versions or los
   `);
   migrate(drizzle(sqlite), config);
   expect(sqlite.pragma("foreign_key_check")).toEqual([]);
+  expect(sqlite.pragma("quick_check", { simple: true })).toBe("ok");
+  expect(sqlite.prepare("select knowledge_enabled from assistants").pluck().get()).toBe(1);
+  expect(sqlite.prepare("select count(*) from knowledge_search").pluck().get()).toBe(0);
   expect(sqlite.prepare("select memory_enabled from assistants").pluck().get()).toBe(1);
   const search = sqlite.prepare("select rowid from message_search where message_search match ?").pluck();
   expect(search.all("current")).toEqual([20]);

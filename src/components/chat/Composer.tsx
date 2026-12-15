@@ -53,7 +53,7 @@ import ImageParamsPicker from "./ImageParamsPicker";
 import { findAvailableModel } from "./model-pick";
 import ModelPicker from "./ModelPicker";
 import QuoteCard from "./QuoteCard";
-import SearchModePicker, { type MemoryToggle } from "./SearchModePicker";
+import SearchModePicker, { type AssistantToolToggle } from "./SearchModePicker";
 import { shouldSendOnEnter } from "./enter-to-send";
 
 const AUTO_EFFORT = "__auto";
@@ -74,7 +74,8 @@ type ComposerProps = {
   model: ComposerModelPick | null;
   onModelChange: (value: ComposerModelPick | null) => void;
   assistantId?: string;
-  memory?: MemoryToggle;
+  memory?: AssistantToolToggle;
+  knowledge?: AssistantToolToggle;
   onAssistantChange?: (assistantId: string) => void;
   showAssistantPicker: boolean;
   inFlight: boolean;
@@ -114,6 +115,7 @@ export default function Composer({
   onModelChange,
   assistantId,
   memory,
+  knowledge,
   onAssistantChange,
   showAssistantPicker,
   inFlight,
@@ -369,7 +371,7 @@ export default function Composer({
                   />
                 </>
               ) : null}
-              {imageMode ? null : <SearchModePicker disabled={locked} memory={memory} />}
+              {imageMode ? null : <SearchModePicker disabled={locked} memory={memory} knowledge={knowledge} />}
               {!imageMode && selected?.reasoning ? (
                 <ReasoningEffortSelect
                   options={selected.reasoningOptions}

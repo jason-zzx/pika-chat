@@ -13,7 +13,7 @@ import { newAssistantId } from "@/lib/id";
 import { resolveAvailableModels } from "@/server/ai/model-resolution";
 import type { Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
-import { assistants, topics } from "@/server/db/schema";
+import { assistants, knowledgeDocuments, topics } from "@/server/db/schema";
 import { insertWithShortId } from "@/server/db/short-id-insert";
 import { isUniqueViolation } from "@/server/db/unique-violation";
 import { AppError } from "@/server/errors";
@@ -48,6 +48,7 @@ async function selectTree(actor: Actor, assistantId?: string): Promise<Assistant
       topP: assistants.topP,
       contextMessageLimit: assistants.contextMessageLimit,
       memoryEnabled: assistants.memoryEnabled,
+      knowledgeEnabled: assistants.knowledgeEnabled,
       topicCount: sql<number>`count(${topics.id})`,
     })
     .from(assistants)
@@ -232,6 +233,7 @@ export async function updateAssistant(
     topP?: number | null;
     contextMessageLimit?: number | null;
     memoryEnabled?: boolean;
+    knowledgeEnabled?: boolean;
     updatedAt: Date;
   } = {
     updatedAt: new Date(),
@@ -240,6 +242,7 @@ export async function updateAssistant(
     topP: input.topP,
     contextMessageLimit: input.contextMessageLimit,
     memoryEnabled: input.memoryEnabled,
+    knowledgeEnabled: input.knowledgeEnabled,
   };
   if (input.name !== undefined) {
     patch.name = input.name;
@@ -306,6 +309,8 @@ export async function deleteAssistant(id: string, actor: Actor): Promise<void> {
         .all()
         .map((row) => row.id);
       const fileIds = fileIdsForTopics(tx, topicIds);
+      for (const row of tx.select({ fileId: knowledgeDocuments.fileId }).from(knowledgeDocuments)
+        .where(eq(knowledgeDocuments.assistantId, id)).all()) fileIds.push(row.fileId);
       markGenerationsForDeletedTopics(tx, topicIds);
       tx.delete(assistants)
         .where(
