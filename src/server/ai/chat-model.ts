@@ -21,7 +21,7 @@ import { AppError } from "@/server/errors";
 
 export type ChatModelHandle = {
   model: LanguageModel;
-  describeError: (error: unknown) => ReturnType<typeof describeProviderError>;
+  describeError: (error: unknown, omitResponseBody?: boolean) => ReturnType<typeof describeProviderError>;
   /** Endpoint format of the config the model was built from. */
   apiFormat: ProviderApiFormat;
   /** Config the model belongs to — attachments namespace references by it. */
@@ -115,11 +115,11 @@ export async function createChatModelHandle(
   const model = createLanguageModel(endpoint, pair.modelId, options);
   return {
     model,
-    describeError: (error: unknown) =>
+    describeError: (error, omitResponseBody) =>
       describeProviderError(error, {
         apiKey: endpoint.apiKey,
         baseUrl: endpoint.baseUrl,
-      }),
+      }, omitResponseBody),
     apiFormat: endpoint.apiFormat,
     providerConfigId: pair.providerConfigId,
     filesApi: createFilesApi(endpoint),

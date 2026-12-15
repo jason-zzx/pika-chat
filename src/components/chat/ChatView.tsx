@@ -44,6 +44,7 @@ import {
 } from "@/hooks/use-active-generations";
 import { useAccountUserId } from "@/hooks/use-account-user";
 import { demoUsageKeys } from "@/hooks/use-demo-usage";
+import { useMemoryToggle, memoryKeys } from "@/hooks/use-memories";
 import { useModelPreferences } from "@/hooks/use-model-preferences";
 import { usePikaNative } from "@/hooks/use-pika-native";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -463,6 +464,14 @@ export default function ChatView({
   // id after a reload, and retired once the server confirmed the turn.
   const pendingSendRequestIdRef = useRef<string | null>(null);
   const resolvedAssistant = assistants.find((row) => row.id === resolvedAssistantId);
+  const { pending: memorySaving, setMemory } = useMemoryToggle(resolvedAssistantId);
+  function toggleMemory(memoryEnabled: boolean) {
+    if (!resolvedAssistant || isTemporary || memorySaving) return;
+    setActionError(null);
+    setMemory({ id: resolvedAssistant.id, memoryEnabled }, {
+      onError: (error) => setActionError(apiErrorMessage(error, tErrors, "actions.saveMemorySetting")),
+    });
+  }
   // Once a session-created topic exists the topic's assistant is fixed; the
   // picker only belongs on a fresh draft. createdTopicId resets when the URL
   // leaves the topic, which restores the picker for the next draft.
@@ -855,6 +864,7 @@ export default function ChatView({
   // runs in the rAF callback — a synchronous setState here violates
   // react-hooks/set-state-in-effect.
   const targetMessageKey = searchParams.get("m");
+  const targetVersion = searchParams.get("v");
   useEffect(() => {
     if (targetMessageKey === null) {
       // Param stripped after a jump (or never present): re-arm so clicking
@@ -868,6 +878,18 @@ export default function ChatView({
     const jumpKey = `${activeTopicId}:${targetMessageKey}`;
     if (consumedJumpRef.current === jumpKey) {
       return;
+    }
+    if (targetVersion !== null) {
+      // Memory links refer to an exact version. Never highlight its replacement,
+      // even if selection changed between the click and the history fetch.
+      if (history.isFetching || !history.data) return;
+      if (!history.data.messages.some((item) => item.id === targetVersion && shareKeyOf(item) === targetMessageKey)) {
+        consumedJumpRef.current = jumpKey;
+        requestAnimationFrame(() => setActionError(tErrors("memory.unavailable")));
+        router.replace(pathname);
+        return;
+      }
+      if (!messages.some((item) => item.id === targetVersion)) return;
     }
     if (messages.length === 0) {
       // Nothing to scroll to. Wait while the history is still loading or the
@@ -890,7 +912,7 @@ export default function ChatView({
       setHitNav(consumeHitQueue(topic, key));
     });
     router.replace(pathname);
-  }, [targetMessageKey, activeTopicId, messages.length, history.data, pathname, router]);
+  }, [targetMessageKey, targetVersion, activeTopicId, messages, history.data, history.isFetching, pathname, router, tErrors]);
 
   useEffect(() => {
     const key = topicId ?? `draft:${resolvedAssistantId ?? "none"}`;
@@ -1069,12 +1091,13 @@ export default function ChatView({
         attachments.length <= attachmentLimitFor(imageInputMax))) &&
     Boolean(resolvedAssistantId) &&
     Boolean(pickedModel) &&
+    !memorySaving &&
     !inFlight &&
     (!topicId || history.isSuccess);
   // Delete/select do not need a model; regenerate paths check pickedModel
   // themselves (a user without providers must still be able to delete).
   const canActOnMessages =
-    !inFlight && Boolean(activeTopicId) && (!topicId || history.isSuccess);
+    !inFlight && !memorySaving && Boolean(activeTopicId) && (!topicId || history.isSuccess);
   // The version the server is generating. Delete/select stay available during
   // a turn (the server locks only this version, and deletes until the context
   // is sent), once this view holds the version under its server id.
@@ -1182,6 +1205,7 @@ export default function ChatView({
    * replaces local messages with the persisted selected-version view.
    */
   function reseedHistory(topic: string) {
+    void queryClient.invalidateQueries({ queryKey: memoryKeys.all(userId) });
     clearChatSeeded(poolEntry);
     void queryClient.invalidateQueries({
       queryKey: chatKeys.history(userId, topic),
@@ -1951,8 +1975,10 @@ export default function ChatView({
       canShare,
       canEditImage: !composerLocked,
       canTranslate: Boolean(pickedModel),
+      topicId: activeTopicId,
+      assistantId: resolvedAssistantId,
     }),
-    [canActOnMessages, pickedModel, canShare, composerLocked],
+    [canActOnMessages, pickedModel, canShare, composerLocked, activeTopicId, resolvedAssistantId],
   );
   const listOnToggleShare = useStableCallback((key: string) =>
     setShareSelection((current) => {
@@ -2184,6 +2210,11 @@ export default function ChatView({
           model={pickedModel}
           onModelChange={handleModelChange}
           assistantId={resolvedAssistantId}
+          memory={{
+            enabled: resolvedAssistant?.memoryEnabled ?? false,
+            temporary: isTemporary,
+            onChange: resolvedAssistant && !memorySaving && !isTemporary ? toggleMemory : undefined,
+          }}
           onAssistantChange={setRecentAssistantId}
           showAssistantPicker={showAssistantPicker}
           // A stopped, unannounced send keeps `inFlight` (sending and message

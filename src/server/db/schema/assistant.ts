@@ -32,6 +32,7 @@ export const assistants = sqliteTable(
     temperature: real("temperature"),
     topP: real("top_p"),
     contextMessageLimit: integer("context_message_limit"),
+    memoryEnabled: integer("memory_enabled", { mode: "boolean" }).notNull().default(true),
     createdAt: timestampMsDefaultNow("created_at"),
     updatedAt: timestampMsDefaultNow("updated_at"),
   },

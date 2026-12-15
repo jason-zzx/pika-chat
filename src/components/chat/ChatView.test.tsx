@@ -1727,6 +1727,20 @@ describe("ChatView search-result deep link (?m=)", () => {
     });
   });
 
+  it.each(["srv-a1", "deselected-a1"])("only highlights a memory source when its exact version %s is selected", async (version) => {
+    nav.search = `?m=g1&v=${version}`;
+    seedHistory();
+    renderChatView({ assistantId: "a1", topicId: "t1" });
+    const article = await screen.findByRole("article", { name: "Assistant" });
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/assistant/a1/t1"));
+    if (version === "srv-a1") {
+      await waitFor(() => expect(article.className).toContain("bg-primary/8"));
+    } else {
+      expect(await screen.findByText("This source is no longer available.")).toBeVisible();
+      expect(article.className).not.toContain("bg-primary/8");
+    }
+  });
+
   it("jumps again when the same m value reappears after being stripped", async () => {
     seedHistory();
     const view = renderChatView({ assistantId: "a1", topicId: "t1" });

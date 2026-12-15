@@ -1,5 +1,6 @@
 "use client";
 
+import type { ToolUIPart } from "ai";
 import { PaperclipIcon, PencilIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
@@ -23,6 +24,7 @@ import type {
   ChatRequestPart,
   ChatUIMessage,
 } from "@/lib/schemas/chat";
+import { isMemoryPart } from "@/lib/schemas/memory";
 import {
   translateLanguageNativeName,
   type TranslateTargetLanguageCode,
@@ -49,6 +51,7 @@ const HIGHLIGHT_CLASS = {
 const SKIP_OFFSCREEN_CLASS =
   "[content-visibility:auto] [contain-intrinsic-block-size:auto_400px]";
 import FetchToolCall, { type FetchPageToolPart } from "./FetchToolCall";
+import MemoryToolCall from "./MemoryToolCall";
 import MessageActions from "./MessageActions";
 import { MessageAvailabilityContext } from "./message-availability";
 import MessageTimestamp from "./MessageTimestamp";
@@ -77,6 +80,7 @@ type ContentBlock =
     }
   | { kind: "text"; key: string; text: string }
   | { kind: "files"; key: string; parts: ChatFilePart[] }
+  | { kind: "memory"; key: string; part: ToolUIPart }
   | { kind: "tool-searchWeb"; key: string; part: SearchWebToolPart }
   | { kind: "tool-fetchPage"; key: string; part: FetchPageToolPart };
 
@@ -325,6 +329,8 @@ function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
       } else {
         blocks.push({ kind: "files", key: `files-${index}`, parts: [part] });
       }
+    } else if (isMemoryPart(part)) {
+      blocks.push({ kind: "memory", key: part.toolCallId, part });
     } else if (part.type === "tool-searchWeb") {
       blocks.push({
         kind: "tool-searchWeb",
@@ -557,7 +563,7 @@ function MessageItem({
   const showThinkingShimmer =
     streaming &&
     (lastBlock === undefined ||
-      ((lastBlock.kind === "tool-searchWeb" ||
+      ((lastBlock.kind === "memory" || lastBlock.kind === "tool-searchWeb" ||
         lastBlock.kind === "tool-fetchPage") &&
         toolPartFinished(lastBlock.part)));
   const finishReason = metadata?.finishReason;
@@ -809,6 +815,16 @@ function MessageItem({
                   not the row's reveal or collapse state. */}
               <Markdown key={message.id} text={block.text} citations={citations} />
             </div>
+          );
+        }
+        if (block.kind === "memory") {
+          return hideActions ? null : (
+            <MemoryToolCall
+              key={`${message.id}:${block.key}`}
+              messageId={message.id}
+              part={block.part}
+              streaming={streaming}
+            />
           );
         }
         if (block.kind === "tool-searchWeb") {

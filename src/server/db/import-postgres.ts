@@ -29,6 +29,8 @@ const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
   if (
     !is(entry, SQLiteTable) ||
     entry === schema.messageFileRefs ||
+    entry === schema.assistantMemories ||
+    entry === schema.assistantMemoryChanges ||
     entry === schema.shares ||
     entry === schema.shareFileRefs ||
     entry === schema.postgresImport
@@ -45,7 +47,7 @@ const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
           !(name === "files" && column.name === "upload_state") &&
           !(
             name === "assistants" &&
-            ["temperature", "top_p", "context_message_limit"].includes(
+            ["temperature", "top_p", "context_message_limit", "memory_enabled"].includes(
               column.name,
             )
           ),

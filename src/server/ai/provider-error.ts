@@ -212,6 +212,7 @@ function unwrapRetryError(error: unknown): unknown {
 export function describeProviderError(
   error: unknown,
   secrets: ProviderErrorSecrets,
+  omitResponseBody = false,
 ): ProviderErrorDescription {
   const failure = unwrapRetryError(error);
   let status: number | undefined;
@@ -220,8 +221,12 @@ export function describeProviderError(
 
   if (APICallError.isInstance(failure)) {
     status = failure.statusCode;
-    responseBody = failure.responseBody;
-    data = failure.data;
+    // A provider can echo private context in either representation. Do not
+    // send it to the transcript or even to the scrubbed diagnostic log.
+    if (!omitResponseBody) {
+      responseBody = failure.responseBody;
+      data = failure.data;
+    }
   }
 
   logger.error(

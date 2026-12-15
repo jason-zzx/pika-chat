@@ -141,8 +141,8 @@ function requireOwnedTopic(
  * after the group it sprang from. Within a group, versions stay in
  * (createdAt, id) order — `versionInfoOf` relies on it.
  */
-function groupRows(rows: ChatMessageRow[]): ChatMessageRow[][] {
-  const byGroup = new Map<string, ChatMessageRow[]>();
+export function groupRows<T extends Pick<ChatMessageRow, "groupId" | "groupCreatedAt" | "createdAt">>(rows: T[]): T[][] {
+  const byGroup = new Map<string, T[]>();
   for (const row of rows) {
     const group = byGroup.get(row.groupId);
     if (group) {

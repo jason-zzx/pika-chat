@@ -10,6 +10,7 @@ export {
   chatMessages,
   type ChatGenerationInput,
 } from "./chat";
+export { assistantMemories, assistantMemoryChanges } from "./memory";
 export { demoUsageCounters } from "./demo";
 export {
   files,

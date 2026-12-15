@@ -90,6 +90,7 @@ File-response helpers shared by both file routes live in
 | `tool-fetchPage` success | kept with `output.content = ""` (url / title / `num` stay so `[n]` citations resolve) |
 | `tool-fetchPage` whose output fails schema parse | **dropped** (would otherwise leak page bodies) |
 | `reasoning`, `step-start` | dropped |
+| `tool-searchHistory`, `tool-readHistory`, `tool-changeMemory` | dropped entirely, including source and receipt IDs; ordinary selected text is unchanged |
 | `data-attachment-omitted` already on a row | kept (re-share / re-export of a forked or imported topic keeps the placeholder; it is a storable part since phase 3) |
 | `file` on assistant row | kept (generated images) |
 | `file` on user row | kept iff `includeAttachments`, else `{ type: "data-attachment-omitted", data: {} }` (no filename/size/ref) |

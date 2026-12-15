@@ -294,11 +294,50 @@
         "builtinDescription": "让模型使用其自带的网络搜索。不支持内置搜索的服务商将正常回答。",
         "tool": "搜索工具",
         "toolDescription": "应用通过你配置的服务商搜索网络。",
-        "toggleLabel": "网络搜索模式：{mode}",
-        "toggleTitle": "网络搜索：{mode}",
+        "toggleLabel": "工具 · 网络搜索模式：{mode}",
+        "toggleTitle": "工具 · 网络搜索：{mode}",
         "noProviders": "未配置搜索服务商。",
         "addProvider": "在设置中添加"
       }
+    },
+    "Memory": {
+      "memory": "记忆",
+      "memoryHint": "沿用已保存的偏好，按需查找与此助手的历史对话。",
+      "temporary": "临时对话不使用记忆。",
+      "web": "网络搜索",
+      "manage": "管理记忆",
+      "description": "记忆仅对当前助手生效，删除对话后仍会保留。",
+      "emptyList": "还没有记忆。试试在对话中说「记住……」。",
+      "edit": "编辑记忆",
+      "deleteTitle": "删除这条记忆？",
+      "deleteHint": "相关聊天记录仍会保留，并可能通过历史检索找到。",
+      "deleted": "已删除该记忆，相关聊天记录仍会保留，并可能通过历史检索找到。",
+      "searching": "正在搜索历史对话",
+      "reading": "正在阅读历史对话",
+      "changing": "正在更改记忆",
+      "found": "已找到历史消息",
+      "read": "已阅读历史消息",
+      "changed": "记忆变更",
+      "add": "已保存记忆",
+      "update": "已更新记忆",
+      "interrupted": "已中断",
+      "empty": "未找到相关消息",
+      "unavailable": "来源已不可用",
+      "budget": "剩余上下文空间不足",
+      "denied": "未获授权，未执行操作",
+      "conflict": "该记忆已在别处更改",
+      "duplicate": "这条记忆已存在",
+      "full": "记忆空间已满",
+      "failed": "操作失败",
+      "undo": "撤销",
+      "undone": "已撤销",
+      "expired": "已超过撤销时限",
+      "superseded": "已有后续更改，无法撤销",
+      "loading": "正在加载…",
+      "retry": "重试",
+      "user": "你",
+      "assistant": "助手",
+      "source": "{title} · {role} · {date}"
     },
     "Tools": {
       "searchRunning": "正在搜索网络",
@@ -935,6 +974,14 @@
     "translation": {
       "emptyText": "没有可翻译的文本"
     },
+    "memory": {
+      "notFound": "找不到这条记忆或变更",
+      "conflict": "这条记忆已更改，请查看最新内容后重试。",
+      "expired": "该变更已无法撤销。",
+      "duplicate": "这条记忆已存在。",
+      "full": "记忆空间已满，请先缩短或删除已有记忆。",
+      "unavailable": "该来源已不可用。"
+    },
     "assistant": {
       "notFound": "助手不存在",
       "nameTaken": "已存在同名助手",
@@ -1009,6 +1056,9 @@
       "uploadFailed": "上传失败，请重试。"
     },
     "actions": {
+      "changeMemory": "无法更改这条记忆。",
+      "loadMemories": "无法加载记忆。",
+      "saveMemorySetting": "记忆设置保存失败。",
       "saveDefaultModel": "无法保存默认模型",
       "sendMessage": "无法发送消息",
       "regenerate": "无法重新生成回复",

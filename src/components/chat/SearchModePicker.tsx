@@ -1,19 +1,19 @@
 "use client";
 
-import { GlobeIcon, SearchIcon } from "lucide-react";
+import { WrenchIcon } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 
 import { useSearchProviders } from "@/components/search/use-search-providers";
 import { useIsGuest } from "@/hooks/use-is-guest";
 import { usePikaNative } from "@/hooks/use-pika-native";
-import { TOGGLE_ACTIVE_CLASS } from "@/components/chat/ComposerSelectTrigger";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import { SharedTooltip } from "@/components/ui/tooltip";
 import type { SearchMode } from "@/lib/schemas/search-provider";
 import { cn } from "@/lib/utils";
@@ -64,13 +64,23 @@ function serverSnapshot(): SearchMode {
   return SERVER_SNAPSHOT;
 }
 
+export type MemoryToggle = {
+  enabled: boolean;
+  temporary: boolean;
+  onChange?: (enabled: boolean) => void;
+};
+
 type SearchModePickerProps = {
   disabled?: boolean;
+  memory?: MemoryToggle;
 };
 
 export default function SearchModePicker({
   disabled = false,
+  memory,
 }: SearchModePickerProps) {
+  const memoryId = useId();
+  const tMemory = useTranslations("Chat.Memory");
   const t = useTranslations("Chat.Pickers");
   const isNative = usePikaNative() !== null;
   const mode = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
@@ -105,24 +115,36 @@ export default function SearchModePicker({
                 type="button"
                 variant="outline"
                 size="icon-sm"
-                className={cn(
-                  "size-9 bg-transparent md:size-7 [&_svg]:size-5 md:[&_svg]:size-4",
-                  mode === "off"
-                    ? "text-muted-foreground/70"
-                    : TOGGLE_ACTIVE_CLASS,
-                )}
+                className="size-9 bg-transparent md:size-7 [&_svg]:size-5 md:[&_svg]:size-4"
               />
             }
           />
         }
       >
-        {mode === "builtin" ? (
-          <SearchIcon aria-hidden="true" />
-        ) : (
-          <GlobeIcon aria-hidden="true" />
-        )}
+        <WrenchIcon aria-hidden="true" className="text-icon" />
       </SharedTooltip>
       <ComposerPickerContent className="w-80 gap-1">
+        <label
+          htmlFor={memoryId}
+          className="flex items-center gap-3 border-b px-2.5 py-2 md:px-2"
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-base font-medium md:text-sm">{tMemory("memory")}</span>
+            <span className="text-sm text-muted-foreground md:text-xs">
+              {memory?.temporary ? tMemory("temporary") : tMemory("memoryHint")}
+            </span>
+          </span>
+          <Switch
+            id={memoryId}
+            aria-label={tMemory("memory")}
+            checked={Boolean(memory?.enabled && !memory.temporary)}
+            disabled={disabled || memory?.temporary || !memory?.onChange}
+            onCheckedChange={memory?.onChange}
+          />
+        </label>
+        <p className="px-2.5 pt-1.5 text-sm font-medium text-muted-foreground md:px-2 md:text-xs">
+          {tMemory("web")}
+        </p>
         {SEARCH_MODE_OPTIONS.map((option) => {
           const optionDisabled = option.value === "tool" && !toolAvailable;
           const selected = mode === option.value;

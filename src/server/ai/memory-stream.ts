@@ -1,0 +1,120 @@
+import "server-only";
+
+import { APICallError, RetryError, wrapLanguageModel, type LanguageModel, type UIMessageChunk } from "ai";
+import { z } from "zod";
+
+import { newId } from "@/lib/id";
+import type { ChatDataParts, ChatMetadata } from "@/lib/schemas/chat";
+import { isMemoryTool, memoryResultSchema } from "@/lib/schemas/memory";
+
+const rejection = z.object({ error: z.object({
+  param: z.string().nullish(), code: z.union([z.string(), z.number()]).nullish(),
+  message: z.string(),
+}) });
+
+function rejectsTools(error: unknown) {
+  if (!APICallError.isInstance(error) || ![400, 422].includes(error.statusCode ?? 0)) return false;
+  const detail = rejection.safeParse(error.data).data?.error;
+  if (!detail || (detail.param && detail.param !== "tools")) return false;
+  return (detail.param === "tools" && detail.code === "unsupported_parameter") ||
+    detail.code === "unsupported_tools" ||
+    /^(?:(?:this |the )?model (?:does not|doesn't) support (?:tools|function calling)|(?:tools|function calling) (?:is|are) not supported(?: (?:by|for) this model)?)[.!]?$/i.test(detail.message.trim());
+}
+
+/** Catch only a rejected first doStream promise. A stream (even an empty
+ * one) is already a committed attempt: never consume or retry it here. */
+export function withMemoryFallback(
+  model: LanguageModel,
+  fallbackInstructions: string,
+  onFallback: () => void,
+): LanguageModel {
+  if (typeof model === "string") return model;
+  let first = true;
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      async wrapStream({ params, doStream, model }) {
+        if (!first) return doStream();
+        first = false;
+        try {
+          return await doStream();
+        } catch (error) {
+          if (params.abortSignal?.aborted || !rejectsTools(error)) throw error;
+          const tools = params.tools?.filter((tool) => !isMemoryTool(tool.name));
+          if (!tools || tools.length === params.tools?.length) throw error;
+          onFallback();
+          try {
+            return await model.doStream({
+              ...params,
+              prompt: params.prompt.map((part) => part.role === "system"
+                ? { ...part, content: fallbackInstructions } : part),
+              tools: tools.length ? tools : undefined,
+              toolChoice: tools.length ? params.toolChoice : undefined,
+            });
+          } catch (failure) {
+            // A retryable fallback failure must not make streamText retry the
+            // original request with the rejected definitions back in it.
+            if (!APICallError.isInstance(failure) || !failure.isRetryable) throw failure;
+            throw new RetryError({
+              reason: "maxRetriesExceeded", message: "Tool compatibility attempt failed",
+              errors: [error, failure],
+            });
+          }
+        }
+      },
+    },
+  });
+}
+
+type Chunk = UIMessageChunk<ChatMetadata, ChatDataParts>;
+
+/** Keep model output intact for this SDK loop, but never let tool arguments,
+ * result bodies or SDK validation errors reach the live/replay accumulator. */
+export function projectMemoryStream() {
+  // Some providers number calls from zero again on each step. The SDK
+  // scopes IDs to a step, but the live accumulator, cards and resume prefix
+  // key by ID within the entire answer. Remap collisions on the UI side only;
+  // first-step IDs must still match committed write receipts.
+  const calls = new Map<string, { step: number; id: string; private: boolean }>();
+  let step = 0;
+  return new TransformStream<Chunk, Chunk>({
+    transform(chunk, controller) {
+      if (chunk.type === "start-step") step++;
+      if (!("toolCallId" in chunk)) {
+        controller.enqueue(chunk);
+        return;
+      }
+      let call = calls.get(chunk.toolCallId);
+      if ("toolName" in chunk && call?.step !== step) {
+        call = { step, id: call ? newId() : chunk.toolCallId, private: isMemoryTool(chunk.toolName) };
+        calls.set(chunk.toolCallId, call);
+      }
+      if (!call) return;
+      if ("toolName" in chunk && isMemoryTool(chunk.toolName)) call.private = true;
+      const toolCallId = call.id;
+      if (!call.private) {
+        controller.enqueue({ ...chunk, toolCallId });
+        return;
+      }
+      const { type } = chunk;
+      switch (type) {
+        case "tool-input-start":
+          controller.enqueue({ type, toolCallId, toolName: chunk.toolName });
+          break;
+        case "tool-input-available":
+          controller.enqueue({ type, toolCallId, toolName: chunk.toolName, input: {} });
+          break;
+        case "tool-input-error":
+          controller.enqueue({ type, toolCallId, toolName: chunk.toolName, input: {}, errorText: "failed" });
+          break;
+        case "tool-output-error":
+          controller.enqueue({ type, toolCallId, errorText: "failed" });
+          break;
+        case "tool-output-available":
+          controller.enqueue({ type, toolCallId, output: memoryResultSchema.safeParse(chunk.output).data ?? { status: "failed" } });
+          break;
+      }
+    },
+  });
+}

@@ -53,6 +53,7 @@ function renderComposer(options?: {
   onCompress?: () => void;
   compressDisabled?: boolean;
   imageParams?: ComposerImageParams;
+  memory?: { enabled: boolean; temporary: boolean; onChange?: (enabled: boolean) => void };
 }) {
   vi.mocked(listAvailableModels).mockResolvedValue(options?.models ?? []);
   const client = new QueryClient({
@@ -78,6 +79,7 @@ function renderComposer(options?: {
           onModelChange={() => undefined}
           onAssistantChange={() => undefined}
           showAssistantPicker={options?.showAssistantPicker ?? false}
+          memory={options?.memory}
           inFlight={options?.inFlight ?? false}
           locked={options?.locked ?? false}
           canSend={options?.canSend ?? true}
@@ -238,7 +240,7 @@ describe("Composer", () => {
     );
     expect(screen.getByRole("button", { name: "Attach files" })).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Web search mode: Off" }),
+      screen.getByRole("button", { name: "Tools · Web search mode: Off" }),
     ).toBeEnabled();
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
@@ -255,7 +257,7 @@ describe("Composer", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Attach files" })).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Web search mode: Off" }),
+      screen.getByRole("button", { name: "Tools · Web search mode: Off" }),
     ).toBeDisabled();
     // The trigger is named after the model only once the list has loaded, so
     // this is the lock, not the pending model query, keeping it disabled.
@@ -306,10 +308,29 @@ describe("Composer", () => {
     expect(form.className).not.toMatch(/border-t/);
   });
 
+  it.each([false, true])("keeps memory independent of web search without providers (temporary: %s)", async (temporary) => {
+    const onChange = vi.fn();
+    const { onSend } = renderComposer({ memory: { enabled: true, temporary, onChange } });
+    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    const toggle = await screen.findByRole("switch", { name: "Memory" });
+    expect(toggle).toHaveAttribute("aria-checked", String(!temporary));
+    fireEvent.click(toggle);
+    if (temporary) {
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByText("Unavailable in temporary chats.")).toBeInTheDocument();
+    } else {
+      expect(onChange.mock.calls[0]?.[0]).toBe(false);
+      // A server save hasn't been acknowledged yet. Do not flip optimistically.
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+    }
+    expect(onSend).not.toHaveBeenCalled();
+    expect(useComposerStore.getState().searchMode).toBe("off");
+  });
+
   it("offers three search modes and links to settings when the tool mode has no providers", async () => {
     renderComposer();
 
-    fireEvent.click(screen.getByRole("button", { name: "Web search mode: Off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
 
     expect(
       await screen.findByRole("button", { name: /^Off/ }),
@@ -328,7 +349,7 @@ describe("Composer", () => {
     );
   });
 
-  it("switches the icon-only search trigger between off, built-in search, and the configured search tool", async () => {
+  it("keeps the tools trigger neutral with a wrench icon across all web search modes", async () => {
     vi.mocked(listSearchProviders).mockResolvedValue({
       providers: [
         {
@@ -342,31 +363,29 @@ describe("Composer", () => {
     });
     renderComposer();
 
-    const expectTrigger = async (
-      mode: "Off" | "Model built-in" | "Search tool",
-      icon: "lucide-globe" | "lucide-search",
-    ) => {
+    const attach = screen.getByRole("button", { name: "Attach files" });
+    const expectTrigger = async (mode: "Off" | "Model built-in" | "Search tool") => {
       const trigger = screen.getByRole("button", {
-        name: `Web search mode: ${mode}`,
+        name: `Tools · Web search mode: ${mode}`,
       });
       fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
       fireEvent.mouseEnter(trigger);
       expect(
-        await screen.findByText(`Web search: ${mode}`, {
+        await screen.findByText(`Tools · Web search: ${mode}`, {
           selector: "[data-slot=tooltip-content]",
         }),
       ).toBeInTheDocument();
       fireEvent.mouseLeave(trigger);
       expect(trigger).toHaveAttribute("aria-expanded", "false");
       expect(trigger.textContent).toBe("");
-      const otherIcon =
-        icon === "lucide-globe" ? "lucide-search" : "lucide-globe";
-      expect(trigger.querySelector(`.${icon}`)).toBeInTheDocument();
-      expect(trigger.querySelector(`.${otherIcon}`)).not.toBeInTheDocument();
+      expect(trigger).toHaveClass(attach.className, { exact: true });
+      const icon = trigger.querySelector("svg");
+      expect(icon).toHaveClass("lucide-wrench", "text-icon");
+      expect(icon).toHaveAttribute("aria-hidden", "true");
       return trigger;
     };
 
-    const trigger = await expectTrigger("Off", "lucide-globe");
+    const trigger = await expectTrigger("Off");
     fireEvent.click(trigger);
 
     await vi.waitFor(() =>
@@ -377,7 +396,7 @@ describe("Composer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Model built-in/ }));
     expect(useComposerStore.getState().searchMode).toBe("builtin");
-    await expectTrigger("Model built-in", "lucide-search");
+    await expectTrigger("Model built-in");
 
     fireEvent.click(trigger);
     expect(
@@ -385,12 +404,12 @@ describe("Composer", () => {
     ).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: /^Search tool/ }));
     expect(useComposerStore.getState().searchMode).toBe("tool");
-    await expectTrigger("Search tool", "lucide-globe");
+    await expectTrigger("Search tool");
 
     fireEvent.click(trigger);
     fireEvent.click(await screen.findByRole("button", { name: /^Off/ }));
     expect(useComposerStore.getState().searchMode).toBe("off");
-    await expectTrigger("Off", "lucide-globe");
+    await expectTrigger("Off");
   });
 
   it("does not show expand for a short draft", () => {
@@ -577,7 +596,7 @@ describe("Composer", () => {
       screen.getByRole("button", { name: "Attach files" }),
     );
     expect(leftToolbar).toContainElement(
-      screen.getByRole("button", { name: "Web search mode: Off" }),
+      screen.getByRole("button", { name: "Tools · Web search mode: Off" }),
     );
   });
 });

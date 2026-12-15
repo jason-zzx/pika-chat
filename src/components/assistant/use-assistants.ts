@@ -8,6 +8,8 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 
+import { useAccountUserId } from "@/hooks/use-account-user";
+import { assistantKeys } from "@/lib/api/assistant-keys";
 import { topicKeys } from "@/components/chat/use-chat-history";
 
 import {
@@ -35,16 +37,7 @@ import type {
   TopicPage,
 } from "@/lib/schemas/topic";
 
-export const assistantKeys = {
-  all: ["assistants"] as const,
-  tree: () => [...assistantKeys.all, "tree"] as const,
-  topics: (assistantId: string) =>
-    [...assistantKeys.all, "topics", assistantId] as const,
-  topicPages: (assistantId: string) =>
-    [...assistantKeys.topics(assistantId), "pages"] as const,
-  favoriteTopics: (assistantId: string) =>
-    [...assistantKeys.topics(assistantId), "favorites"] as const,
-};
+export { assistantKeys } from "@/lib/api/assistant-keys";
 
 type TopicPages = InfiniteData<TopicPage, string | null>;
 
@@ -65,8 +58,9 @@ export function useFavoriteTopics(assistantId: string) {
 }
 
 export function useAssistantTree() {
+  const userId = useAccountUserId();
   return useQuery({
-    queryKey: assistantKeys.tree(),
+    queryKey: assistantKeys.tree(userId),
     queryFn: listAssistantTree,
   });
 }
@@ -105,6 +99,7 @@ export function useUpdateAssistant() {
 
 export function useSetAssistantDefaultModel() {
   const queryClient = useQueryClient();
+  const treeKey = assistantKeys.tree(useAccountUserId());
   return useMutation({
     mutationFn: ({
       id,
@@ -120,12 +115,10 @@ export function useSetAssistantDefaultModel() {
         defaultModelId,
       }),
     onMutate: async (variables) => {
-      await queryClient.cancelQueries({ queryKey: assistantKeys.tree() });
-      const previous = queryClient.getQueryData<AssistantTree>(
-        assistantKeys.tree(),
-      );
+      await queryClient.cancelQueries({ queryKey: treeKey });
+      const previous = queryClient.getQueryData<AssistantTree>(treeKey);
       if (previous) {
-        queryClient.setQueryData<AssistantTree>(assistantKeys.tree(), {
+        queryClient.setQueryData<AssistantTree>(treeKey, {
           ...previous,
           assistants: previous.assistants.map((assistant) =>
             assistant.id === variables.id
@@ -138,26 +131,27 @@ export function useSetAssistantDefaultModel() {
           ),
         });
       }
-      return { previous };
+      return { previous: previous?.assistants.find((row) => row.id === variables.id) };
     },
     onError: (_error, variables, context) => {
-      if (!context?.previous) {
-        return;
-      }
-      const current = queryClient.getQueryData<AssistantTree>(
-        assistantKeys.tree(),
-      );
-      const currentAssistant = current?.assistants.find(
-        (assistant) => assistant.id === variables.id,
-      );
-      const stillThisMutation =
-        currentAssistant?.defaultProviderConfigId ===
-          variables.defaultProviderConfigId &&
-        currentAssistant?.defaultModelId === variables.defaultModelId;
-      if (!stillThisMutation) {
-        return;
-      }
-      queryClient.setQueryData(assistantKeys.tree(), context.previous);
+      const previous = context?.previous;
+      if (!previous) return;
+      // Roll back only this model pair, not a memory toggle (or another
+      // assistant's change) confirmed after the optimistic model switch.
+      queryClient.setQueryData<AssistantTree>(treeKey, (tree) => tree && ({
+        ...tree,
+        assistants: tree.assistants.map((row) =>
+          row.id === variables.id &&
+          row.defaultProviderConfigId === variables.defaultProviderConfigId &&
+          row.defaultModelId === variables.defaultModelId
+            ? {
+                ...row,
+                defaultProviderConfigId: previous.defaultProviderConfigId,
+                defaultModelId: previous.defaultModelId,
+              }
+            : row,
+        ),
+      }));
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: assistantKeys.all });

@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import { z } from "zod";
 
+import { memoryPartTypes, memoryResultSchema } from "@/lib/schemas/memory";
 import {
   fetchPageToolOutputSchema,
   searchModeSchema,
@@ -277,6 +278,7 @@ export const chatStoredPartSchema = z.union([
   }),
   chatToolSearchWebPartSchema,
   chatToolFetchPagePartSchema,
+  ...memoryPartTypes.map((type) => toolPartSchema(type, z.object({}), memoryResultSchema)),
 ]);
 
 export const chatUIMessageSchema = z.object({

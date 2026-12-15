@@ -27,6 +27,10 @@ type ToolCallShellProps = {
   middle?: ReactNode;
   /** Rendered after the collapse container (e.g. a portaled dialog). */
   footer?: ReactNode;
+  /** Resolve private details only while expanded. */
+  lazy?: boolean;
+  /** Keep a new actionable result open until manually dismissed. */
+  initiallyOpen?: boolean;
   /** The collapsible body. */
   children: ReactNode;
 };
@@ -38,12 +42,14 @@ export default function ToolCallShell({
   toggleAriaLabel,
   middle,
   footer,
+  lazy,
+  initiallyOpen,
   children,
 }: ToolCallShellProps) {
   const contentId = useId();
   // Expanded while running; auto-collapses once the output lands. A manual
   // toggle wins over the automatic state (same pattern as ReasoningBlock).
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const [userOpen, setUserOpen] = useState<boolean | null>(initiallyOpen ? true : null);
   const open = userOpen ?? (status === "running");
   const label = labels[status];
 
@@ -130,7 +136,7 @@ export default function ToolCallShell({
         inert={!open}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="border-t border-border px-3 py-2">{children}</div>
+          <div className="border-t border-border px-3 py-2">{open || !lazy ? children : null}</div>
         </div>
       </div>
       {footer}

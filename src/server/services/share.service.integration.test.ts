@@ -11,6 +11,7 @@ vi.mock("@/server/env", async (importOriginal) => ({
 }));
 
 import { newId } from "@/lib/id";
+import { absoluteFileHref, buildShareMessages, sharesToMarkdown } from "@/lib/share/content";
 import type { Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
 import {
@@ -31,6 +32,7 @@ import { getFileStorage } from "@/server/files/storage";
 import { purgeInactiveGuests } from "@/server/services/demo-cleanup.service";
 import {
   deleteMessage,
+  listTopicMessages,
   selectMessageVersion,
 } from "@/server/services/message.service";
 import {
@@ -153,6 +155,33 @@ const base = {
 } as const;
 
 describe("createShare", () => {
+  it("keeps private tool calls, source references and undo IDs out of both public and export snapshots", async () => {
+    const actor = await seedUser();
+    const topicId = await seedTopic(actor.userId);
+    const answer = await seedMessage(topicId, "assistant", [
+      ...["searchHistory", "readHistory"].map((name) => ({
+        type: `tool-${name}`, toolCallId: `PRIVATE-${name}`, state: "output-available",
+        input: {}, output: { status: "found", messageIds: ["PRIVATE-source"] },
+      })),
+      { type: "tool-changeMemory", toolCallId: "PRIVATE-write", state: "output-available",
+        input: {}, output: { status: "changed", action: "delete", changeId: "PRIVATE-receipt" } },
+      { type: "text", text: "Selected answer" },
+    ]);
+    const history = await listTopicMessages({ topicId }, actor);
+    expect(history[0]?.parts).toHaveLength(4);
+    const messages = buildShareMessages(history, { includeAttachments: true });
+    const summary = await createShare({ ...base, topicId, groupIds: [answer] }, actor);
+    const share = getPublicShare(summary.id);
+    expect(share?.messages).toEqual(messages);
+    expect(messages[0]?.parts).toEqual([{ type: "text", text: "Selected answer" }]);
+    const markdown = sharesToMarkdown({
+      title: "Topic title", assistantName: "Helper", messages, fileHref: absoluteFileHref("https://example.test"),
+      labels: { you: "You", sources: "Sources", attachmentOmitted: "Omitted" },
+    });
+    expect(markdown).toContain("Selected answer");
+    expect(JSON.stringify([share, markdown])).not.toContain("PRIVATE-");
+  });
+
   it("snapshots only the filtered content and omits user attachments by default", async () => {
     const actor = await seedUser();
     const { file, topicId, q, a } = await seedConversation(actor);

@@ -7,6 +7,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import type { MemoryEntry } from "@/lib/schemas/memory";
 import type { ChatUsage } from "@/lib/schemas/chat";
 
 import { topics } from "./assistant";
@@ -82,6 +83,8 @@ export type ChatGenerationInput = {
   /** Fixed selected-version history the model sees (assistant placeholder
    * excluded). */
   historyMessageIds: string[];
+  /** Missing disables private tools, including legacy queued turns. */
+  memorySnapshot?: MemoryEntry[];
   /** User/edit message driving the turn (already persisted). */
   userMessageId?: string;
   /** Assistant version group the placeholder joined (regenerate only). */

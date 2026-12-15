@@ -12,6 +12,7 @@ export const assistantSchema = z.object({
   temperature: z.number().nullable(),
   topP: z.number().nullable(),
   contextMessageLimit: z.number().int().nullable(),
+  memoryEnabled: z.boolean(),
   topicCount: z.number().int(),
 });
 export type Assistant = z.infer<typeof assistantSchema>;
@@ -34,5 +35,7 @@ export const createAssistantSchema = z.object({
 });
 export type CreateAssistantInput = z.infer<typeof createAssistantSchema>;
 
-export const updateAssistantSchema = createAssistantSchema.partial();
+export const updateAssistantSchema = createAssistantSchema.partial().extend({
+  memoryEnabled: z.boolean().optional(),
+});
 export type UpdateAssistantInput = z.infer<typeof updateAssistantSchema>;

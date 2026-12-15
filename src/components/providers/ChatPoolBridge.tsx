@@ -10,6 +10,7 @@ import {
   chatKeys,
   topicKeys,
 } from "@/components/chat/use-chat-history";
+import { memoryKeys } from "@/hooks/use-memories";
 import { useAccountUserId } from "@/hooks/use-account-user";
 import { isDefaultTopicTitle } from "@/i18n/defaults";
 import { useActiveGenerations } from "@/hooks/use-active-generations";
@@ -69,6 +70,7 @@ export default function ChatPoolBridge() {
    * pre-turn cache while the seed guard blocked the mount refetch.
    */
   const refreshAfterGeneration = useStableCallback((topicId: string | null) => {
+    void queryClient.invalidateQueries({ queryKey: memoryKeys.all(userId) });
     void queryClient.invalidateQueries({ queryKey: assistantKeys.all });
     void queryClient.invalidateQueries({
       queryKey: generationKeys.active(userId),

@@ -35,6 +35,7 @@ import { isDemoMode } from "@/server/env";
 import { messageVersionMetadata } from "@/server/services/message.service";
 import { purgeInactiveGuests } from "@/server/services/demo-cleanup.service";
 import { purgeIdleTemporaryTopics } from "@/server/services/topic.service";
+import { purgeMemoryChanges } from "@/server/services/memory.service";
 import { purgeExpiredShares } from "@/server/services/share.service";
 import { logger } from "@/server/logger";
 import { AppError } from "@/server/errors";
@@ -225,6 +226,7 @@ async function sweepQueued(state: RunnerState): Promise<void> {
       }
       await purgeIdleTemporaryTopics();
       await purgeExpiredShares();
+      purgeMemoryChanges();
       if (isDemoMode()) {
         await purgeInactiveGuests();
       }
@@ -511,6 +513,7 @@ async function executeTurn(
   entry: LiveGeneration,
 ): Promise<void> {
   let finalized = false;
+  let toolsEnabled = false;
   let checkpointTimer: ReturnType<typeof setInterval> | null = null;
   let checkpointInFlight: Promise<unknown> | null = null;
   const t = await errorsTranslatorFor(row.input?.locale);
@@ -530,7 +533,7 @@ async function executeTurn(
     checkpointInFlight = checkpointGeneration({
       topicId: row.topicId,
       messageId: row.assistantMessageId,
-      ...checkpointContentOf(entry.state, row.input?.searchMode === "tool"),
+      ...checkpointContentOf(entry.state, toolsEnabled),
     })
       .then(() => undefined)
       .catch((error: unknown) => {
@@ -567,7 +570,7 @@ async function executeTurn(
     // `applyChunk` reducer accumulated. A turn may override it only when the
     // chunk protocol cannot carry what it needs (the image path's filename).
     const parts = final.parts ?? checkpointContentOf(
-      entry.state, row.input?.searchMode === "tool",
+      entry.state, toolsEnabled,
     ).parts;
     const persisted = persistedMetadataOf(entry.state);
     const hasTarget = row.topicId !== null && row.assistantMessageId !== null;
@@ -653,6 +656,7 @@ async function executeTurn(
     checkpointTimer.unref?.();
 
     const hooks: TurnHooks = {
+      onToolsChanged: (enabled) => { toolsEnabled = enabled; },
       signal: entry.controller.signal,
       onChunk: (chunk) => {
         if (entry.discarded) {

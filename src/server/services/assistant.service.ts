@@ -47,6 +47,7 @@ async function selectTree(actor: Actor, assistantId?: string): Promise<Assistant
       temperature: assistants.temperature,
       topP: assistants.topP,
       contextMessageLimit: assistants.contextMessageLimit,
+      memoryEnabled: assistants.memoryEnabled,
       topicCount: sql<number>`count(${topics.id})`,
     })
     .from(assistants)
@@ -230,6 +231,7 @@ export async function updateAssistant(
     temperature?: number | null;
     topP?: number | null;
     contextMessageLimit?: number | null;
+    memoryEnabled?: boolean;
     updatedAt: Date;
   } = {
     updatedAt: new Date(),
@@ -237,6 +239,7 @@ export async function updateAssistant(
     temperature: input.temperature,
     topP: input.topP,
     contextMessageLimit: input.contextMessageLimit,
+    memoryEnabled: input.memoryEnabled,
   };
   if (input.name !== undefined) {
     patch.name = input.name;

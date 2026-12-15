@@ -70,8 +70,8 @@ Icons signal theme and state through three tiers; pick by role, not taste:
 
 | Tier | Class | Use for |
 |---|---|---|
-| Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), composer attach / compress / chat map, scroll-to-latest |
-| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (composer search mode, explicit reasoning effort, header temporary chat), favorited star, send and stop buttons |
+| Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), composer attach / tools (fixed `WrenchIcon` regardless of search mode or memory state) / compress / chat map, scroll-to-latest |
+| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (explicit reasoning effort, header temporary chat), favorited star, send and stop buttons |
 | Neutral | inherited / `text-muted-foreground` | Structural controls (back, sidebar toggle, search glyph, group chevrons), toggles in their off state, and icons repeated per message or block (message actions, code-block copy/download) |
 
 `text-icon` is not a token: `@theme inline` in `globals.css` derives it as

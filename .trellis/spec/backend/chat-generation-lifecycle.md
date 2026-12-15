@@ -80,8 +80,9 @@ index for queued/running/stopping). `chat_messages` gains nullable
   assistant placeholder and task. Stable message/group IDs exist before SSE.
   Frozen input includes history IDs, prompt, summary, locale and timezone,
   plus the assistant's `temperature` / `topP` / `contextMessageLimit` (omitted
-  when the assistant leaves them null); background execution must not read
-  request-scoped cookies/translations.
+  when the assistant leaves them null). For [assistant memory](./assistant-memory.md),
+  admission also freezes `memorySnapshot` (absent = disabled, `[]` = enabled
+  with no entries). Background execution must not read request-scoped cookies/translations.
 - Assistant sampling settings reach `streamText` as `temperature` / `topP` and
   are not sent when unset. They are not filtered per model: the claude adapter
   drops them itself (with a warning) under thinking, for models that reject
@@ -146,8 +147,11 @@ index for queued/running/stopping). `chat_messages` gains nullable
   settled row); otherwise the row stayed `running` and the topic busy until
   restart. The sweep's fire-and-forget `ensureGenerationRunning` catches and
   logs `errorName` only.
-- `applyChunk` updates one current message, active part IDs and raw unfinished
-  tool input. Publish live deltas, not repeated full answers. Capture the
+- `applyChunk` updates one current message, active part IDs and unfinished
+  tool input. `projectMemoryStream` strips private tool arguments and result
+  bodies **before** they reach this accumulator. Finalization repairs missing
+  committed change cards from receipts, never by repeating a tool call.
+  Publish live deltas, not repeated full answers. Capture the
   recovery prefix and attach its subscriber synchronously, with no `await`
   between them. Text/reasoning/tool IDs must match subsequent live chunks.
 - Accept and terminal transitions persist. A dirty current state is checkpointed

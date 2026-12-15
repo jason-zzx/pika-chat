@@ -159,6 +159,8 @@ describe("assistant.service", () => {
     expect(created.icon).toBe("💼");
     expect(created.systemPrompt).toBe("Be brief");
     expect(created.topicCount).toBe(0);
+    expect(created.memoryEnabled).toBe(true);
+    await updateAssistant(created.id, { memoryEnabled: false }, userActor);
 
     const listed = await listAssistantTree(userActor, DEFAULT_NAME);
     expect(listed.assistants.map((row) => row.id)).toContain(created.id);
@@ -169,6 +171,9 @@ describe("assistant.service", () => {
       userActor,
     );
     expect(updated.name).toBe("Lab");
+    expect(updated.memoryEnabled).toBe(false);
+    expect(listed.assistants[0]?.memoryEnabled).toBe(false);
+    await expect(updateAssistant(created.id, { memoryEnabled: true }, otherAdminActor)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(updated.systemPrompt).toBeNull();
 
     await expect(

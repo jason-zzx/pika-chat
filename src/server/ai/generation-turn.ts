@@ -34,7 +34,8 @@ import {
   imagePromptFromParts,
   resolveImageReferences,
 } from "@/server/ai/image/turn";
-import { buildChatInstructions } from "@/server/ai/instructions";
+import { projectMemoryStream } from "@/server/ai/memory-stream";
+import { planChatTools } from "@/server/ai/memory-tools";
 import { replayModelMessages } from "@/server/ai/model-messages";
 import { resolvedMaxOutputTokens } from "@/server/ai/output-budget";
 import {
@@ -49,7 +50,7 @@ import {
 import { requireModelForActor } from "@/server/ai/require-model";
 import { isAbortError } from "@/server/ai/search/chain";
 import { stripToolCallMarkupTransform } from "@/server/ai/search/markup-sanitizer";
-import { buildSearchTools, toolTurnStepSettings } from "@/server/ai/search/tool";
+import { buildSearchTools } from "@/server/ai/search/tool";
 import { createStreamFailureTracker } from "@/server/ai/stream-failure";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
@@ -310,6 +311,7 @@ export async function prepareSendTurn(
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
     searchMode: request.searchMode,
+    isImage,
     image: request.image,
     timeZone: request.timeZone,
     historyMessageIds,
@@ -495,6 +497,7 @@ export async function prepareRegenerateTurn(
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
     searchMode: request.searchMode,
+    isImage,
     image: request.image,
     timeZone: request.timeZone,
     historyMessageIds: historyIds,
@@ -555,6 +558,8 @@ export type TurnFinalizeInput = {
 export type TurnHooks = {
   /** Cancellation of the whole turn (explicit stop / target deletion). */
   signal: AbortSignal;
+  /** Keep checkpoint/terminal sanitization in sync with the live transform. */
+  onToolsChanged?: (enabled: boolean) => void;
   /** Every produced UI chunk, in production order. */
   onChunk: (chunk: ChatChunk) => void;
   /** The context is fully built and the model request is about to be issued. */
@@ -681,7 +686,7 @@ async function runTextTurn(
     } else {
       logger.info(
         { userId: actor.userId, generationId: row.id },
-        "search mode 'tool' requested without configured providers; running without tools",
+        "search mode 'tool' requested without configured providers; running without web tools",
       );
     }
   }
@@ -786,7 +791,14 @@ async function runTextTurn(
   const modelMessages = await replayModelMessages(routed);
 
   const assistantMessageId = row.assistantMessageId;
-  const failure = createStreamFailureTracker(handle.describeError, t);
+  const plan = planChatTools({
+    actor, generationId: row.id, kind: row.kind, input, userMessage,
+    model: handle.model, contextTokens: selected.contextTokens, routed,
+    historySummary, searchTools, onToolsChanged: hooks.onToolsChanged,
+  });
+  const failure = createStreamFailureTracker(
+    (error) => handle.describeError(error, plan.hasPrivateContext()), t,
+  );
   const reasoningTimer = createReasoningTimer();
   let emittedReasoningPhaseCount = 0;
   let emitReasoningMetadata: (() => void) | null = null;
@@ -821,14 +833,8 @@ async function runTextTurn(
 
   hooks.onContextSent();
   const result = streamText({
-    model: handle.model,
+    ...plan.settings,
     messages: modelMessages,
-    instructions: buildChatInstructions({
-      systemPrompt: input.systemPrompt ?? null,
-      searchEnabled: searchTools !== null,
-      timeZone: input.timeZone,
-      historySummary,
-    }),
     abortSignal: turnSignal,
     includeRawChunks: rawImages,
     // One retry, not the SDK default of two: the backoff doubles otherwise.
@@ -853,12 +859,9 @@ async function runTextTurn(
         ? { google: { responseModalities: ["TEXT", "IMAGE"] } }
         : {}),
     },
-    ...(searchTools
-      ? { tools: searchTools, ...toolTurnStepSettings() }
-      : {}),
     experimental_transform: [
       ...(rawImages ? [openAiCompatibleImagesTransform<ToolSet>(turnSignal)] : []),
-      ...(searchTools ? [stripToolCallMarkupTransform<ToolSet>()] : []),
+      ...(plan.toolsEnabled() ? [stripToolCallMarkupTransform<ToolSet>(plan.toolsEnabled)] : []),
     ],
     onError: ({ error }) => {
       logger.error(
@@ -960,7 +963,7 @@ async function runTextTurn(
                 : {}),
             };
           },
-        }).pipeThrough(
+        }).pipeThrough(projectMemoryStream()).pipeThrough(
           persistChatImages({
             actor,
             modelId: input.modelId,

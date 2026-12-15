@@ -71,6 +71,13 @@
       "when": 1797168155809,
       "tag": "0009_message_search_fts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797267621291,
+      "tag": "0010_black_george_stacy",
+      "breakpoints": true
     }
   ]
 }

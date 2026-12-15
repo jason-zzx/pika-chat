@@ -10,6 +10,8 @@ export type MessageAvailability = {
   canShare: boolean;
   canEditImage: boolean;
   canTranslate: boolean;
+  assistantId?: string;
+  topicId?: string;
 };
 
 // Everything available: a tree without a provider (tests, previews) gates

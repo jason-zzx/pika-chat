@@ -269,6 +269,8 @@ export type GoogleScriptPart =
   | { inlineData: { mimeType: string; data: string }; thought?: boolean };
 
 type ChatCall = {
+  tools?: { function: { name: string } }[];
+  web_search_options?: unknown;
   modalities?: string[];
   reasoning_effort?: string;
   messages?: { role: string; content: unknown }[];
@@ -285,14 +287,15 @@ const providerDefaults = () => ({
   googleCalls: [] as { generationConfig?: Record<string, unknown> }[],
   /** Every Anthropic `/messages` request body received (each answers "Hello"). */
   claudeCalls: [] as { stream?: boolean; thinking?: Record<string, unknown> }[],
-  /** Tool calls the next streaming answer makes instead of its deltas
-   * (consumed by that call, so the follow-up step answers with `deltas`). */
-  toolCalls: [] as { name: string; arguments: string }[],
+  /** One batch of tool calls per streaming step; empty steps fall back to `deltas`. */
+  steps: [] as { name: string; arguments: string; id?: string }[][],
   /** Delay after each delta, so a test can observe the mid-answer state. */
   deltaDelayMs: 0,
   /** Keep the answer open after the deltas until released or disconnected. */
   holdOpen: false,
   failWithStatus: null as number | null,
+  failures: new Map<number, { status: number; error: { message: string; param?: string; code?: string } }>(),
+  searchSnippet: "public result",
   /** Every chat-completions body received, in order. */
   calls: [] as ChatCall[],
   /** Raw bodies of `/images/*` calls (JSON generations and multipart edits). */
@@ -323,6 +326,13 @@ export async function startFakeProvider() {
     request.on("end", () => {
       void (async () => {
         const raw = Buffer.concat(chunks).toString("utf8");
+        if (request.url?.endsWith("/search")) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ results: [
+            { title: "Web source", url: "https://example.test/", content: provider.searchSnippet },
+          ] }));
+          return;
+        }
         if (request.url?.includes("/images/")) {
           provider.imageCalls.push(raw);
           response.writeHead(200, { "content-type": "application/json" });
@@ -408,6 +418,12 @@ export async function startFakeProvider() {
           );
           return;
         }
+        const failure = provider.failures.get(provider.calls.length);
+        if (failure) {
+          response.writeHead(failure.status, { "content-type": "application/json" });
+          response.end(JSON.stringify({ error: failure.error }));
+          return;
+        }
         if (script.failWithStatus !== null) {
           response.writeHead(script.failWithStatus, { "content-type": "application/json" });
           response.end(JSON.stringify({ error: { message: "provider exploded" } }));
@@ -423,14 +439,14 @@ export async function startFakeProvider() {
           "cache-control": "no-cache",
           connection: "keep-alive",
         });
-        const toolCalls = provider.toolCalls.splice(0);
+        const toolCalls = provider.steps.shift() ?? [];
         if (toolCalls.length > 0) {
           response.write(
             sseChunk(
               {
                 tool_calls: toolCalls.map((call, index) => ({
                   index,
-                  id: `call-${index}`,
+                  id: call.id ?? `call-${index}`,
                   type: "function",
                   function: { name: call.name, arguments: call.arguments },
                 })),

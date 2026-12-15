@@ -17,11 +17,13 @@ import {
 import type { Actor } from "@/server/auth/actor";
 import { getDb, type DbTransaction } from "@/server/db/client";
 import {
+  assistants,
   chatGenerations,
   chatMessages,
   topics,
   type ChatGenerationInput,
 } from "@/server/db/schema";
+import { memorySnapshot, withCommittedChanges } from "@/server/services/memory.service";
 import { consumeGuestModelTurnQuota } from "@/server/services/demo-usage.service";
 import { insertWithShortId } from "@/server/db/short-id-insert";
 import { isUniqueViolation } from "@/server/db/unique-violation";
@@ -61,6 +63,7 @@ export type PreparedTurn = {
   reasoningEffort?: string;
   searchMode?: ChatGenerationInput["searchMode"];
   image?: ImageGenerationParams;
+  isImage?: boolean;
   timeZone?: string;
   /** Selected-version history the model sees (placeholder excluded). */
   historyMessageIds: string[];
@@ -431,20 +434,27 @@ async function acceptTurn(
                 })
                 .run(),
           }).id;
-        } else {
-          // Immediate write transaction already serializes writers; check
-          // parent existence and context validity inside the transaction.
-          const lockedTopic = tx
-            .select({
-              id: topics.id,
-              summaryUpToMessageId: topics.summaryUpToMessageId,
-            })
-            .from(topics)
-            .where(eq(topics.id, topicId))
-            .get();
-          if (!lockedTopic) {
-            throw new AppError("NOT_FOUND", 404, "topic.notFound");
-          }
+        }
+        const settings = tx
+          .select({
+            summaryUpToMessageId: topics.summaryUpToMessageId,
+            temporary: topics.temporary,
+            memoryEnabled: assistants.memoryEnabled,
+          })
+          .from(topics)
+          .innerJoin(assistants, eq(assistants.id, topics.assistantId))
+          .where(
+            and(
+              eq(topics.id, topicId),
+              eq(assistants.id, prepared.assistantId),
+              eq(assistants.ownerId, actor.userId),
+            ),
+          )
+          .get();
+        if (!settings) {
+          throw new AppError("NOT_FOUND", 404, "topic.notFound");
+        }
+        if (prepared.topicId !== null) {
           // The context the turn was prepared against is validated HERE, inside
           // the serialized write transaction: another context mutation (version
           // switch, delete, manual compaction) or a previous turn may have
@@ -452,7 +462,7 @@ async function acceptTurn(
           assertFrozenContextValid(
             tx,
             topicId,
-            lockedTopic.summaryUpToMessageId,
+            settings.summaryUpToMessageId,
             prepared,
           );
           const active = tx
@@ -469,6 +479,10 @@ async function acceptTurn(
           if (active) {
             throw new AppError("CONFLICT", 409, "generation.topicBusy");
           }
+        }
+
+        if (!prepared.isImage && !settings.temporary && settings.memoryEnabled) {
+          input.memorySnapshot = memorySnapshot(tx, prepared.assistantId, actor);
         }
 
         if (actor.isGuest) {
@@ -839,7 +853,7 @@ export async function finalizeGeneration(
           : input.message;
       const messageStored =
         !targetDeleted && message !== null && message !== undefined
-          ? writeAssistantTurnRow(tx, message)
+          ? writeAssistantTurnRow(tx, withCommittedChanges(tx, message))
           : false;
 
       tx.update(chatGenerations)

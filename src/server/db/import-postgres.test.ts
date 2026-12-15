@@ -49,7 +49,7 @@ function finalSchemaColumns(sqlite: Database.Database): Record<string, string[]>
             !(table === "files" && name === "upload_state") &&
             !(
               table === "assistants" &&
-              ["temperature", "top_p", "context_message_limit"].includes(name)
+              ["temperature", "top_p", "context_message_limit", "memory_enabled"].includes(name)
             ),
         );
       return [table, table === "accounts" ? [...columns, "issuer"] : columns];
@@ -179,7 +179,7 @@ describe("table coverage", () => {
         .filter(
           (name) =>
             !name.startsWith("message_search") &&
-            !["message_file_refs", "postgres_import", "shares", "share_file_refs"].includes(name),
+            !["message_file_refs", "postgres_import", "shares", "share_file_refs", "assistant_memories", "assistant_memory_changes"].includes(name),
         )
         .sort(),
     );

@@ -69,6 +69,7 @@ function assistant(partial: Partial<Assistant> & Pick<Assistant, "id" | "name">)
     temperature: null,
     topP: null,
     contextMessageLimit: null,
+    memoryEnabled: true,
     topicCount: 0,
     ...partial,
   };

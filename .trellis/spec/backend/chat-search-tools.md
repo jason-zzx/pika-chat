@@ -44,7 +44,7 @@ parts → UI — change them together.
   (`src/server/ai/model-messages.ts`) — both streaming routes MUST use it
   instead of bare `convertToModelMessages` (see Contracts).
 - Instructions: `buildChatInstructions({ systemPrompt, searchEnabled,
-  timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
+  historySummary?, memories?, historyTools?, writable?, timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
   assembly point for both streaming routes (see Contracts).
 - Builtin: `withBuiltinWebSearch(format, base?)`
   (`src/server/ai/builtin-search.ts`) returns a `fetch` that injects the
@@ -72,11 +72,13 @@ parts → UI — change them together.
   sensenova-6.8-flash-lite): `toolChoice: "none"`, `activeTools: []`
   (definitions removed), and an `instructions` override appending
   `FORCED_STEP_DIRECTIVE` ("answer now, do not call tools or emit tool-call
-  markup"). Settings apply only when the
-  user has ≥1 configured provider; otherwise the turn runs tool-less with a
-  secret-free log. `builtin` attaches the fetch wrapper; `off` attaches
-  neither. Regenerate inherits the composer's current mode; old versions keep
-  their own persisted parts.
+  markup"). Without configured providers, omit web tools and log no secrets.
+  `builtin` attaches the fetch wrapper; `off` attaches neither web mechanism.
+  [Assistant memory](./assistant-memory.md) is independent in every mode.
+  `planChatTools` shares the step budget across registered functions; use
+  `toolsEnabled()` / `onToolsChanged` for live and persisted markup stripping,
+  including after a compatibility fallback. Regenerate inherits the composer's
+  current web mode; old versions keep their own persisted parts.
 - **Leaked tool-call markup is stripped** (`src/server/ai/search/markup-sanitizer.ts`):
   `stripToolCallMarkup(text)` removes complete/unterminated `<tool_call>`
   blocks and stray `<function=…>`/`<parameter=…>` fragments. It runs live via
@@ -147,7 +149,8 @@ parts → UI — change them together.
   (`src/server/ai/instructions.ts`). Both streaming routes call it —
   never assemble `instructions` inline in a route, or the sections drift.
   Order: the assistant's system prompt → the current date (always) →
-  (tool mode only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
+  history summary → saved preferences and memory guidance →
+  (web functions registered only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
   The date is always injected so time-sensitive reasoning ("latest") is
   anchored to today in every mode; it renders in the request's IANA
   `timeZone` (the `timeZone` field on `chatRequestSchema` /
@@ -235,7 +238,7 @@ parts → UI — change them together.
   WHERE, no existence oracle).
 - All providers fail → tool output `{ error: "search_failed",
   attemptedProviders }`, assistant still answers; UI shows the error state.
-- Tool mode with zero configured providers → turn runs without tools;
+- Tool mode with zero configured providers → turn runs without web tools;
   composer disables "Search tool" with a `/settings/search` link.
 
 ### 5. Good / Base / Bad Cases

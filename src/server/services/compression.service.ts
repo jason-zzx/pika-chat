@@ -3,6 +3,7 @@ import "server-only";
 import { generateText } from "ai";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
+import { isMemoryPart } from "@/lib/schemas/memory";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import type { ChatModelHandle } from "@/server/ai/chat-model";
 import type { Actor } from "@/server/auth/actor";
@@ -37,6 +38,7 @@ export function estimateMessagesTokens(messages: ChatUIMessage[]): number {
   let total = 0;
   for (const message of messages) {
     for (const part of message.parts) {
+      if (isMemoryPart(part)) continue;
       if (part.type === "text" || part.type === "reasoning") {
         total += Math.ceil(part.text.length / CHARS_PER_TOKEN);
       } else if (part.type === "file") {

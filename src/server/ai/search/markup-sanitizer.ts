@@ -142,7 +142,7 @@ function drainMarkupBuffer(buffer: string, flush: boolean): DrainResult {
  */
 export function stripToolCallMarkupTransform<
   TOOLS extends ToolSet,
->(): StreamTextTransform<TOOLS> {
+>(enabled: () => boolean = () => true): StreamTextTransform<TOOLS> {
   return () => {
     let hold = "";
     let holdId: string | null = null;
@@ -160,7 +160,7 @@ export function stripToolCallMarkupTransform<
     };
     return new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
       transform(chunk, controller) {
-        if (chunk.type === "text-delta") {
+        if (enabled() && chunk.type === "text-delta") {
           holdId = chunk.id;
           const drained = drainMarkupBuffer(hold + chunk.text, false);
           hold = drained.hold;
