@@ -1,0 +1,15 @@
+{"file":".trellis/spec/backend/index.md","reason":"Route Handler、服务与 SQLite 分层，服务器持有会话状态。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"所有权、同步写事务、级联和 FTS 迁移约束。"}
+{"file":".trellis/spec/backend/search.md","reason":"复用 FTS、正文匹配及消息锚点，不改变侧栏范围。"}
+{"file":".trellis/spec/backend/chat-message-versions.md","reason":"选中版本、组位置和重新生成前缀。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"冻结输入、跨话题并发、停止、重连、检查点与终写。"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"以真实话题状态隔离临时对话。"}
+{"file":".trellis/spec/backend/chat-history-compression.md","reason":"上下文条数、摘要、工具估算与历史窗口。"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"AI SDK 多步工具、末步策略、错误、引用及私有工具共存。"}
+{"file":".trellis/spec/backend/provider-configs.md","reason":"三种上游格式及模型能力信息的限制。"}
+{"file":".trellis/spec/backend/chat-share.md","reason":"复制、导出与分享白名单。"}
+{"file":".trellis/spec/frontend/index.md","reason":"聊天与助手管理间的组件和数据边界。"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"流式对话与记忆查询从中立数据层取用；组件相关章节见接入点核对。"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"查询隔离、操作反馈及缓存失效。"}
+{"file":".trellis/spec/frontend/i18n.md","reason":"双语状态、错误与删除提示。"}
+{"file":".trellis/tasks/12-14-assistant-memory-p1/research/integration-points.md","reason":"已核对的调用链、现有索引与 SDK 双输出边界。"}

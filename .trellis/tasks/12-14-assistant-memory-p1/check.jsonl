@@ -1,0 +1,15 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"真实 SQLite、测试隔离与质量命令。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"DOM 测试收集与前端验收。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"核对工具、流、持久化、回放、分享各层边界。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"升级迁移、同步原子写和所有权。"}
+{"file":".trellis/spec/backend/search.md","reason":"正文与版本过滤、FTS 同步及来源跳转。"}
+{"file":".trellis/spec/backend/chat-message-versions.md","reason":"复核重新生成时间范围和版本切换。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"核对停止、重复操作、重启恢复与回执。"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"双向隔离临时对话。"}
+{"file":".trellis/spec/backend/chat-history-compression.md","reason":"上下文限制与私有工具回放边界。"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"既有联网模式、末步、引用、工具渲染回归。"}
+{"file":".trellis/spec/backend/chat-share.md","reason":"分享与所有导出路径不带私有工具内容。"}
+{"file":".trellis/spec/frontend/chat-scroll-behavior.md","reason":"工具卡片异步展开和来源定位不破坏滚动。"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"复核用户及助手缓存隔离、撤销刷新；组件相关章节见接入点核对。"}
+{"file":".trellis/spec/frontend/i18n.md","reason":"英文和简体中文操作反馈一致。"}
+{"file":".trellis/tasks/12-14-assistant-memory-p1/research/integration-points.md","reason":"逐一验证既有路径和模型能力假设。"}

@@ -1,0 +1,31 @@
+{
+  "id": "assistant-memory",
+  "name": "assistant-memory",
+  "title": "助手级长期记忆（总任务）",
+  "description": "跟踪同一助手跨话题的历史检索、已保存记忆、知识库、主动记忆及检索质量评估，负责跨阶段验收。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zzx",
+  "assignee": "zzx",
+  "createdAt": "2026-12-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-14-assistant-memory-p1",
+    "12-14-assistant-memory-p2",
+    "12-14-assistant-memory-p3",
+    "12-14-assistant-memory-p4"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

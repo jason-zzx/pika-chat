@@ -1,0 +1,17 @@
+# 一期接入点核对（基线 d3efe3f）
+
+以下为源码和本地依赖核对，不是新功能已通过的测试。路径相对仓库根目录；表中规范路径相对 `.trellis/spec/`。
+
+界面实施和复核时按段阅读 [component-guidelines.md](../../../spec/frontend/component-guidelines.md)（整份超过注入上限）：设置与适配见 83–143、185–229，分享选择与消息行 memo 见 300–357，浮层、触控替代与键盘操作见 433–578，Base UI 测试见 662 起。撤销和来源跳转不能仅在悬停时出现。
+
+| 现有行为 | 一期影响 |
+| --- | --- |
+| `src/components/chat/SearchModePicker.tsx:71-165` 是联网三选一，`src/stores/composer-store.ts:187-210` 只把网络模式保存在浏览器；`src/components/chat/ChatView.tsx:417-465,1262-1297,1847-1875` 已有当前助手及临时状态，发送与重新生成读取当前网络模式。 | 共用菜单，不共用存储。记忆取当前助手的设置，不改联网模式，不把临时对话的关闭状态写回。 |
+| `src/lib/schemas/assistant.ts` 定义助手返回值和部分更新；`src/lib/api/assistant.ts:27-37` 调用已有 PATCH，`src/server/services/assistant.service.ts:37-70,212-271` 按所有者加载和更新，`src/server/services/generation.service.ts:394-450,524-535` 在事务内处理重复请求、话题和冻结输入。 | 增加助手布尔列和对应响应、更新字段，沿用既有助手查询；接纳时读取服务端开关，避免跨设备的旧客户端状态重新启用记忆。 |
+| `src/server/services/search.service.ts:26-118` 的侧栏搜索按所有者跨助手查询、排除临时话题、正文只查选中版本；`src/lib/schemas/search.ts` 提供 `ftsPhrase`、`searchableText` 和片段截取。`src/server/db/migrations/0009_message_search_fts.sql` 已有 FTS5 及增改删触发器。 | 复用索引和文本规则，不复用全局结果再过滤。模型检索在排序和限量之前施加助手及话题范围。无需回填全库。见 `backend/search.md`。 |
+| `src/server/ai/generation-turn.ts:395-430,995-1040` 和 `src/server/services/message.service.ts:134-176,278-322` 按消息组位置生成历史前缀，编辑时替换旧用户消息；`src/server/db/schema/chat.ts:71-96,147-168` 区分 `send / edit / regenerate`。`src/server/services/topic.service.ts:338-374` 可读真实话题归属及临时状态。 | `historyMessageIds` 是本话题读取的上界，不能按版本的创建时间判断位置；按需读取时还要排除已删或已切换掉的版本。其他话题没有原回答时间上界。见 `backend/chat-message-versions.md`、`backend/temporary-chat.md`。 |
+| `src/server/services/generation.service.ts:333-474,757-857` 用同步 immediate 事务接纳和终结，终态清空 `input`；不同话题可并发。`src/server/ai/generation-runner.ts:206-233,459-571` 自带清扫、检查点与终写。 | 请求去重不能替代记忆条目的并发检查；不能靠终态 input 提供撤销。已写入但未到检查点就中断需要可核对的结果。见 `backend/chat-generation-lifecycle.md`、`backend/database-guidelines.md`。 |
+| `src/server/ai/generation-turn.ts:675-696,824-862` 目前仅联网工具模式注册函数；最后一步约束来自 `src/server/ai/search/tool.ts:85-113`；检查点和终写目前靠 `searchMode` 判断是否清理工具标记。`src/server/ai/model-catalog.ts:26-40,117-140`、`model-fill.ts:60-106`、`model-resolution.ts:40-70` 没有工具能力位；已补全的模型不一定重新查目录。 | 不能把关闭联网等同于关闭记忆，也不能从模型名、推理能力或 API 格式推断一定支持函数调用。内置联网是 `builtin-search.ts` 注入的服务商特性，与普通函数不是同一开关。见 `backend/chat-search-tools.md`、`backend/provider-configs.md`。 |
+| 本地 `ai@7.0.181`：`node_modules/ai/src/prompt/create-tool-model-output.ts:23-25` 对模型使用 `toModelOutput`；`src/ui-message-stream/to-ui-message-chunk.ts:346-354`（同一依赖内）对 UI 使用 `part.output`。项目 `src/server/ai/generation-stream.ts:190-273,385-418,451-458` 累积工具状态；`src/server/services/message.service.ts:24-32` 加载时过滤未知 part。 | 把正文交给模型不等于要把正文存入另一话题。可以在 SDK 转 UI 的边界只保留工具状态、标识和来源引用；检查流、断线前缀、检查点、终态和重载五处。 |
+| `src/server/ai/model-messages.ts` 默认回放完整已完成工具；`src/server/services/compression.service.ts:36-62,172-190` 估算会计工具大小，摘要正文不带工具。`src/lib/share/content.ts:12-82` 是分享与导出的白名单，`src/server/services/share.service.ts:44-78` 服务端重建分享。 | 私有工具不能只在 DOM 隐藏。后续轮次、分享及导出均不带私有工具记录，保留用户实际选择的正文；网页工具回放与引用不变。见 `backend/chat-share.md`、`backend/chat-history-compression.md`。 |
+| `src/components/assistant/SearchDialog.tsx:119-149,332-334` 已支持 `?m={groupId}`；`AssistantEditorDialog.tsx` 是助手编辑入口。`src/components/chat/MessageItem.tsx:328-339,560-562,814` 按工具拆分，`ToolCallShell.tsx` 支持可展开卡片。`src/test-utils/generation-harness.ts:288-314,421-444` 可脚本化本地工具请求；`vitest.config.mts` 设有 SQLite 集成与 DOM 项目。 | 跳转前需辨别命中版本是否仍选中；复用现有导航和触控交互。用本地服务验证实际请求/流/数据库，不把脚本化调用当作真实模型的主动性证明。 |
