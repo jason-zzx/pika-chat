@@ -1698,3 +1698,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 64: 助手级长期记忆一期：对话历史检索与显式记忆
+<!-- trellis-session: v=2 fp=68f710fea59f087c -->
+
+**Date**: 2026-12-14
+**Task**: 助手级长期记忆一期：对话历史检索与显式记忆
+**Branch**: `main`
+
+### Summary
+
+完成四阶段规划及一期实现：按助手保存记忆开关，支持历史检索、来源定位、显式记忆增删改、24 小时撤销及侧栏管理。验证临时对话隔离、断线恢复、分享与导出、旧版回退及真实模型用例，修正记忆更新误拒；主动检索效果仍因模型而异。完成 ponytail-review 精简与独立复核，14 个验收场景、lint、typecheck 和 2,151 项测试均通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `163772b` | feat(chat): add assistant-scoped memory and conversation history retrieval |
+| `a1994d4` | docs(trellis): record assistant memory roadmap and phase one verification |
+
+### Status
+
+[OK] **Completed**

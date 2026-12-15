@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 63
+- **Total Sessions**: 64
 - **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1700 | Active |
+| `journal-1.md` | ~1723 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 64 | 2026-12-14 | 助手级长期记忆一期：对话历史检索与显式记忆 | `163772b`, `a1994d4` | `main` |
 | 63 | 2026-12-14 | 键盘/查找滚动解除跟随锁定，预留空白按距离收缩 | `7fed158`, `da1f66e` | `main` |
 | 62 | 2026-12-14 | 长对话性能优化：尾部窗口、行 memo、content-visibility | `a4a6877`, `ed1e895` | `main` |
 | 61 | 2026-12-13 | FTS5 indexed message search | `ba317a1`, `5dcdd4a` | `feat/fts5-message-search` |
