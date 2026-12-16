@@ -39,7 +39,7 @@
 | 二 | [助手知识库](../archive/2026-12/12-14-assistant-memory-p2/prd.md) | 指定资料跨话题可查，答案可定位到文件原文。 |
 | 三 | [日常对话中的主动记忆](../archive/2026-12/12-14-assistant-memory-p3/prd.md) | 无需记忆口令即可保留稳定偏好，避免把临时要求或模型猜测变成事实。 |
 | 四 | [检索质量评估与增强决策](../archive/2026-12/12-14-assistant-memory-p4/prd.md) | 交付 24 道固定题、两模型实测基线和[增强建议](../archive/2026-12/12-14-assistant-memory-p4/research/report.md)，不实施增强。 |
-| 五 | [检索策略优化与效果验证](../12-15-assistant-memory-p5/prd.md) | [两轮实验](../12-15-assistant-memory-p5/research/report.md)均已回退，沿用 FTS5，暂停专项优化。 |
+| 五 | [检索策略优化与效果验证](../archive/2026-12/12-15-assistant-memory-p5/prd.md) | [两轮实验](../archive/2026-12/12-15-assistant-memory-p5/research/report.md)均已回退，沿用 FTS5，暂停专项优化。 |
 
 二期和三期各自依赖一期。五期结束后，以最终保留的版本做跨期验收。
 
