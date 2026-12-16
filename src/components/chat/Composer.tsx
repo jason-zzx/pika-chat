@@ -277,10 +277,8 @@ export default function Composer({
               disabled={locked}
               rows={MIN_ROWS}
               className={cn(
-                "field-sizing-content flex-1 resize-none overflow-y-auto border-0 bg-transparent leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent",
+                "chat-text thin-scrollbar min-h-[3rem] flex-1 resize-none overflow-y-auto border-0 pl-3 shadow-none focus-visible:ring-0 dark:bg-transparent",
                 "disabled:bg-transparent dark:disabled:bg-transparent",
-                "thin-scrollbar",
-                "min-h-[3rem] py-2 pl-3",
                 showExpandToggle ? "pr-12 md:pr-10" : "pr-3",
                 expanded ? "min-h-[18rem] max-h-full" : "max-h-[9rem]",
               )}

@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from "next-intl";
 
 import MessageItem from "@/components/chat/MessageItem";
+import { DEFAULT_CHAT_SIZE } from "@/lib/chat-size";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 
 type SharedConversationProps = {
@@ -28,7 +29,10 @@ export default function SharedConversation({
   const t = useTranslations("Chat.Share");
   const format = useFormatter();
   return (
-    <div className="mx-auto flex w-full max-w-[52.5rem] flex-col gap-6 px-4 py-6">
+    <div
+      data-chat-size={DEFAULT_CHAT_SIZE}
+      className="mx-auto flex w-full max-w-[52.5rem] flex-col gap-6 px-4 py-6"
+    >
       <header className="flex flex-col gap-1 border-b border-border pb-4">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <p className="text-sm text-muted-foreground">

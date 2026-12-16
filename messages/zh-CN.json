@@ -541,7 +541,16 @@
       "themeDescription": "选择应用外观，在你的所有设备上同步。",
       "languageDescription": "选择界面使用的语言。",
       "appearance": "外观",
-      "appearanceDescription": "选择界面的配色方案。",
+      "appearanceDescription": "调整聊天字号和界面配色。",
+      "chatSize": {
+        "label": "聊天字号",
+        "description": "仅调整此设备上的消息和输入框字号。",
+        "small": "小",
+        "large": "大",
+        "value": "第 {step} 档，共 {total} 档",
+        "previewTitle": "消息预览",
+        "previewText": "标题、正文和代码会一起调整，侧边栏和菜单的字号保持不变。"
+      },
       "preset": "配色主题",
       "presets": {
         "default": "默认",

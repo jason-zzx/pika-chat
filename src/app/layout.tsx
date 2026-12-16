@@ -8,6 +8,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import ThemeSync from "@/components/layout/ThemeSync";
 import AppProviders from "@/components/providers/AppProviders";
 import { Toaster } from "@/components/ui/toast";
+import { CHAT_SIZE_COOKIE, parseChatSize } from "@/lib/chat-size";
 import {
   parseThemeCookie,
   THEME_COOKIE_NAME,
@@ -75,6 +76,7 @@ export default async function RootLayout({
         "h-full antialiased",
         resolved === "dark" && "dark",
       )}
+      data-chat-size={parseChatSize(cookieStore.get(CHAT_SIZE_COOKIE)?.value)}
       data-theme={preference.preset === "default" ? undefined : preference.preset}
     >
       <body className="flex min-h-full flex-col">

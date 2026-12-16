@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -11,7 +11,9 @@ import SettingsCard from "@/components/settings/SettingsCard";
 import SettingsRow from "@/components/settings/SettingsRow";
 import SettingsSection from "@/components/settings/SettingsSection";
 import ThemePresetControl from "@/components/settings/ThemePresetControl";
+import ChatSizeControl from "@/components/settings/general/ChatSizeControl";
 import DesktopSettingsSection from "@/components/settings/general/DesktopSettingsSection";
+import { CHAT_SIZE_COOKIE, parseChatSize } from "@/lib/chat-size";
 import { resolveActor } from "@/server/auth/actor";
 import { getUserThemePreference } from "@/server/services/user-preferences.service";
 
@@ -26,6 +28,7 @@ export default async function SettingsGeneralPage() {
   }
   // The DB is the theme source of truth for signed-in users.
   const themePreference = await getUserThemePreference(actor.userId);
+  const chatSize = parseChatSize((await cookies()).get(CHAT_SIZE_COOKIE)?.value);
   const t = await getTranslations("Settings.General");
 
   return (
@@ -49,6 +52,9 @@ export default async function SettingsGeneralPage() {
         title={t("appearance")}
         description={t("appearanceDescription")}
       >
+        <SettingsCard>
+          <ChatSizeControl initialSize={chatSize} />
+        </SettingsCard>
         <SettingsCard className="p-5">
           <ThemePresetControl initialPreference={themePreference} />
         </SettingsCard>

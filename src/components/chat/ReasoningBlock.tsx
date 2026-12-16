@@ -148,7 +148,7 @@ export default function ReasoningBlock({
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="thin-scrollbar mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed md:leading-5"
+            className="chat-text chat-reasoning thin-scrollbar mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap"
           >
             {text}
           </div>

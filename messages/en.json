@@ -541,7 +541,16 @@
       "themeDescription": "Choose how the app looks across your devices.",
       "languageDescription": "Pick the language used across the interface.",
       "appearance": "Appearance",
-      "appearanceDescription": "Pick a color palette for the interface.",
+      "appearanceDescription": "Adjust chat text size and interface colors.",
+      "chatSize": {
+        "label": "Chat text size",
+        "description": "Applies to messages and the input box on this device.",
+        "small": "Small",
+        "large": "Large",
+        "value": "Size {step} of {total}",
+        "previewTitle": "Message preview",
+        "previewText": "Headings, text, and code resize together. The sidebar and menus stay the same."
+      },
       "preset": "Color theme",
       "presets": {
         "default": "Default",
