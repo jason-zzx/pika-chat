@@ -1,0 +1,6 @@
+{"file":".trellis/tasks/12-14-assistant-memory/research/evidence.md","reason":"核对复用范围和未验证事项。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"核对权限、开关、预算、来源与写入结果。"}
+{"file":".trellis/spec/backend/chat-share.md","reason":"检查公开快照与导出只保留允许的内容。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核验隔离和项目质量检查。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"区分组件、浏览器触控模拟和实体设备证据。"}
+{"file":".trellis/tasks/archive/2026-12/12-14-assistant-memory-p4/research/report.md","reason":"沿用实际收到证据的判分规则，区分漏答、无依据和缺测。"}
