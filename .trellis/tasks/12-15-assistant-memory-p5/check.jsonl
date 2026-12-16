@@ -1,0 +1,8 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核对改动范围、现有回归与隔离检查。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"检查开关、工具可用性、当轮锚点、字符预算、权限与私有提示隔离。"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"核对原有工具强制末步文本及网页引用行为不变。"}
+{"file":".trellis/spec/backend/chat-message-metadata.md","reason":"核对多步 token、请求次数和正文首字时间，不以含推理的 TTFT 替代。"}
+{"file":".trellis/tasks/12-15-assistant-memory-p5/research/report.md","reason":"核对两轮取舍，区分离线证据和实际答题。"}
+{"file":".trellis/spec/backend/search.md","reason":"核对交集、短语和标题命中的语义。"}
+{"file":".trellis/tasks/archive/2026-12/12-14-assistant-memory-p4/research/report.md","reason":"复算同口径的首轮正确率、无答案误答、复测和成本，区分历史基线与同期 A/B。"}
+{"file":".trellis/tasks/archive/2026-12/12-14-assistant-memory-p4/research/turns.md","reason":"逐题核对原本答对、漏答或未查即拒答的组合，防止总分掩盖退化。"}

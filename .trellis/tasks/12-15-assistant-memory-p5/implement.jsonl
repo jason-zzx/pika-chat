@@ -1,0 +1,5 @@
+{"file":".trellis/tasks/12-15-assistant-memory-p5/research/report.md","reason":"两轮未保留的方案、失败案例与重启条件。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"保持按需检索、首步写入限制、当轮来源、共享额度、兼容回退和私有结果投影。"}
+{"file":".trellis/spec/backend/search.md","reason":"准确表述空格求交、整句短语、标题与文档邻近匹配的差别。"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"使用统一指令组装入口和现有五步工具预算，不干扰网页工具与末步回答。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"复用现有测试和隔离存储，真实模型对照不能进入默认测试。"}
