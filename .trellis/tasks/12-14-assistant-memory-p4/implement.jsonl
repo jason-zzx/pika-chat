@@ -1,0 +1,5 @@
+{"file":".trellis/tasks/12-14-assistant-memory-p4/research/baseline.md","reason":"复用三组对照和 P2 虚构材料，区分规划时复现与正式评估结果。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"沿用历史、资料、续读和当轮授权的真实工具链，区分可见摘录与展开后的原文。"}
+{"file":".trellis/spec/backend/search.md","reason":"按真实多词匹配、位置边界和窗口解释主查询与诊断查询的差异。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"复用 Vitest 内存 SQLite 和文件存储，禁止常规测试访问真实模型或对象存储。"}
+{"file":".trellis/spec/backend/chat-message-metadata.md","reason":"区分正文首字与含推理的 TTFT；按实际可用字段统计多步用量与延迟。"}

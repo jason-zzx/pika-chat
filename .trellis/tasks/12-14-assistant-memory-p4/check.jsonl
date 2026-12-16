@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核查可重放性、数据隔离、默认离线执行和仓库质量检查。"}
+{"file":".trellis/tasks/12-14-assistant-memory-p4/research/baseline.md","reason":"复核已知部分命中、近期干扰和同义漏检，不能把对照查询及脚本结果混入真实模型首轮。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"逐项核对账号、助手、临时授权、版本与失效来源隔离，检查模型当轮实际证据。"}
+{"file":".trellis/spec/backend/search.md","reason":"复核同一消息、文档位置及摘录覆盖，不把同名或重复窗口计作找全。"}
+{"file":".trellis/spec/backend/chat-message-metadata.md","reason":"复核耗时、额外调用与 token 的统计口径，未知值不得补零。"}
