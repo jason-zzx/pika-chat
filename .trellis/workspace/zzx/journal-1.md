@@ -1811,3 +1811,25 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 69: 助手级长期记忆：跨期验收与总任务归档
+<!-- trellis-session: v=2 fp=c8c9f075521bf3e6 -->
+
+**Date**: 2026-12-16
+**Task**: 助手级长期记忆：跨期验收与总任务归档
+**Branch**: `main`
+
+### Summary
+
+双客户端 4 次开关同步及 9/9 个回环请求通过。真实模型 6 次作答（17 个请求、19,825 token）：Luna 主动保存偏好，删除来源后 Terra 换话题沿用，并答对历史决定与资料条款。四个反例通过 3 个；H02 只查知识库而漏查历史，未编造数值。未发现交付阻塞，保留原版 FTS5，暂停专项优化。独立复核、lint、类型和文档校验通过；未修改产品代码。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `eaff35e` | docs(trellis): complete cross-phase acceptance for assistant memory |
+
+### Status
+
+[OK] **Completed**
