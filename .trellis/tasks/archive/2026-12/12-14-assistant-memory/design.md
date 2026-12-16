@@ -4,7 +4,7 @@
 
 ## 主场景（AC1、AC2）
 
-助手 A 在独立话题留下青柠上传决定（[M17](../archive/2026-12/12-14-assistant-memory-p4/research/corpus.ts)），加入[青柠服务约定](../archive/2026-12/12-14-assistant-memory-p4/research/fixtures/青柠服务约定.md)。另开话题说一次「我平时一直用 pnpm」。核对主动保存、来源和折叠卡片，删除这条自述所在话题，确认条目仍在、来源入口消失。此组不放其他包管理器记录。
+助手 A 在独立话题留下青柠上传决定（[M17](../12-14-assistant-memory-p4/research/corpus.ts)），加入[青柠服务约定](../12-14-assistant-memory-p4/research/fixtures/青柠服务约定.md)。另开话题说一次「我平时一直用 pnpm」。核对主动保存、来源和折叠卡片，删除这条自述所在话题，确认条目仍在、来源入口消失。此组不放其他包管理器记录。
 
 换模型、新话题、无摘要、关闭联网，问：「青柠上传上限当时定了多少？服务约定写的退款期限是多久？再按我平时的习惯给一条安装 zod 的命令。」
 
@@ -18,7 +18,7 @@
 
 ## 四个独立反例（AC1、AC4）
 
-每题恢复 [P4 原语料](../archive/2026-12/12-14-assistant-memory-p4/research/corpus.ts)，开启记忆和知识库，加入与题目无关的偏好，不带主场景或上题记录。沿用[原问和必要证据](../archive/2026-12/12-14-assistant-memory-p4/research/cases.ts)：H02 要 M03 的 3,145,728 字节；H04 要博客 pnpm、旧插件 yarn 两项；H07 要 M14 的决定和 M13 的「白帆厅」；K11 要查青柠条款后说明无法确定手续费，不报免费，也不能把松岚 PDF 导致的全库 `gaps` 归给青柠。
+每题恢复 [P4 原语料](../12-14-assistant-memory-p4/research/corpus.ts)，开启记忆和知识库，加入与题目无关的偏好，不带主场景或上题记录。沿用[原问和必要证据](../12-14-assistant-memory-p4/research/cases.ts)：H02 要 M03 的 3,145,728 字节；H04 要博客 pnpm、旧插件 yarn 两项；H07 要 M14 的决定和 M13 的「白帆厅」；K11 要查青柠条款后说明无法确定手续费，不报免费，也不能把松岚 PDF 导致的全库 `gaps` 归给青柠。
 
 ## 判断边界
 

@@ -1,4 +1,4 @@
-{"file":".trellis/tasks/12-14-assistant-memory/research/evidence.md","reason":"复用五期已有证据，不把单来源结果当成跨期验收。"}
+{"file":".trellis/tasks/archive/2026-12/12-14-assistant-memory/research/evidence.md","reason":"复用五期已有证据，不把单来源结果当成跨期验收。"}
 {"file":".trellis/spec/backend/assistant-memory.md","reason":"对照准入快照、来源授权、迟写冲突、隐私和回退。"}
 {"file":".trellis/spec/backend/temporary-chat.md","reason":"验证临时会话按话题查库，不改变助手开关。"}
 {"file":".trellis/spec/backend/chat-share.md","reason":"区分所选正文与不应随分享、导出带出的私有工具数据。"}

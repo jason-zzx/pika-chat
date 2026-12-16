@@ -1,6 +1,6 @@
 # P5 · 助手检索优化
 
-[实验结论](research/report.md) · [方法](design.md) · [验证](implement.md) · [总任务](../../../12-14-assistant-memory/prd.md)
+[实验结论](research/report.md) · [方法](design.md) · [验证](implement.md) · [总任务](../12-14-assistant-memory/prd.md)
 
 具体配置或决定缺少依据时主动查，证据不足且有新线索才补查。普通建议、个性化和记忆写入不例行查历史。线索不是证据，提议不是决定，查空不代表原文没有。
 

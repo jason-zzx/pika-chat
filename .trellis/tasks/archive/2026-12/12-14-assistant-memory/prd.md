@@ -6,11 +6,11 @@
 
 | 阶段 | 成果 |
 | --- | --- |
-| [一期](../archive/2026-12/12-14-assistant-memory-p1/prd.md) | 按需查历史，按明确要求保存、纠正、撤销或忘记。 |
-| [二期](../archive/2026-12/12-14-assistant-memory-p2/prd.md) | 助手知识库，跨话题查阅并定位文件原文。 |
-| [三期](../archive/2026-12/12-14-assistant-memory-p3/prd.md) | 从日常自述主动保存或更新稳定偏好和非敏感长期事实。 |
-| [四期](../archive/2026-12/12-14-assistant-memory-p4/prd.md) | 24 道固定题、两模型[检索基线与建议](../archive/2026-12/12-14-assistant-memory-p4/research/report.md)，不实施增强。 |
-| [五期](../archive/2026-12/12-15-assistant-memory-p5/prd.md) | [两轮实验](../archive/2026-12/12-15-assistant-memory-p5/research/report.md)均已回退，沿用 FTS5，暂停专项优化。 |
+| [一期](../12-14-assistant-memory-p1/prd.md) | 按需查历史，按明确要求保存、纠正、撤销或忘记。 |
+| [二期](../12-14-assistant-memory-p2/prd.md) | 助手知识库，跨话题查阅并定位文件原文。 |
+| [三期](../12-14-assistant-memory-p3/prd.md) | 从日常自述主动保存或更新稳定偏好和非敏感长期事实。 |
+| [四期](../12-14-assistant-memory-p4/prd.md) | 24 道固定题、两模型[检索基线与建议](../12-14-assistant-memory-p4/research/report.md)，不实施增强。 |
+| [五期](../12-15-assistant-memory-p5/prd.md) | [两轮实验](../12-15-assistant-memory-p5/research/report.md)均已回退，沿用 FTS5，暂停专项优化。 |
 
 二、三期分别依赖一期。子任务负责各期交付，总任务只做跨期验收。默认无需新服务、专用模型或手工维护索引。不做跨助手共享、MCP、通用工具平台或重做单话题压缩；本次不改产品、不重跑大规模模型对照。
 
