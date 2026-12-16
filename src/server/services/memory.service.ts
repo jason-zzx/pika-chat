@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { newId } from "@/lib/id";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
@@ -346,6 +346,13 @@ export function changeMemory(
   }
 }
 
+function receiptStatus(change: Pick<typeof changes.$inferSelect, "status" | "action" | "createdAt" | "previousContent">, now: Date) {
+  if (change.status !== "applied") return change.status;
+  // Cleanup is irreversible even if the clock moves back. Only undoing an add should delete a row.
+  if (change.action !== "add" && change.previousContent === null) return "expired";
+  return now.getTime() >= change.createdAt.getTime() + UNDO_MS ? "expired" : "applied";
+}
+
 export function undoMemory(assistantId: string, changeId: string, actor: Actor, now = new Date()) {
   getDb().transaction((tx) => {
     const change = tx.select({ receipt: changes }).from(changes)
@@ -353,7 +360,7 @@ export function undoMemory(assistantId: string, changeId: string, actor: Actor, 
       .where(and(eq(assistants.ownerId, actor.userId), eq(changes.assistantId, assistantId),
         eq(changes.id, changeId))).get()?.receipt;
     if (!change) throw new AppError("NOT_FOUND", 404, "memory.notFound");
-    if (change.status !== "applied" || now.getTime() >= change.createdAt.getTime() + UNDO_MS) {
+    if (receiptStatus(change, now) !== "applied") {
       throw new AppError("CONFLICT", 409, "memory.expired");
     }
     writeMemory(tx, actor, {
@@ -368,7 +375,15 @@ export function undoMemory(assistantId: string, changeId: string, actor: Actor, 
 }
 
 export function purgeMemoryChanges(now = new Date()) {
-  return getDb().delete(changes).where(lte(changes.createdAt, new Date(now.getTime() - UNDO_MS))).run().changes;
+  const expired = lte(changes.createdAt, new Date(now.getTime() - UNDO_MS));
+  return getDb().transaction((tx) => {
+    // Keep the link to the current write, never the value used to undo it.
+    const removed = tx.delete(changes).where(and(expired,
+      or(ne(changes.status, "applied"), eq(changes.action, "delete")))).run();
+    tx.update(changes).set({ ...clearPrevious, updatedAt: now })
+      .where(and(expired, isNotNull(changes.previousContent))).run();
+    return removed.changes;
+  }, { behavior: "immediate" });
 }
 
 /** A tool transaction may commit just before a stop/crash, before even one
@@ -410,13 +425,14 @@ export function memoryActivity(topicId: string, messageId: string, actor: Actor,
     return result?.status === "found" ? result.messageIds : [];
   });
   const receipts = db.select({ id: changes.id, action: changes.action, status: changes.status,
-    createdAt: changes.createdAt, content: memories.content }).from(changes)
+    createdAt: changes.createdAt, previousContent: changes.previousContent, content: memories.content }).from(changes)
     .leftJoin(memories, and(eq(memories.id, changes.memoryId), eq(memories.assistantId, changes.assistantId),
       eq(memories.version, changes.version)))
     .where(and(eq(changes.assistantId, answer.assistantId), eq(changes.assistantMessageId, messageId))).all();
   return {
     sources: visibleMemorySources(answer.assistantId, actor, ids),
-    changes: receipts.map(({ createdAt, ...receipt }) => now.getTime() >= createdAt.getTime() + UNDO_MS
-      ? { ...receipt, status: "expired", content: null } : receipt),
+    changes: receipts.map((receipt) => ({
+      id: receipt.id, action: receipt.action, status: receiptStatus(receipt, now), content: receipt.content,
+    })),
   };
 }

@@ -227,7 +227,6 @@ describe("FetchToolCall", () => {
     expect(screen.getByRole("button", { name: "pika docs" })).toHaveClass(
       "pointer-events-auto",
     );
-    // The expand/collapse chevron sits at the far right of the row.
     expect(row?.lastElementChild?.tagName).toBe("svg");
   });
 

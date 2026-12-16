@@ -23,7 +23,7 @@ export default function KnowledgeOriginal({ assistantId, documentId, iconOnly }:
       aria-label={iconOnly ? label : undefined}
       className={iconOnly
         ? cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-11 md:size-8")
-        : "inline-flex min-h-10 items-center gap-1 text-primary underline-offset-4 hover:underline md:min-h-8"}>
+        : "inline-flex min-h-10 items-center gap-1 underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-current md:min-h-8"}>
       {iconOnly ? null : label}
       <ExternalLinkIcon aria-hidden="true" className={iconOnly ? "size-4" : "size-3.5"} />
     </a>

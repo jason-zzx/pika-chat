@@ -411,8 +411,9 @@ the `aria-expanded`/`aria-controls` pair, the chevron rotation, the
 `motion-reduce` opt-out, and the collapsed `aria-hidden` + `inert`. Consumers
 pass `label`, `ariaLabel`, `defaultOpen` and their body — today the translation
 block (open by default) and this summary panel (closed by default).
-`ToolCallShell` still hand-rolls the same mechanics; migrating it is a separate,
-behavior-preserving change. The shimmer text style likewise lives once, in
+`ToolCallShell` and `ReasoningBlock` control their own open state and share
+`MessageStep` for disclosure. Keep lazy details inert during exit and revalidate
+on reopen. The shimmer text style likewise lives once, in
 `src/components/chat/shimmer.ts`, shared by the thinking row, the translation
 placeholder, and the compression-in-flight row — callers own their font size
 and weight.
@@ -632,7 +633,7 @@ Reference: `TopicRow` in `assistant/AssistantTree.tsx`, landed in
 
 Sidebar sections whose content hides behind a click on the group label
 ("Favorite" / "Topics", landed in `09-09-topic-favorites`) follow the
-`ToolCallShell` collapse mechanics (`chat/ToolCallShell.tsx`): chevron
+`MessageStep` collapse mechanics (`chat/MessageStep.tsx`): chevron
 `ChevronDownIcon` with `rotate-180` when open, `transition-transform
 duration-200 motion-reduce:transition-none`, `aria-expanded` +
 `aria-controls={useId()}`, and the `grid grid-rows-[1fr]`/`grid-rows-[0fr]` +

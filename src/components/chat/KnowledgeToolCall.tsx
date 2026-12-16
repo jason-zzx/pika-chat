@@ -1,6 +1,7 @@
 "use client";
 
 import type { ToolUIPart } from "ai";
+import { LibraryIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { use, useState } from "react";
 
@@ -42,11 +43,8 @@ export default function KnowledgeToolCall({ parts, streaming, messageId }: {
   }
   if (pending && !streaming) warnings.add(t("interrupted"));
   const status: ToolStatus = pending && streaming ? "running" : error ?? (pending ? "interrupted" : "done");
-  const label = t(calls.length ? "read" : "title");
-  const labels = {
-    running: t(pending?.type === "tool-readKnowledge" ? "reading" : "searching"),
-    interrupted: label, failed: label, limited: label, done: label,
-  };
+  const runningLabel = status === "running"
+    ? t(pending?.type === "tool-readKnowledge" ? "reading" : "searching") : undefined;
   const details = [...warnings];
   if (calls.length) {
     const anchors = calls.flatMap((call) => call.anchors);
@@ -58,17 +56,16 @@ export default function KnowledgeToolCall({ parts, streaming, messageId }: {
     details.push(t("empty"));
   }
   const summary = details.join(" · ");
-  const runningLabel = status === "running" ? labels.running : undefined;
   return (
     <ToolCallShell
+      icon={LibraryIcon}
       status={status}
-      labels={labels}
-      headerMode="button"
+      label={runningLabel ?? t(calls.length ? "read" : "title")}
       middle={
         <>
-          {summary && <span className="wrap-anywhere text-muted-foreground">{summary}</span>}{" "}
+          {summary && <span className="wrap-anywhere">{summary}</span>}{" "}
           {queries.length ? (
-            <span className="w-full wrap-anywhere whitespace-pre-wrap text-muted-foreground">{queries.join(" · ")}</span>
+            <span className="wrap-anywhere whitespace-pre-wrap">{queries.join(" · ")}</span>
           ) : null}
         </>
       }
@@ -89,6 +86,7 @@ function Sources({ assistantId, topicId, messageId, calls, runningLabel }: {
   // The shell auto-opens while running. Only a manually expanded result
   // should stay subscribed as more calls start and finish in the group.
   const [openedWhileRunning] = useState(runningLabel !== undefined);
+  const [revealed, setRevealed] = useState(false);
   const waiting = openedWhileRunning && runningLabel;
   const query = useKnowledgeSources(assistantId, topicId, messageId, waiting ? [] : calls);
   if (waiting) return waiting;
@@ -100,9 +98,13 @@ function Sources({ assistantId, topicId, messageId, calls, runningLabel }: {
       </div>
     );
   }
-  // A fast reopen can reuse cached text, even offline with a paused refetch.
-  // Wait for verification before displaying any excerpt or link.
-  if (query.fetchStatus !== "idle" || !query.data) return <span role="status">{t("loading")}</span>;
+  // Only keep the layout of a list shown during this opening. Document removal
+  // resets the query's fetch counts, so isFetchedAfterMount can't track this.
+  const refreshing = query.fetchStatus !== "idle";
+  if (!query.data || (!revealed && refreshing)) {
+    return <span role="status" className="step-loading motion-safe:sr-only">{t("loading")}</span>;
+  }
+  if (!revealed) setRevealed(true);
   function locationLabel(location: KnowledgeLocation) {
     if ("page" in location) return t("page", { number: location.page });
     if ("slide" in location) return t("slide", { number: location.slide });
@@ -110,25 +112,31 @@ function Sources({ assistantId, topicId, messageId, calls, runningLabel }: {
     return t("heading", { name: location.heading });
   }
   return (
-    <ul className="thin-scrollbar max-h-[50dvh] divide-y overflow-y-auto overscroll-contain wrap-anywhere">
-      {query.data.map(({ key, sources }) => {
-        const source = sources[0];
-        if (!source) return <li key={key}>{t("unavailable")}</li>;
-        const labels = new Set(sources.flatMap((s) => s.locations.map(locationLabel)));
-        const matches = sources.map(({ offset, length }) => ({ start: offset, end: offset + length }));
-        return (
-          <li key={key} className="space-y-1 py-2">
-            <p className="font-medium">{[source.filename, ...labels].join(" · ")}</p>
-            <p className="text-muted-foreground">{t(source.coverage)}</p>
-            <p className="whitespace-pre-wrap">
-              {source.clippedBefore ? "…" : null}
-              <HighlightedText text={source.text} matches={matches} className="bg-primary/15 text-foreground" />
-              {source.clippedAfter ? "…" : null}
-            </p>
-            <KnowledgeOriginal assistantId={assistantId} documentId={source.documentId} />
-          </li>
-        );
-      })}
-    </ul>
+    <div className="relative">
+      {refreshing && <span role="status" className="absolute">{t("loading")}</span>}
+      <ul
+        inert={refreshing}
+        className="thin-scrollbar max-h-[50dvh] divide-y overflow-y-auto overscroll-contain wrap-anywhere [&[inert]]:invisible"
+      >
+        {query.data.map(({ key, sources }) => {
+          const source = sources[0];
+          if (!source) return <li key={key}>{t("unavailable")}</li>;
+          const labels = new Set(sources.flatMap((s) => s.locations.map(locationLabel)));
+          const matches = sources.map(({ offset, length }) => ({ start: offset, end: offset + length }));
+          return (
+            <li key={key} className="space-y-1 py-2">
+              <p className="font-medium">{[source.filename, ...labels].join(" · ")}</p>
+              <p className="text-xs">{t(source.coverage)}</p>
+              <p className="whitespace-pre-wrap">
+                {source.clippedBefore ? "…" : null}
+                <HighlightedText text={source.text} matches={matches} className="bg-primary/15 text-inherit" />
+                {source.clippedAfter ? "…" : null}
+              </p>
+              <KnowledgeOriginal assistantId={assistantId} documentId={source.documentId} />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

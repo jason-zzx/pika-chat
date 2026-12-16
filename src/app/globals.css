@@ -100,9 +100,37 @@
   overflow-wrap: anywhere;
 }
 
-.chat-reasoning {
-  font-size: calc(var(--chat-font-size) - 2px);
-  line-height: var(--leading-normal);
+/* Connect only adjacent steps, from the first line of each header. */
+.chat-step {
+  @apply relative w-full text-base md:text-sm;
+  --step-center: 1.375rem;
+
+  @media (width >= 48rem) {
+    --step-center: 1rem;
+  }
+
+  &:has(+ .chat-step)::after {
+    content: "";
+    @apply pointer-events-none absolute left-2 w-px -translate-x-1/2 bg-border;
+    top: calc(var(--step-center) + 0.75rem);
+    /* Include the message's gap-1 between steps. */
+    bottom: calc(0.5rem - var(--step-center));
+  }
+}
+
+.chat-step-row {
+  @apply relative block text-left text-muted-foreground;
+  padding-block: calc(var(--step-center) - 0.5lh);
+
+  > svg:first-child {
+    @apply pointer-events-none absolute -ml-6.5 size-4;
+    top: calc(var(--step-center) - 0.5rem);
+  }
+
+  /* Keep the label legible under the translucent ends of the shimmer. */
+  .animate-thinking-shimmer {
+    @apply bg-muted-foreground;
+  }
 }
 
 /* Keep small text from triggering focus zoom on mobile Safari. */

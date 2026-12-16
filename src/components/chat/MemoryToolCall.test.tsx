@@ -65,7 +65,7 @@ it.each([false, true])("revalidates the exact source before jumping (deleted or 
     .mockResolvedValue({ sources: stale ? [] : [source], changes: [] });
   renderCard({ status: "found", messageIds: ["m"] });
   const link = await screen.findByRole("button", { name: /Project · You/ });
-  expect(getMemoryActivity).toHaveBeenCalledWith("t", "answer");
+  expect(getMemoryActivity).toHaveBeenCalledWith("t", "answer", expect.any(AbortSignal));
   expect(link.closest("button button")).toBeNull();
   fireEvent.click(link);
   if (stale) {

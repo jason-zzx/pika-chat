@@ -208,7 +208,10 @@ it("recovers committed cards without a checkpoint; source deletion, expiry and a
   expect(list().every((item) => item.source === null)).toBe(true);
   const expires = new Date(now.getTime() + 86_400_000);
   expect(() => undoMemory(assistantId, saved.changeId, actor, expires)).toThrow("memory.expired");
-  expect(purgeMemoryChanges(expires)).toBe(1);
+  expect(purgeMemoryChanges(expires)).toBe(0);
+  expect(memoryActivity(first.topicId, first.answer, actor, expires).changes).toMatchObject([
+    { status: "expired", content: "我用 pnpm" },
+  ]);
   await createAssistant({ name: "Spare", icon: "🌞" }, actor);
   await deleteAssistant(assistantId, actor);
   expect(getDb().select().from(assistantMemories).all()).toEqual([]);
@@ -634,7 +637,7 @@ it("counts only committed calls on this answer, recovers each card once after st
   })));
   const expires = new Date(now.getTime() + 86_400_000);
   expect(memoryActivity(request.topicId, request.answer, actor, expires).changes).toMatchObject([
-    { status: "expired", content: null }, { status: "expired", content: null },
+    { status: "expired", content: facts[0] }, { status: "expired", content: facts[1] },
   ]);
   appendUserMessageVersion({ topicId: request.topicId, groupId: request.userMessageId,
     message: { id: newId(), role: "user", parts: [{ type: "text", text: "new" }] },

@@ -1032,7 +1032,7 @@
     "memory": {
       "notFound": "Memory or change not found",
       "conflict": "This memory has changed. Check the latest version and try again.",
-      "expired": "This change can no longer be undone.",
+      "expired": "This change can no longer be undone. Go to Memory to manage it.",
       "duplicate": "This memory already exists.",
       "full": "Memory is full. Shorten or remove a saved memory first.",
       "unavailable": "This source is no longer available."

@@ -1,12 +1,10 @@
 "use client";
 
-import { ChevronDownIcon } from "lucide-react";
+import { BrainIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { cn } from "@/lib/utils";
-
-import { SHIMMER_TEXT_CLASS } from "./shimmer";
+import MessageStep from "./MessageStep";
 
 type ReasoningBlockProps = {
   text: string;
@@ -39,12 +37,10 @@ export default function ReasoningBlock({
   blockIndex,
 }: ReasoningBlockProps) {
   const t = useTranslations("Chat.MessageItem");
-  const contentId = useId();
   // Open only while this block is the actively streaming phase; a finished
   // phase collapses as soon as the next step's content starts.
-  const autoOpen = streaming && !ended;
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const open = userOpen ?? autoOpen;
+  const open = userOpen ?? (streaming && !ended);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followingRef = useRef(true);
   const phaseKey = `${messageId}:${blockIndex}`;
@@ -85,16 +81,7 @@ export default function ReasoningBlock({
     }
   }, [text, open, streaming]);
 
-  function handleScroll() {
-    const el = scrollRef.current;
-    if (!el) {
-      return;
-    }
-    const distanceFromBottom =
-      el.scrollHeight - el.scrollTop - el.clientHeight;
-    followingRef.current = distanceFromBottom <= FOLLOW_THRESHOLD_PX;
-  }
-
+  const status = ended ? "done" : "running";
   const label = !ended
     ? t("reasoningThinking")
     : reasoningMs === undefined
@@ -104,56 +91,32 @@ export default function ReasoningBlock({
         });
 
   return (
-    <div className="w-full text-base text-muted-foreground md:text-sm">
-      <button
-        type="button"
-        className="-mx-1.5 flex w-full items-center justify-between gap-2 rounded-sm px-1.5 py-1.5 font-medium hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:-mx-1 md:px-1 md:py-0.5"
-        aria-expanded={open}
-        aria-controls={contentId}
-        onClick={() => setUserOpen(!open)}
-      >
-        <span>
-          <span className={cn("inline-block", !ended && SHIMMER_TEXT_CLASS)}>
-            {label}
-          </span>
-          {/* Hidden from assistive tech: a 0.1s tick would churn the
-              button's accessible name. The locale string carries its own
-              leading space, matching reasoningThoughtDuration. */}
+    <MessageStep
+      icon={BrainIcon}
+      status={status}
+      open={open}
+      onToggle={() => setUserOpen(!open)}
+      label={
+        <>
+          {label}
+          {/* A 0.1s tick must not churn the button's accessible name. */}
           {!ended && (
-            <span aria-hidden="true" className="tabular-nums">
-              {t("reasoningElapsed", {
-                seconds: (elapsedMs / 1000).toFixed(1),
-              })}
+            <span aria-hidden="true" className="text-muted-foreground tabular-nums">
+              {t("reasoningElapsed", { seconds: (elapsedMs / 1000).toFixed(1) })}
             </span>
           )}
-        </span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className={cn(
-            "size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-            open ? "rotate-180" : "rotate-0",
-          )}
-        />
-      </button>
+        </>
+      }
+    >
       <div
-        id={contentId}
-        className={cn(
-          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
-        )}
-        aria-hidden={!open}
-        inert={!open}
+        ref={scrollRef}
+        onScroll={({ currentTarget: el }) => {
+          followingRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_THRESHOLD_PX;
+        }}
+        className="thin-scrollbar max-h-48 overflow-y-auto whitespace-pre-wrap"
       >
-        <div className="min-h-0 overflow-hidden">
-          <div
-            ref={scrollRef}
-            onScroll={handleScroll}
-            className="chat-text chat-reasoning thin-scrollbar mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap"
-          >
-            {text}
-          </div>
-        </div>
+        {text}
       </div>
-    </div>
+    </MessageStep>
   );
 }

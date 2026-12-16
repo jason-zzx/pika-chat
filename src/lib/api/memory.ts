@@ -10,8 +10,11 @@ export async function listMemories(assistantId: string) {
   return parseJson(response, (data) => memoryListSchema.parse(data));
 }
 
-export async function getMemoryActivity(topicId: string, messageId: string) {
-  const response = await fetch(`/api/topics/${encodeURIComponent(topicId)}/messages/${encodeURIComponent(messageId)}/memory-activity`);
+export async function getMemoryActivity(topicId: string, messageId: string, signal: AbortSignal) {
+  const response = await fetch(
+    `/api/topics/${encodeURIComponent(topicId)}/messages/${encodeURIComponent(messageId)}/memory-activity`,
+    { signal },
+  );
   return parseJson(response, (data) => memoryActivitySchema.parse(data));
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ToolUIPart } from "ai";
+import { SearchIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { z } from "zod";
@@ -8,29 +9,20 @@ import { z } from "zod";
 import { searchProviderLabel } from "@/components/search/provider-meta";
 import {
   searchWebToolOutputSchema,
-  type SearchWebToolOutput,
+  type SearchProvider,
+  type SearchWebResult,
 } from "@/lib/schemas/search-provider";
 import { displayTimeZone } from "@/lib/time-zone";
 
 import ExternalLinkDialog from "./ExternalLinkDialog";
 import ToolCallShell from "./ToolCallShell";
-import {
-  hostnameOf,
-  outputOf,
-  toolErrorText,
-  toolStatus,
-  type ToolStatus,
-} from "./tool-part";
+import WebToolNotice from "./WebToolNotice";
+import { hostnameOf, outputOf, toolStatus } from "./tool-part";
 
 /** A `tool-searchWeb` part as it arrives from useChat / persisted history. */
 export type SearchWebToolPart = ToolUIPart;
 
 const partialInputSchema = z.object({ query: z.string().optional() });
-
-function queryOf(input: unknown): string | undefined {
-  const parsed = partialInputSchema.safeParse(input);
-  return parsed.success ? parsed.data.query : undefined;
-}
 
 /**
  * Short display date for a provider-reported publishedDate. Date-only
@@ -69,104 +61,52 @@ export default function SearchToolCall({
   streaming = false,
 }: SearchToolCallProps) {
   const t = useTranslations("Chat.Tools");
-  const query = queryOf(part.input);
+  const query = partialInputSchema.safeParse(part.input).data?.query;
   const output = outputOf(part, searchWebToolOutputSchema);
   const status = toolStatus(part, streaming, output);
+  const succeeded = output !== undefined && "results" in output;
+  const labels = {
+    running: "searchRunning",
+    interrupted: "searchInterrupted",
+    failed: "searchFailedTitle",
+    limited: "searchLimitReached",
+    done: succeeded && output.results.length === 0 ? "searchEmpty" : "searchDone",
+  } as const;
 
   return (
     <ToolCallShell
+      icon={SearchIcon}
       status={status}
-      labels={{
-        running: t("searchRunning"),
-        interrupted: t("searchInterrupted"),
-        failed: t("searchFailedTitle"),
-        limited: t("searchLimitReached"),
-        done:
-          output && "results" in output && output.results.length === 0
-            ? t("searchEmpty")
-            : t("searchDone"),
-      }}
-      headerMode="button"
-      middle={
-        query ? (
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            {query}
-          </span>
-        ) : (
-          <span className="flex-1" />
-        )
-      }
+      label={t(labels[status])}
+      middle={query && <span className="min-w-0 flex-1 truncate">{query}</span>}
     >
-      <SearchToolBody
-        status={status}
-        output={output}
-        errorText={toolErrorText(part, t("searchDeclined"))}
-      />
+      {succeeded ? (
+        <SearchResults provider={output.provider} results={output.results} />
+      ) : (
+        <WebToolNotice part={part} status={status} attemptedProviders={output?.attemptedProviders} />
+      )}
     </ToolCallShell>
   );
 }
 
-function SearchToolBody({
-  status,
-  output,
-  errorText,
-}: {
-  status: ToolStatus;
-  output: SearchWebToolOutput | undefined;
-  errorText: string | undefined;
-}) {
+function SearchResults({ provider, results }: { provider: SearchProvider; results: SearchWebResult[] }) {
   const t = useTranslations("Chat.Tools");
   const format = useFormatter();
   const [dialogUrl, setDialogUrl] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  if (status === "running") {
-    return <p className="text-muted-foreground">{t("searchBodyRunning")}</p>;
-  }
-  if (status === "interrupted") {
-    return (
-      <p className="text-muted-foreground">{t("searchInterruptedBody")}</p>
-    );
-  }
-  if (errorText !== undefined) {
-    return (
-      <p className="text-destructive" role="alert">
-        {errorText}
-      </p>
-    );
-  }
-  if (output === undefined) {
-    return <p className="text-muted-foreground">{t("searchNoOutput")}</p>;
-  }
-  if ("error" in output) {
-    if (status === "limited") {
-      return (
-        <p className="text-muted-foreground">{t("searchLimitReachedBody")}</p>
-      );
-    }
-    const attempted = output.attemptedProviders
-      .map((provider) => searchProviderLabel(provider))
-      .join(", ");
-    return (
-      <p className="text-muted-foreground">
-        {attempted.length > 0
-          ? t("searchFailedWithProviders", { providers: attempted })
-          : t("searchFailed")}
-      </p>
-    );
-  }
   return (
     <div className="flex flex-col gap-2">
-      <p className="flex items-center gap-2 text-sm text-muted-foreground md:text-xs">
+      <p className="flex items-center gap-2 text-xs">
         {t("searchVia")}
-        <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground">
-          {searchProviderLabel(output.provider)}
+        <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium">
+          {searchProviderLabel(provider)}
         </span>
       </p>
-      {output.results.length === 0 ? (
-        <p className="text-muted-foreground">{t("searchNoResults")}</p>
+      {results.length === 0 ? (
+        <p>{t("searchNoResults")}</p>
       ) : (
         <ul className="flex flex-col">
-          {output.results.map((result) => {
+          {results.map((result) => {
             const host = hostnameOf(result.url);
             const published = formatPublishedDate(result.publishedDate, format);
             return (
@@ -184,13 +124,13 @@ function SearchToolBody({
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-sm font-medium tabular-nums text-muted-foreground md:text-xs"
+                    className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-xs font-medium tabular-nums"
                   >
                     {result.num ?? (host || result.title).charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate">{result.title}</span>
-                    <span className="block truncate text-sm text-muted-foreground md:text-xs">
+                    <span className="block truncate font-medium">{result.title}</span>
+                    <span className="block truncate text-xs">
                       {host}
                       {published ? ` · ${published}` : ""}
                     </span>

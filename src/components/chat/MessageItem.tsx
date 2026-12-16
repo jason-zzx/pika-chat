@@ -1,7 +1,7 @@
 "use client";
 
 import type { ToolUIPart } from "ai";
-import { PaperclipIcon, PencilIcon } from "lucide-react";
+import { BrainIcon, PaperclipIcon, PencilIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   memo,
@@ -312,8 +312,8 @@ function durationMsOf(part: object): number | undefined {
  * Folds message parts into renderable blocks in part order: adjacent
  * reasoning parts collapse into one block (the previous single-block
  * behavior), adjacent images share one wrapping row, and adjacent knowledge
- * searches/reads share one card. Text renders as Markdown, other tools as
- * individual cards; step-start and unknown parts render nothing.
+ * searches/reads share one step. Text renders as Markdown, other tools as
+ * individual steps; step-start and unknown parts render nothing.
  */
 function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
   const blocks: ContentBlock[] = [];
@@ -390,7 +390,7 @@ function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
 /**
  * Persisted translation of the message body (PRD 消息翻译): muted card with
  * the target language's native name as the tag and a collapse toggle (R6).
- * Same chevron + grid-rows mechanics as `ToolCallShell` (no `ui/collapsible`
+ * Same chevron + grid-rows mechanics as `MessageStep` (no `ui/collapsible`
  * primitive); each language owns its own open state. The Markdown remount key
  * carries the language code — Streamdown's memoization does not track prop
  * changes, so each language gets its own parse (constraint #40). `citations`
@@ -595,7 +595,7 @@ function MessageItem({
   // Waiting indicator: while the tail message streams, show the shimmer
   // when nothing has arrived yet OR the last block is a finished tool call
   // (the model is composing the next step). A running tool block shows its
-  // own spinner instead, and the shimmer hides as soon as new reasoning or
+  // own progress instead, and the shimmer hides as soon as new reasoning or
   // text trails the tool result (R8).
   const lastBlock = contentBlocks[contentBlocks.length - 1];
   const showThinkingShimmer =
@@ -892,10 +892,13 @@ function MessageItem({
         );
       })}
       {showThinkingShimmer ? (
-        <div className="w-full text-base md:text-sm">
-          <span className={cn("inline-block font-medium", SHIMMER_TEXT_CLASS)}>
-            {t("thinkingShimmer")}
-          </span>
+        <div className="chat-step">
+          <div className="chat-step-row pl-6.5">
+            <BrainIcon aria-hidden="true" />
+            <span className={cn("font-medium", SHIMMER_TEXT_CLASS)}>
+              {t("thinkingShimmer")}
+            </span>
+          </div>
         </div>
       ) : null}
       {!streaming && !hasAnswer && finishReason === "length" ? (

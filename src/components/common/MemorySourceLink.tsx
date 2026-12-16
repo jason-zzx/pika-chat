@@ -22,11 +22,12 @@ export default function MemorySourceLink({
   const format = useFormatter();
   const nav = useAppNavigation();
   const [status, setStatus] = useState<"idle" | "checking" | "unavailable">("idle");
-  async function navigate() {
+  async function navigate(button: HTMLButtonElement) {
     setStatus("checking");
     const valid = await verify();
     setStatus(valid ? "idle" : "unavailable");
-    if (!valid) return;
+    // Cancelling a refetch on close can resolve it with the previous successful snapshot.
+    if (!valid || !button.isConnected || button.closest("[inert]")) return;
     const { topicId, groupId, messageId } = source;
     const params = new URLSearchParams({ m: groupId, v: messageId });
     onNavigate?.();
@@ -38,7 +39,7 @@ export default function MemorySourceLink({
       type="button"
       className="w-full py-1 text-left text-sm break-words text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-50"
       disabled={status === "checking"}
-      onClick={() => void navigate()}
+      onClick={(event) => void navigate(event.currentTarget)}
     >
       {t("source", {
         title: source.title,

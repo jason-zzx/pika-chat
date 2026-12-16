@@ -204,11 +204,11 @@ parts → UI — change them together.
   — without the hint they spin forever on history reload. `FetchToolCall`
   header: "Read page" + title/domain + provider badge; body shows a
   truncated content preview, never the full text.
-- **Tool-block header interaction** (R13): the whole header row toggles
-  expansion via the overlay pattern — an `absolute inset-0` toggle button
-  under a `pointer-events-none` content row, with the title re-enabling
-  `pointer-events-auto` (siblings, never nested interactives); chevron far
-  right. `FetchToolCall`'s title, Streamdown's `linkSafety.renderModal`, and
+- **Tool-block header interaction** (R13): the whole row toggles expansion.
+  The chevron follows the full label, including the query or page title and
+  provider, even when truncated. `FetchToolCall` uses an `absolute inset-0`
+  toggle under a `pointer-events-none` row; only the title re-enables pointer
+  events (never nest buttons). The title, Streamdown's `linkSafety.renderModal`, and
   `SearchToolCall`'s result links all open `ExternalLinkDialog` (composed on
   the standard `AlertDialog` surface — `bg-popover`, `ring-1
   ring-foreground/10`, `AlertDialogHeader`/`AlertDialogFooter`/`Button` —
@@ -221,8 +221,8 @@ parts → UI — change them together.
 - **Trailing thinking indicator**: while the tail message streams, the
   Thinking shimmer shows when there are no content blocks yet OR the last
   block is a *finished* tool call (the model is composing the next step). A
-  running tool block shows its own spinner instead, and the shimmer hides as
-  soon as next-step reasoning/text starts or the stream ends (R8).
+  running tool shows a shimmer on its own label instead. The trailing shimmer
+  hides when reasoning/text starts or the stream ends (R8).
 - **Per-step reasoning durations**: multi-step tool turns produce one
   reasoning phase per step; each phase collapses to "Thought" with its own
   duration as soon as that phase ends. See chat-message-metadata.md for the
@@ -273,8 +273,8 @@ parts → UI — change them together.
 - `builtin-search.test.ts`: per-format payload shape; `tools` append preserves
   caller-registered tools; google covers both `:generateContent` and
   `:streamGenerateContent`; cross-format and non-object bodies pass through.
-- `SearchToolCall` tests: live running spins/expands; persisted incomplete
-  part in stopped/failed message renders collapsed non-spinning; result
+- `SearchToolCall` tests: running calls expand; persisted incomplete
+  calls render collapsed as interrupted; result
   `publishedDate` renders next to the host and unparseable values hide; clicking
   a search result link opens `ExternalLinkDialog` instead of navigating directly.
 
