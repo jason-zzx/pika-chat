@@ -1767,3 +1767,25 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 67: 助手级长期记忆四期：检索质量评估与增强决策
+<!-- trellis-session: v=2 fp=0425212852cb4020 -->
+
+**Date**: 2026-12-15
+**Task**: 助手级长期记忆四期：检索质量评估与增强决策
+**Branch**: `main`
+
+### Summary
+
+用 24 道虚构题复核历史与知识库检索，完成 48 次真实模型首轮作答和 14 次失败复测。20 道有答案题中，Luna 首轮有据答全 14 道，Terra 答全 20 道。Luna 的 6 道漏答均复现未触发检索或查询条件过多、查空后停止。保留 FTS5，优先验证工具触发、缩词与拆查引导，暂不引入向量检索。隔离检查和全量 2340 例测试通过。未改产品代码，总任务待跨期验收。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8ccb807` | docs(trellis): evaluate assistant memory retrieval quality and recommend retaining FTS5 |
+
+### Status
+
+[OK] **Completed**
