@@ -1789,3 +1789,25 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 68: 助手级长期记忆五期：检索策略优化与效果验证
+<!-- trellis-session: v=2 fp=34040e9e9dadcaea -->
+
+**Date**: 2026-12-16
+**Task**: 助手级长期记忆五期：检索策略优化与效果验证
+**Branch**: `main`
+
+### Summary
+
+提示词调整仅稳定找回一道历史题，查空线索未证实能稳定找回关键漏题。两轮均增加 token 消耗，已撤回，保留原版 FTS5，暂停专项优化。回退后 24 题离线回放、2,340 项测试、lint 和类型检查通过。总任务待跨期验收。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a61358d` | docs(trellis): evaluate assistant memory retrieval optimizations and retain baseline |
+
+### Status
+
+[OK] **Completed**
