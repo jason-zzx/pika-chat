@@ -1,7 +1,7 @@
 import {
   createUIMessageStream, streamText, toUIMessageStream,
-  type LanguageModel, type ToolSet, type UIMessageStreamOnEndCallback,
-  type UIMessageChunk,
+  type LanguageModel, type ModelMessage, type ToolSet,
+  type UIMessageStreamOnEndCallback, type UIMessageChunk,
 } from "ai";
 import { z } from "zod";
 
@@ -76,7 +76,17 @@ export async function turnStream(options: {
   const { assistantMessageId, tools, prompt } = options;
   const { instructions, fallback, afterFirstStep } = prompt;
   const openaiCompatible = options.apiFormat === "openai-compatible";
-  const modelMessages = await replayModelMessages(options.messages);
+  // Anthropic caches nothing without an explicit breakpoint. A block-level
+  // mark on the last message, re-applied every tool step, caches the tools +
+  // system + history prefix; unlike the top-level `cache_control` it also
+  // passes through Anthropic-format relays.
+  const markCacheBreakpoint = (messages: ModelMessage[]) =>
+    options.apiFormat === "claude"
+      ? messages.map((message, index) => index === messages.length - 1
+        ? { ...message, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } }
+        : message)
+      : messages;
+  const modelMessages = markCacheBreakpoint(await replayModelMessages(options.messages));
   const webNames = Object.keys(tools).filter((name) => !isMemoryTool(name) && !isKnowledgeTool(name));
   let privateEnabled = prompt.privateTools;
   const toolsEnabled = () => privateEnabled || webNames.length > 0;
@@ -90,14 +100,17 @@ export async function turnStream(options: {
     ...(toolsEnabled() ? {
       tools,
       stopWhen: step.stopWhen,
-      prepareStep: async ({ stepNumber }: { stepNumber: number }) => {
+      prepareStep: async ({ stepNumber, messages }: { stepNumber: number; messages: ModelMessage[] }) => {
         options.toolCallIds?.beginStep(stepNumber);
         if (stepNumber === 1) await options.endFirstStep();
         const activeTools = privateEnabled
           ? Object.keys(tools).filter((name) => !stepNumber || (name !== "changeMemory" && name !== "learnMemory"))
           : webNames;
         const current = !privateEnabled ? fallback : !stepNumber ? instructions : afterFirstStep;
-        return { activeTools, instructions: current, ...step.prepareStep({ stepNumber, instructions: current }) };
+        return {
+          activeTools, instructions: current, messages: markCacheBreakpoint(messages),
+          ...step.prepareStep({ stepNumber, instructions: current }),
+        };
       },
     } : {}),
   };
