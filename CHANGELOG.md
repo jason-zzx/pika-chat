@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-17
+
+### Highlights
+
+- **Assistant Long-Term Memory**: Each assistant can now remember your stable preferences and long-term facts from everyday chat or on request, and look up your past conversations with it when relevant. Every memory change is shown inline and can be undone, edited, or forgotten from the sidebar.
+- **Assistant Knowledge Bases**: Attach text documents to an assistant once and it can search them in any topic, citing the matching passage along with its page, slide, sheet, or heading.
+
+### Feats
+
+- **Per-Assistant Memory & Knowledge Toggles**: Turn memory and the knowledge base on or off per assistant from the composer's **Tools** menu.
+- **Unified Reasoning & Tool Timeline**: Reasoning steps and tool calls now appear together in one lightweight, collapsible timeline, and search cards show the queries that were used.
+- **Chat Text Size**: Choose from four chat text sizes in General settings, saved separately for each device.
+- **Better Claude Prompt Caching**: Conversations with Claude models now make use of prompt caching, reducing cost and latency on longer chats.
+
+### Fixes
+
+- **Web Search Reliability**: Search now falls back correctly when a provider returns a malformed response or empty page content, and collapsed tool cards clearly show failures, quota limits, empty results, and partial page reads.
+- **Generation Speed Accuracy**: Fixed inaccurate tokens-per-second figures for models that reason without showing their thinking.
+
+### Chore
+
+- **README & Screenshots Refresh**: Documented assistant memory and knowledge bases and refreshed screenshots.
+
 ## [1.1.4] - 2026-12-14
 
 ### Feats
