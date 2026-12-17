@@ -1,0 +1,6 @@
+{"file":".trellis/tasks/12-16-demo-local-providers/research/integration-points.md","reason":"入口、复用边界及分段必读规范索引；按阶段补读工具、附件、生图等原文。"}
+{"file":".trellis/spec/backend/demo-mode.md","reason":"访客权限、运营者继承和分项计数的现状。按 PRD R6 仅对共享聊天保留访客级互斥，直连不套用站点输出上限。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"复用准入、首次订阅、恢复、停止、终态写入及客户端聊天池。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"冻结的权限、命中集、原文授权、变更回执和私有结果投影。"}
+{"file":".trellis/spec/backend/model-preferences.md","reason":"四个用途、选择链、失效偏好和更新规则。"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"配置、模型列表与聊天钩子的缓存、状态及调用方式。"}

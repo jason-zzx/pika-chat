@@ -116,7 +116,9 @@ them together or the live and reloaded views disagree.
   + finish metadata (+ early emit if the UI needs it mid-stream) + component
   reads with fallback → live and reloaded views identical.
 - Base: legacy row without the column value → `undefined` metadata field → UI
-  hides that row (`{modelId ? <p/> : null}` style).
+  hides only the missing label, not independently available usage data.
+- Direct guest replies store `modelId` for display even after provider deletion.
+  `localModelId` is a selection reference, not a lookup required for rendering.
 - Bad: writing per-message state into a message part or client-only store;
   emitting metadata only from the finish callback when the label must update
   mid-stream (reasoning duration); returning `undefined` metadata for user

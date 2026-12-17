@@ -1,0 +1,7 @@
+{"file":".trellis/tasks/12-16-demo-local-providers/research/integration-points.md","reason":"逐段核对代码、测试入口和原始规范，特别是记忆授权、附件及两种生图路径。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"检查路由校验、鉴权、服务层约束和集成回归。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"检查表单、聊天的桌面与触屏交互、构建和类型质量。"}
+{"file":".trellis/spec/backend/demo-mode.md","reason":"以 AC6 核验同话题互斥、异话题双向混用及共享单并发，检查站点计费与其他运行模式不变。"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"凭据、端点和供应商错误体不出现在日志中。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"重试、恢复、切换、断页、停止、删除都不重复执行或占住话题。"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"四种执行组合、空结果、读页资格、引用、成功服务名和全失败实际尝试顺序均沿用现有工具结果。"}

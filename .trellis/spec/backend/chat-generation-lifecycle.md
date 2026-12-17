@@ -3,8 +3,9 @@
 ## 1. Scope / Trigger
 
 Applies to send, regenerate, edit-and-regenerate, image turns, stream resume,
-stop/delete, and process startup/shutdown. The server process owns inference;
-HTTP responses are subscribers. One application instance, embedded SQLite
+stop/delete, and process startup/shutdown. The server owns admission, versions and terminal writes. For site inference,
+HTTP responses are subscribers. For [Demo Mode](./demo-mode.md) browser work,
+only the initiating POST receives `data-browser` events; observers never do. One application instance, embedded SQLite
 (`better-sqlite3`), no Redis or separate worker. Different topics run
 independently; no global/actor cap.
 
@@ -203,7 +204,7 @@ index for queued/running/stopping). `chat_messages` gains nullable
   recreate rows.
 - Subscriber queues are bounded (currently 1024 unread chunks). Drop a slow
   subscriber, never the producer or another subscriber.
-- Title generation is a server-side, best-effort post-turn task started when
+- Unless `browserTitle` is set, title generation is a server-side, best-effort post-turn task started when
   the runner claims the turn (it only needs the stored user message), so it
   runs beside the answer. It is skipped when the claimed turn is already
   stopped or caught by shutdown; a first turn that later fails still gets a
@@ -318,7 +319,8 @@ index for queued/running/stopping). `chat_messages` gains nullable
   `if (process.env.NEXT_RUNTIME === "nodejs")` block. An early return followed
   by Node imports is not equivalent for webpack's Edge compilation. Builds
   must not start the runner.
-- Boot marks prior running tasks interrupted and prior stopping tasks stopped,
+- Leftover direct turns, even queued ones, cannot be reissued without the
+  original browser. Boot marks prior running tasks interrupted and prior stopping tasks stopped,
   preserving saved parts. Queued tasks may start. Never reinvoke inference for
   an already-started task after process loss.
 - Let Next own process signals. `pnpm dev` runs `next dev` directly; there is

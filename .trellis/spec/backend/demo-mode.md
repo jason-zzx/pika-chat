@@ -67,6 +67,10 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 - Instance: `GET /api/instance` always carries `demo: boolean`;
   `allowRegistration` is forced false in demo.
 
+- Guest IndexedDB `pika-demo/settings`: `models`, `search`, `defaults`, `assistants` are origin-local, independent of expiring guest IDs. Only the guest UI merges local and shared models. Member-only provider APIs remain forbidden.
+- Send and regenerate: `modelId` is required. Site turns carry `providerConfigId`; guest direct turns instead carry `browser.chat` with `localModelId` and text/image capabilities. Migration 0014 stores the UUID in `chat_messages.local_model_id` for selection; `model_id` preserves the display name per version. Never send provider IDs for local models, keys, endpoints or model lists.
+- Only the admitting POST receives transient `data-browser` work. `POST /api/chat/generations/[id]/browser` accepts owned active replies and tool calls; no replay to observers. Direct stop aborts upstream work including site tools, then saves partial output. Initiator disconnect interrupts direct turns; site inference continues without browser tools.
+
 ### 3. Contracts
 
 | Concern | Rule |
@@ -74,14 +78,14 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 | Guest creation | `POST /api/auth/sign-in/anonymous`; `databaseHooks.user.create.before` fills `username` (`users.username` is NOT NULL, the plugin omits it). Refused (403 `SETUP_REQUIRED`, no IP slot used) while `getInstanceState().needsSetup` — a guest row would otherwise be the first user and lock `/setup` |
 | IP | Read from `CLIENT_IP_HEADER` only (single value, proxy-overwritten), via `advanced.ipAddress.ipAddressHeaders` — set whenever the variable is, demo or not. better-auth `getIP` returns null for multi-hop XFF; `trustedProxyHeaders` does not affect client IP |
 | Model calls | Counted inside `acceptTurn` tx after the duplicate-receipt return → rollback refunds. Send/regenerate/edit/image count. A guest's translation (cache miss only) and **manual** compression (only when there is something to compress) each run `consumeGuestModelTurnQuota` in a small tx right before the model call. Title generation and in-turn auto-compression do not count: they are bounded by counted turns. That holds only because no HTTP route calls the title model: the runner's post-turn task (started by a counted turn) is the sole caller of `titleTopicFromFirstMessage`; the old `POST /api/topics/[id]/title` let rename-to-default + POST repeat uncounted calls and was removed (`GET` only waits for the task). Any new route that reaches a model must count or be member-only |
-| Concurrency | Immediate SQLite write transaction (`{ behavior: "immediate" }`) + at most one active generation per guest (409 `demo.busy`) |
-| Search/fetch | Both tools consume one `search` counter before the provider call; over limit → tool output `{ error: "limit_reached", attemptedProviders: [] }` |
+| Concurrency | One active turn per topic. In the immediate admission transaction only site-backed turns check other site turns (`json_extract(input, '$.providerConfigId') IS NOT NULL`) and consume model quota. Direct turns can overlap on different topics. |
+| Search/fetch | Tool search uses configured browser credentials first for either model source, never falling back to site after failure. Only site tools consume one `search` counter per call; over limit → tool output `{ error: "limit_reached", attemptedProviders: [] }` |
 | Uploads | `uploadFile` (skipped when `skipSizeLimit`, i.e. generated images), `presignFile` for direct uploads, and one unit per share fork (inside the write tx, so a failed write refunds it) |
 | Import / fork | Conversation import is member-only (`requireMember`): it would bring in messages and files no counted turn or upload produced, which translation/compression could then spend. Fork stays open to guests and counts as an upload |
 | Builtin search | `searchMode: "builtin"` (provider-side search) does **not** consume the `search` counter — deliberately left bounded by the model quota × the provider's per-turn cap (Anthropic `max_uses: 5`) |
 | Storage | `effectiveQuotaBytes` returns `DEMO_GUEST_STORAGE_MB` for guests |
-| Output | `resolvedMaxOutputTokens(model, isGuest)` caps at `DEMO_MAX_OUTPUT_TOKENS` |
-| Operator inheritance | Guests use the operator's search credentials and non-`chat` model preferences; the pair is still checked against the **guest's** available models (shared only) |
+| Output | Only site models use `DEMO_MAX_OUTPUT_TOKENS`; direct calls use the model's output/context budget |
+| Operator inheritance | Without local search use operator search. Automatic auxiliary calls use site policy for shared chats or the direct chat model otherwise. Explicit local overrides run in-browser. Title PATCH, compression and translation PUT save results without invoking a site model. |
 | Retention | Hourly sweep: anonymous, `created_at < now-7d`, no session `updated_at >= now-7d`; batches of 100 until a short batch; a guest whose delete fails is excluded (`notInArray`) for the rest of the run instead of re-selected forever, while deleted guests leave the table on their own; blobs + file rows + provider refs first, user row only if no file failed; counter rows older than yesterday dropped |
 | Admin users list | `AdminUsersScreen` (`demo` prop = `isDemoMode()`): `list-users` sorted `createdAt` desc, 50 per page with previous/next + total. In demo mode guests are hidden by default (`filterField: "isAnonymous"`, `filterOperator: "ne"`, `filterValue: true` — Better Auth turns the query string `"true"` into `1` for the boolean field) behind a "show guests" toggle that resets to page 1. Never send the filter outside demo mode: `isAnonymous` is a Better Auth field only with the anonymous plugin |
 
@@ -97,7 +101,7 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 | Guest on providers/*, search-providers/*, account/2fa | 403 `auth.guestForbidden` |
 | Guest writes non-`chat` model preference slot | 403 `auth.guestForbidden` |
 | Guest over model / global limit | 429 `demo.modelLimit` / `demo.globalLimit`, nothing persisted |
-| Guest with an active generation | 409 `demo.busy` |
+| Second site generation on another topic | 409 `demo.busy` |
 | Guest over upload limit (upload, presign, fork) | 429 `demo.uploadLimit` |
 | Guest translation / manual compression over model or global limit | 429 `demo.modelLimit` / `demo.globalLimit`, model not called |
 | Guest on conversation import | 403 `auth.guestForbidden` |
@@ -105,7 +109,7 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 
 ### 5. Good/Base/Bad Cases
 
-- Good: guest sends 10 messages, 11th gets `demo.modelLimit`; next UTC day works.
+- Good: guest sends 10 site-backed messages, 11th gets `demo.modelLimit`; next UTC day works.
 - Base: operator lowers a limit mid-day below a stored count → UI shows 0
   remaining (`Math.max(0, …)` in `DemoUsageCard`), consume returns false.
 - Bad: operator's title preference points at a private provider → guest
@@ -113,6 +117,7 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
 
 ### 6. Tests Required
 
+- `browser-turn.integration.test.ts`: direct history retains model names, only the initiator executes, mixed search charges only site calls, and concurrent direct turns do not block site quota admission.
 - `demo-usage.service.integration.test.ts`: limit boundary, concurrent
   consume, UTC rollover, tx rollback refunds guest + global.
 - `demo-mode.integration.test.ts`: anonymous sign-in refused before setup,

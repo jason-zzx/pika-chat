@@ -54,8 +54,9 @@ the whole set; a `null` slot clears it.
   and the caller takes its own fallback path. Never re-inline this check.
 - **Preferences are user-level only.** Every read/write filters by the
   current actor; there is deliberately no instance-level default. Exception:
-  demo guests read the operator's non-`chat` slots, still validated against
-  the guest's own available models (see [Demo Mode](./demo-mode.md)).
+  guests store four defaults in IndexedDB. Only automatic auxiliary calls
+  for shared chats use the operator's slots, validated against shared models.
+  Direct chats follow their current model unless overridden locally (see [Demo Mode](./demo-mode.md)).
 
 ### 4. Fallback matrix (what "silent fallback" means per consumer)
 
@@ -70,8 +71,8 @@ the whole set; a `null` slot clears it.
 
 The two route schemas that carry a client pair
 (`translateMessageRequestSchema`, `compressTopicSchema`) declare the pair
-fields **optional**; the clients keep sending them as the fallback. Title
-generation has no route (only the runner's post-turn task names topics).
+fields **optional**; the clients keep sending them as the fallback. Site title
+generation has no invocation route; guest browser titles use a save-only PATCH.
 
 ### 5. Good / Base / Bad Cases
 
