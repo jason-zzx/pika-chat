@@ -25,7 +25,7 @@
 
 ---
 
-**Pika Chat** is a privacy-conscious, self-hosted AI chat platform designed for both individual power users and teams. Connect your own LLM providers, generate and edit images, search the live web with citations, upload and parse multimodal files, and organize workflows with assistants and topics — all in a clean, responsive interface that works just as smoothly on mobile touchscreens as it does on multi-monitor desktops.
+**Pika Chat** is a privacy-conscious, self-hosted AI chat platform designed for both individual power users and teams. Connect your own LLM providers, generate and edit images, search the live web with citations, upload and parse multimodal files, and give each assistant long-term memory and its own knowledge base — all in a clean, responsive interface that works just as smoothly on mobile touchscreens as it does on multi-monitor desktops.
 
 <p align="center">
   <img src="docs/screenshots/chat-conversation.png" alt="Pika Chat conversation with rich Markdown, LaTeX math, and syntax-highlighted code" />
@@ -44,9 +44,9 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 
 ## Screenshots
 
-| 🎨 AI Image Generation & Editing | 🌈 Theme Presets |
+| 🎨 AI Image Generation & Editing | 🌈 Themes & Text Size |
 |:---:|:---:|
-| ![AI image generation in a chat conversation](docs/screenshots/image-generation.png) | ![Theme preset picker in settings](docs/screenshots/settings-themes.png) |
+| ![AI image generation in a chat conversation](docs/screenshots/image-generation.png) | ![Theme presets and chat text size in settings](docs/screenshots/settings-themes.png) |
 
 <p align="center">
   <img src="docs/screenshots/mobile-chat.png" width="320" alt="Pika Chat mobile chat experience" /><br/>
@@ -65,6 +65,11 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 - **Quote, Search & Overview**: Quote message excerpts and jump back to source passages, overview turns with **Chat map**, or search across all messages (`Ctrl+K`).
 - **Compression, Translation & Stats**: Auto-compress long contexts into rolling summaries, translate messages into 8 languages with caching, and inspect per-message TPS, TTFT, and cache hits.
 
+### 🧠 Assistants, Memory & Knowledge
+- **Long-Term Memory**: Each assistant saves stable preferences and long-term facts you state in everyday chat, or on request, and looks up your past conversations with it on demand. Every change is shown inline and can be edited or forgotten from the sidebar.
+- **Knowledge Base**: Add text documents to an assistant once; it searches them in any topic and shows the matching passage with its page, slide, sheet, or heading.
+- **Per-Assistant Controls**: Toggle memory and knowledge base per assistant from the composer's **Tools** menu, and set optional temperature, Top P, and context message limits in the assistant editor.
+
 ### 🎨 Multimodal, Image & Search
 - **Built-in File Parsing & Multimodal Replay**: Parse PDF, DOCX, XLSX, PPTX, EPUB, text, images, audio, and video at upload — automatically falling back to extracted text on text-only models, with Gemini and Anthropic Files API support.
 - **AI Image Generation & Editing**: Generate and edit images across OpenAI `gpt-image`, Gemini, Seedream, and Wan / Qwen-Image, reusing existing attachments as edit references.
@@ -74,7 +79,7 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 - **Multi-Provider Orchestration**: Connect OpenAI, Anthropic, Gemini, Ollama, OpenRouter, DeepSeek, or any OpenAI-compatible gateway, sync models from `/v1/models`, encrypt API keys with AES-256-GCM, and share vetted configs or keep personal keys.
 - **Zero-Config SQLite & Pluggable Storage**: Runs on embedded SQLite and local disk out of the box, or switches to S3-compatible object storage (AWS S3, MinIO, R2, RustFS) with optional direct browser transfers (`S3_DIRECT_ACCESS=1`).
 - **RBAC, 2FA & Quotas**: Role-based access control (`Super Admin`, `Admin`, `Member`), TOTP 2FA, and per-user/global storage quotas with automatic orphan cleanup.
-- **Themes & Clients**: 8 light/dark theme presets, English & Simplified Chinese UI, installable PWA, plus native Desktop (with zero-setup local mode) and Android apps.
+- **Themes & Clients**: 8 light/dark theme presets, four chat text sizes, English & Simplified Chinese UI, installable PWA, plus native Desktop (with zero-setup local mode) and Android apps.
 
 ---
 
