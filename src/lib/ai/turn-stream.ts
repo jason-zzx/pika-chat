@@ -159,11 +159,17 @@ export async function turnStream(options: {
       reasoningTimer.onChunk(chunk);
       emitReasoningMetadata?.();
     },
-    onLanguageModelCallEnd: ({ usage: callUsage, performance }) => {
+    onLanguageModelCallEnd: ({ usage: callUsage, performance, content }) => {
       ttftMs ??= performance.timeToFirstOutputMs;
+      // Billed reasoning that never streams is generated before the first
+      // output chunk; time such a call from its start, or its reasoning tokens
+      // would count against only the answer's streaming time and inflate TPS.
       outputMs +=
         performance.responseTimeMs -
-        (performance.timeToFirstOutputMs ?? performance.responseTimeMs);
+        (callUsage.outputTokenDetails.reasoningTokens &&
+        !content.some((part) => part.type === "reasoning" && part.text.length > 0)
+          ? 0
+          : (performance.timeToFirstOutputMs ?? performance.responseTimeMs));
       const callCacheRead =
         options.apiFormat === "openai-compatible"
           ? extractOpenAICompatibleCacheRead(callUsage.raw)
