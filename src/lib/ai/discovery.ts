@@ -1,10 +1,9 @@
-import "server-only";
-
 import { z } from "zod";
 
+import { providerFetch } from "@/lib/ai/provider-fetch";
 import type { AppErrorMessageKey } from "@/lib/api/error-contract";
 import type { ProviderApiFormat } from "@/lib/provider-format";
-import { AppError } from "@/server/errors";
+import { AppError } from "@/lib/api/app-error";
 
 const dataModelsSchema = z.object({
   data: z.array(z.object({ id: z.string() })),
@@ -133,9 +132,13 @@ export async function fetchServedModelIds(
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    const headers = FORMAT_AUTH[options.apiFormat](options.apiKey);
+    if (typeof window !== "undefined" && options.apiFormat === "claude") {
+      headers.set("anthropic-dangerous-direct-browser-access", "true");
+    }
+    response = await providerFetch(url, {
       method: "GET",
-      headers: FORMAT_AUTH[options.apiFormat](options.apiKey),
+      headers,
       signal: AbortSignal.timeout(10_000),
     });
   } catch (error) {

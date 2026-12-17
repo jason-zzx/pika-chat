@@ -2,17 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  addProviderModel,
-  createProviderConfig,
-  deleteProviderConfig,
-  discoverProviderModels,
-  listProviderConfigs,
-  removeProviderModel,
-  syncProviderModels,
-  updateProviderConfig,
-  updateProviderModel,
-} from "@/lib/api/provider";
+import { useIsGuest } from "@/hooks/use-is-guest";
+import * as site from "@/lib/api/provider";
+import * as local from "@/lib/demo/providers";
 import type {
   AddProviderModelInput,
   CreateProviderConfigInput,
@@ -37,9 +29,10 @@ export const providerDiscoveryKeys = {
 };
 
 export function useProviderConfigs() {
+  const api = useIsGuest() ? local : site;
   return useQuery({
     queryKey: providerConfigKeys.list(),
-    queryFn: listProviderConfigs,
+    queryFn: api.listProviderConfigs,
   });
 }
 
@@ -52,10 +45,11 @@ function useInvalidateProviderQueries() {
 }
 
 export function useCreateProviderConfig() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
     mutationFn: (input: CreateProviderConfigInput) =>
-      createProviderConfig(input),
+      api.createProviderConfig(input),
     onSuccess: () => {
       void invalidate();
     },
@@ -63,6 +57,7 @@ export function useCreateProviderConfig() {
 }
 
 export function useUpdateProviderConfig() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
     mutationFn: ({
@@ -71,7 +66,7 @@ export function useUpdateProviderConfig() {
     }: {
       id: string;
       input: UpdateProviderConfigInput;
-    }) => updateProviderConfig(id, input),
+    }) => api.updateProviderConfig(id, input),
     onSuccess: () => {
       void invalidate();
     },
@@ -79,9 +74,10 @@ export function useUpdateProviderConfig() {
 }
 
 export function useDeleteProviderConfig() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
-    mutationFn: (id: string) => deleteProviderConfig(id),
+    mutationFn: (id: string) => api.deleteProviderConfig(id),
     onSuccess: () => {
       void invalidate();
     },
@@ -92,9 +88,10 @@ export function useDiscoverProviderModels(
   configId: string,
   enabled: boolean,
 ) {
+  const api = useIsGuest() ? local : site;
   return useQuery({
     queryKey: providerDiscoveryKeys.detail(configId),
-    queryFn: () => discoverProviderModels(configId),
+    queryFn: () => api.discoverProviderModels(configId),
     enabled,
     retry: false,
     gcTime: 0,
@@ -103,6 +100,7 @@ export function useDiscoverProviderModels(
 }
 
 export function useSyncProviderModels() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
     mutationFn: ({
@@ -111,7 +109,7 @@ export function useSyncProviderModels() {
     }: {
       configId: string;
       input: SyncProviderModelsInput;
-    }) => syncProviderModels(configId, input),
+    }) => api.syncProviderModels(configId, input),
     onSuccess: () => {
       void invalidate();
     },
@@ -119,6 +117,7 @@ export function useSyncProviderModels() {
 }
 
 export function useAddProviderModel() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
     mutationFn: ({
@@ -127,7 +126,7 @@ export function useAddProviderModel() {
     }: {
       configId: string;
       input: AddProviderModelInput;
-    }) => addProviderModel(configId, input),
+    }) => api.addProviderModel(configId, input),
     onSuccess: () => {
       void invalidate();
     },
@@ -135,6 +134,7 @@ export function useAddProviderModel() {
 }
 
 export function useRemoveProviderModel() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
     mutationFn: ({
@@ -143,7 +143,7 @@ export function useRemoveProviderModel() {
     }: {
       configId: string;
       modelId: string;
-    }) => removeProviderModel(configId, modelId),
+    }) => api.removeProviderModel(configId, modelId),
     onSuccess: () => {
       void invalidate();
     },
@@ -151,6 +151,7 @@ export function useRemoveProviderModel() {
 }
 
 export function useUpdateProviderModel() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateProviderQueries();
   return useMutation({
     mutationFn: ({
@@ -161,7 +162,7 @@ export function useUpdateProviderModel() {
       configId: string;
       modelId: string;
       input: UpdateProviderModelInput;
-    }) => updateProviderModel(configId, modelId, input),
+    }) => api.updateProviderModel(configId, modelId, input),
     onSuccess: () => {
       void invalidate();
     },

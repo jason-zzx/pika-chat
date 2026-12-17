@@ -58,6 +58,7 @@ export function metadataFromRow(row: {
   errorMessage: ChatMessageRow["errorMessage"];
   providerConfigId: ChatMessageRow["providerConfigId"];
   modelId: ChatMessageRow["modelId"];
+  localModelId: ChatMessageRow["localModelId"];
   reasoningMs: ChatMessageRow["reasoningMs"];
   usage?: ChatMessageRow["usage"];
   finishReason?: ChatMessageRow["finishReason"];
@@ -75,6 +76,7 @@ export function metadataFromRow(row: {
     errorMessage: row.errorMessage ?? undefined,
     providerConfigId: row.providerConfigId ?? undefined,
     modelId: row.modelId ?? undefined,
+    localModelId: row.localModelId ?? undefined,
     createdAt: row.createdAt.toISOString(),
     reasoningMs: row.reasoningMs ?? undefined,
     reasoningDurations: reasoningDurationsFromParts(row.parts),
@@ -477,6 +479,7 @@ type AssistantMessageInsert = {
   errorMessage?: string | null;
   providerConfigId?: string;
   modelId?: string;
+  localModelId?: string;
   reasoningMs?: number;
   usage?: ChatUsage;
   finishReason?: string;
@@ -519,6 +522,7 @@ export function insertAssistantRow(
     errorMessage: input.errorMessage ?? null,
     providerConfigId: input.providerConfigId,
     modelId: input.modelId,
+    localModelId: input.localModelId,
     // Undefined falls back to the column default (null / DB timestamp);
     // createdAt is the turn-start time so a reloaded history shows the same
     // value the live stream announced.

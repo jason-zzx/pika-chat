@@ -2,13 +2,11 @@ import "server-only";
 
 import { createUIMessageStream } from "ai";
 
-
 import { fileIdFromUrl } from "@/lib/files/media-types";
 import {
   imageCapabilityFor,
-  isSizeAllowed,
-  type ImageModelCapability,
 } from "@/lib/image-capabilities";
+import { generatedImageFilename } from "@/lib/ai/image/params";
 import { newId } from "@/lib/id";
 import type {
   ChatFilePart,
@@ -36,74 +34,6 @@ import type {
   TurnHooks,
 } from "@/server/ai/generation-turn";
 
-/** First offending image parameter, or null when the request is usable. */
-function invalidImageParam(
-  capability: ImageModelCapability,
-  image: ImageGenerationParams | undefined,
-): "size" | "n" | "quality" | "imageSize" | null {
-  if (!image) {
-    return null;
-  }
-  if (image.size !== undefined && !isSizeAllowed(capability, image.size)) {
-    return "size";
-  }
-  if (image.n !== undefined && image.n > capability.nMax) {
-    return "n";
-  }
-  if (
-    image.quality !== undefined &&
-    !capability.qualities?.includes(image.quality)
-  ) {
-    return "quality";
-  }
-  // A capability without imageSizes rejects any imageSize tier outright.
-  if (
-    image.imageSize !== undefined &&
-    !capability.imageSizes?.includes(image.imageSize)
-  ) {
-    return "imageSize";
-  }
-  return null;
-}
-
-/**
- * Pre-flight gate shared by both image routes: claude has no image adapter,
- * and request params must fit the model's capability table. Throws before any
- * persistence so a rejected turn leaves nothing behind.
- */
-export function assertImageGenerationSupported(
-  apiFormat: ChatModelHandle["apiFormat"],
-  modelId: string,
-  image: ImageGenerationParams | undefined,
-  prompt: string,
-): void {
-  if (apiFormat === "claude") {
-    throw new AppError("VALIDATION_FAILED", 400, "model.imageUnsupported");
-  }
-  if (prompt.trim() === "") {
-    throw new AppError("VALIDATION_FAILED", 400, "image.promptRequired");
-  }
-  const invalid = invalidImageParam(imageCapabilityFor(modelId), image);
-  if (invalid) {
-    throw new AppError("VALIDATION_FAILED", 400, "image.invalidParams", {
-      param: invalid,
-    });
-  }
-}
-
-/**
- * Image prompt: quote text first, user text after, blank line between. No
- * `<quote>` tag — an image model would draw the tag as text.
- */
-export function imagePromptFromParts(parts: ChatUIMessage["parts"]): string {
-  const quote = parts.find((part) => part.type === "data-quote")?.data.text;
-  const text = parts
-    .filter((part) => part.type === "text")
-    .map((part) => part.text)
-    .join("");
-  return quote && text ? `${quote}\n\n${text}` : (quote ?? text);
-}
-
 /**
  * Reference-image resolution shared by both image routes (design §3.1/§3.4):
  * ownership + canonicalization via the text path's resolveOwnedFileParts,
@@ -115,13 +45,14 @@ export function imagePromptFromParts(parts: ChatUIMessage["parts"]): string {
 export async function resolveImageReferences(
   parts: ChatFilePart[],
   actor: Actor,
-  modelId: string,
+  modelId: string | { references: number },
 ): Promise<{ parts: ChatFilePart[]; references: GeneratedImage[] }> {
   const owned = await resolveOwnedFileParts(parts, actor);
   if (owned.length === 0) {
     return { parts: [], references: [] };
   }
-  const imageInput = imageCapabilityFor(modelId).imageInput;
+  const imageInput = typeof modelId === "string" ? imageCapabilityFor(modelId).imageInput
+    : modelId.references > 0 ? { max: modelId.references } : null;
   if (!imageInput) {
     throw new AppError("VALIDATION_FAILED", 400, "image.attachmentUnsupported");
   }
@@ -133,6 +64,7 @@ export async function resolveImageReferences(
   if (owned.some((part) => !part.mediaType.startsWith("image/"))) {
     throw new AppError("VALIDATION_FAILED", 400, "image.referenceNotImage");
   }
+  if (typeof modelId !== "string") return { parts: owned, references: [] };
   // resolveOwnedFileParts already authorized every id, so the batch read
   // (which does not filter by owner) is safe here.
   const rows = await getFilesByIds(
@@ -152,27 +84,6 @@ export async function resolveImageReferences(
     }),
   );
   return { parts: owned, references };
-}
-
-const GENERATED_IMAGE_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "image/png": "png",
-  "image/gif": "gif",
-};
-
-/** `<model>-<timestamp>[-<n>].<ext>`; shared by the image and chat channels. */
-export function generatedImageFilename(
-  modelId: string,
-  at: Date,
-  index: number | undefined,
-  mediaType: string,
-): string {
-  const base = `${modelId.replace(/[^a-z0-9]+/gi, "-")}-${at
-    .toISOString()
-    .slice(0, 19)
-    .replace(/[T:]/g, "-")}`;
-  return `${base}${index === undefined ? "" : `-${index}`}.${GENERATED_IMAGE_EXTENSIONS[mediaType] ?? "png"}`;
 }
 
 /**

@@ -18,15 +18,12 @@ export default async function SettingsProvidersPage() {
   if (!actor) {
     redirect("/sign-in");
   }
-  if (actor.isGuest) {
-    redirect("/settings/general");
-  }
   const t = await getTranslations("Settings.Providers");
 
   return (
     <PageContainer className="max-w-none md:min-h-0">
-      <PageHeader title={t("title")} description={t("description")} />
-      <ProviderConfigsScreen canShare={isStaffRole(actor.role)} />
+      <PageHeader title={t("title")} description={t(actor.isGuest ? "guestDescription" : "description")} />
+      <ProviderConfigsScreen canShare={!actor.isGuest && isStaffRole(actor.role)} />
     </PageContainer>
   );
 }

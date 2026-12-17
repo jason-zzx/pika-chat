@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { StreamTextTransform, TextStreamPart, ToolSet } from "ai";
 
 import type { ChatUIMessage } from "@/lib/schemas/chat";

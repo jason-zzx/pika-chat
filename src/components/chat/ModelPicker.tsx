@@ -35,6 +35,7 @@ type ModelPickerProps = {
   onChange: (value: ComposerModelPick | null) => void;
   disabled?: boolean;
   allowClear?: boolean;
+  localOnly?: boolean;
   id?: string;
   /** Show only the vendor icon in the collapsed trigger. */
   iconOnly?: boolean;
@@ -45,19 +46,22 @@ export default function ModelPicker({
   onChange,
   disabled = false,
   allowClear = false,
+  localOnly = false,
   id,
   iconOnly = false,
 }: ModelPickerProps) {
   const t = useTranslations("Chat.Pickers");
   const models = useAvailableModels();
-  const available = models.data ?? [];
+  const available = localOnly
+    ? (models.data ?? []).filter((model) => model.provenance === "own")
+    : models.data ?? [];
   const selected = findAvailableModel(available, value);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const filtered = available.filter((model) => modelMatchesQuery(model, query));
   const groups = groupAvailableModels(filtered);
   const pickerDisabled = disabled || models.isPending;
-  const triggerLabel = selected ? selected.modelId : t("selectModel");
+  const triggerLabel = selected?.modelId ?? t(localOnly ? "automatic" : "selectModel");
 
   function closeAndSelect(next: ComposerModelPick | null) {
     onChange(next);
@@ -123,7 +127,7 @@ export default function ModelPicker({
                 <span className="truncate">{selected.modelId}</span>
               </>
             ) : (
-              t("selectModel")
+              triggerLabel
             )}
           </span>
         )}
@@ -167,7 +171,7 @@ export default function ModelPicker({
               )}
               onClick={() => closeAndSelect(null)}
             >
-              {t("noDefaultModel")}
+              {t(localOnly ? "automatic" : "noDefaultModel")}
             </button>
           ) : null}
           {available.length === 0 ? (

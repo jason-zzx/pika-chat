@@ -34,6 +34,7 @@ export const chatMetadataSchema = z.object({
   errorMessage: z.string().optional(),
   providerConfigId: z.string().optional(),
   modelId: z.string().optional(),
+  localModelId: z.uuid().optional(),
   usage: chatUsageSchema.optional(),
   finishReason: z.string().optional(),
   // ISO 8601, message creation time (server-persisted or stream-start).
@@ -70,7 +71,8 @@ const chatQuoteSchema = z.object({
 export type ChatQuote = z.infer<typeof chatQuoteSchema>;
 
 export type ChatDataParts = {
-  topic: { topicId: string; streamId: string };
+  browser: unknown; // transient initiator-only work, never stored
+  topic: { topicId: string; streamId: string; browserTitle?: boolean };
   quote: ChatQuote;
   // Stands in for a user attachment the sharer withheld. Persisted in topics
   // forked or imported from a share.
@@ -149,6 +151,34 @@ export const imageGenerationParamsSchema = z.object({
 });
 export type ImageGenerationParams = z.infer<typeof imageGenerationParamsSchema>;
 
+export const browserWorkSchema = z.strictObject({
+  chat: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("text"), localModelId: z.uuid(), contextTokens: z.int().positive(),
+      native: z.array(z.enum(["image", "pdf", "audio", "wav-mp3", "video"])).max(5),
+    }),
+    z.strictObject({ kind: z.literal("image"), localModelId: z.uuid(), references: z.int().nonnegative() }),
+  ]).optional(),
+  search: z.enum(["search", "fetch"]).optional(),
+  title: z.literal(true).optional(),
+  compression: z.literal(true).optional(),
+});
+export type BrowserWork = z.infer<typeof browserWorkSchema>;
+const turnModel = {
+  providerConfigId: z.string().min(1).optional(),
+  modelId: z.string().min(1),
+  browser: browserWorkSchema.optional(),
+};
+function validTurnModel(input: {
+  providerConfigId?: string; browser?: BrowserWork;
+  reasoningEffort?: string; image?: ImageGenerationParams; searchMode?: string;
+}) {
+  if (input.browser?.search && input.searchMode !== "tool") return false;
+  return input.browser?.chat
+    ? !input.providerConfigId && !input.reasoningEffort && !input.image
+    : !!input.providerConfigId;
+}
+
 export const chatRequestSchema = z.object({
   assistantId: z.string().min(1),
   // Optional idempotency key (UUIDv7 from the client). Same id + same request
@@ -158,8 +188,7 @@ export const chatRequestSchema = z.object({
   topicId: z.string().min(1).optional(),
   // Creates the new topic as a temporary chat; ignored with `topicId`.
   temporary: z.boolean().optional(),
-  providerConfigId: z.string().min(1),
-  modelId: z.string().min(1),
+  ...turnModel,
   reasoningEffort: z.string().trim().min(1).optional(),
   searchMode: searchModeSchema.optional(),
   temporaryKnowledge: z.boolean().optional(),
@@ -167,7 +196,7 @@ export const chatRequestSchema = z.object({
   // Browser IANA zone; the server falls back to its own zone when unset.
   timeZone: z.string().trim().min(1).max(64).optional(),
   message: chatRequestMessageSchema,
-});
+}).refine(validTurnModel);
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 export const stopChatRequestSchema = z.object({
   streamId: z.string().min(1),
@@ -175,8 +204,7 @@ export const stopChatRequestSchema = z.object({
 
 export const regenerateMessageRequestSchema = z.object({
   requestId: z.string().min(1).max(64).optional(),
-  providerConfigId: z.string().min(1),
-  modelId: z.string().min(1),
+  ...turnModel,
   reasoningEffort: z.string().trim().min(1).optional(),
   searchMode: searchModeSchema.optional(),
   temporaryKnowledge: z.boolean().optional(),
@@ -186,9 +214,10 @@ export const regenerateMessageRequestSchema = z.object({
   // regenerating. Same shape as a sent message, so an attachment-only edit
   // (no text part) is legal.
   edit: chatRequestMessageSchema.optional(),
-});
+}).refine(validTurnModel);
 
 export const translateMessageRequestSchema = z.object({
+  browser: z.literal(true).optional(),
   messageId: z.string().min(1),
   targetLang: z.enum(TRANSLATE_TARGET_LANGUAGE_CODES),
   // Optional: the server prefers the caller's `translation` model preference.

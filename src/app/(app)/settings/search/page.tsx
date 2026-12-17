@@ -17,14 +17,11 @@ export default async function SettingsSearchPage() {
   if (!actor) {
     redirect("/sign-in");
   }
-  if (actor.isGuest) {
-    redirect("/settings/general");
-  }
   const t = await getTranslations("Settings.Search");
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} description={t("description")} />
+      <PageHeader title={t("title")} description={t(actor.isGuest ? "guestDescription" : "description")} />
       <SearchProvidersScreen />
     </PageContainer>
   );

@@ -156,6 +156,7 @@ export type SyncProviderModelsResponse = z.infer<
 >;
 
 export const availableModelSchema = z.object({
+  id: z.string().optional(),
   configId: z.string(),
   configName: z.string(),
   modelId: z.string(),

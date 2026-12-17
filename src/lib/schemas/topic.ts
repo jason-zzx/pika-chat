@@ -45,6 +45,7 @@ export type TopicDetail = z.infer<typeof topicDetailSchema>;
 /** Manual compression: the pair is optional — the server falls back to the
  * caller's `compression` model preference, then 400s when neither exists. */
 export const compressTopicSchema = z.object({
+  browser: z.literal(true).optional(),
   providerConfigId: z.string().min(1).optional(),
   modelId: z.string().min(1).optional(),
 });

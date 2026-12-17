@@ -7,7 +7,7 @@ import {
   stripMarkupFromTextParts,
   stripToolCallMarkup,
   stripToolCallMarkupTransform,
-} from "./markup-sanitizer";
+} from "@/lib/ai/search/markup-sanitizer";
 
 describe("stripToolCallMarkup", () => {
   it("removes a complete tool_call block", () => {

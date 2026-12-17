@@ -1,3 +1,4 @@
+import { AppError } from "./app-error";
 import type {
   AppErrorMessageKey,
   ErrorMessageParams,
@@ -96,6 +97,7 @@ function parseEnvelopeString(value: string): ParsedApiError | undefined {
  * that body. Anything else returns `undefined`.
  */
 function parseApiErrorFromUnknown(error: unknown): ParsedApiError | undefined {
+  if (error instanceof AppError) return error;
   const direct = parseApiError(error);
   if (direct !== undefined) {
     return direct;

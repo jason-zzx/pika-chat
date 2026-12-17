@@ -6,7 +6,7 @@ import type { ActorRole } from "@/lib/auth-hierarchy";
 import type { ErrorsTranslator } from "@/lib/api/error-contract";
 import { newId, newTopicId } from "@/lib/id";
 import { errorsTranslatorFor } from "@/i18n/server-translator";
-import type { ImageGenerationParams } from "@/lib/schemas/chat";
+import type { BrowserWork, ImageGenerationParams } from "@/lib/schemas/chat";
 import {
   ACTIVE_GENERATION_STATUSES,
   isActiveGenerationStatus,
@@ -59,8 +59,9 @@ export type PreparedTurn = {
   assistantId: string;
   /** Existing topic, or null when the send creates one. */
   topicId: string | null;
-  providerConfigId: string;
-  modelId: string;
+  providerConfigId?: string;
+  modelId?: string;
+  browser?: BrowserWork;
   reasoningEffort?: string;
   searchMode?: ChatGenerationInput["searchMode"];
   image?: ImageGenerationParams;
@@ -347,6 +348,7 @@ async function acceptTurn(
   const input: ChatGenerationInput = {
     assistantId: prepared.assistantId,
     topicId: prepared.topicId ?? "",
+    browser: prepared.browser,
     providerConfigId: prepared.providerConfigId,
     modelId: prepared.modelId,
     ...(prepared.reasoningEffort === undefined
@@ -494,8 +496,8 @@ async function acceptTurn(
           input.memoryRevision = settings.memoryRevision;
         }
 
-        if (actor.isGuest) {
-          // Enforce at most one active generation per guest + daily/global
+        if (actor.isGuest && !prepared.browser?.chat) {
+          // Only site models share the per-guest slot and daily/global
           // quotas inside the serialized immediate transaction.
           const guestActive = tx
             .select({ id: chatGenerations.id })
@@ -503,6 +505,7 @@ async function acceptTurn(
             .where(
               and(
                 eq(chatGenerations.userId, actor.userId),
+                sql`json_extract(${chatGenerations.input}, '$.providerConfigId') IS NOT NULL`,
                 inArray(chatGenerations.status, [...ACTIVE_GENERATION_STATUSES]),
               ),
             )
@@ -537,6 +540,7 @@ async function acceptTurn(
           id: assistantMessageId,
           parts: [],
           outcome: null,
+          localModelId: prepared.browser?.chat?.localModelId,
           createdAt: placeholderTime,
           groupId: prepared.assistantGroupId,
           groupCreatedAt: prepared.assistantGroupCreatedAt,
@@ -908,13 +912,16 @@ export async function recoverInterruptedGenerations(): Promise<{
       input: chatGenerations.input,
     })
     .from(chatGenerations)
-    .where(inArray(chatGenerations.status, ["running", "stopping"]));
+    .where(or(
+      inArray(chatGenerations.status, ["running", "stopping"]),
+      and(eq(chatGenerations.status, "queued"), sql`json_extract(${chatGenerations.input}, '$.browser.chat') IS NOT NULL`),
+    ));
 
   const translators = new Map<string, ErrorsTranslator>();
   let interrupted = 0;
   let stopped = 0;
   for (const row of rows) {
-    const wasRunning = row.status === "running";
+    const wasRunning = row.status !== "stopping";
     let errorMessage: string | null = null;
     if (wasRunning) {
       const locale = row.input?.locale ?? "";

@@ -7,7 +7,7 @@ import {
   type KnowledgeAnchor, type KnowledgeRange, type KnowledgeSources,
 } from "@/lib/schemas/knowledge";
 import { ftsQuery, searchTerms, searchWindows, textBoundary } from "@/lib/schemas/search";
-import { listLiveGenerations } from "@/server/ai/generation-registry";
+import { liveToolParts } from "@/server/ai/generation-registry";
 import type { Actor } from "@/server/auth/actor";
 import { getDb } from "@/server/db/client";
 import {
@@ -142,9 +142,7 @@ export function knowledgeSources(topicId: string, messageId: string, actor: Acto
     .where(and(eq(assistants.ownerId, actor.userId), eq(topics.id, topicId), eq(chatMessages.id, messageId),
       eq(chatMessages.role, "assistant"), eq(chatMessages.isSelected, true))).get();
   if (!answer) throw new AppError("NOT_FOUND", 404, "message.notFound");
-  const live = listLiveGenerations().find(({ state }) => state.userId === actor.userId &&
-    state.topicId === topicId && state.assistantMessageId === messageId);
-  const parts = live?.state.message.parts ?? uiPartsFromJson(answer.parts);
+  const parts = liveToolParts(actor.userId, topicId, messageId) ?? uiPartsFromJson(answer.parts);
   return parts.flatMap((part) => {
     if (!isKnowledgePart(part) || part.state !== "output-available") return [];
     const output = knowledgeResultSchema.safeParse(part.output).data;

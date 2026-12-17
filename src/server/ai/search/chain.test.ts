@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SearchWebResult } from "@/lib/schemas/search-provider";
 import type { FetchPageResult } from "@/lib/schemas/search-provider";
-import { ChainError, runChain } from "@/server/ai/search/chain";
-import type { ChainEntry } from "@/server/ai/search/chain";
+import { ChainError, runChain, type ChainEntry } from "@/lib/ai/search/chain";
 
 function searchEntry(
   provider: ChainEntry<string, SearchWebResult[]>["provider"],

@@ -71,6 +71,7 @@ export const POST = withErrorHandling(async (request, context) => {
     generationId: generation.id,
     actor,
     mode: "follow",
+    ...(!duplicate && input.browser ? { initiator: request.signal } : {}),
     headers: { "x-pika-stream-id": generation.id },
   });
 });

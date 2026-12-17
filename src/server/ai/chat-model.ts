@@ -12,7 +12,7 @@ import {
   createLanguageModel,
   type FilesApiProvider,
   type ProviderEndpoint,
-} from "@/server/ai/provider-factory";
+} from "@/lib/ai/provider-factory";
 import type { Actor } from "@/server/auth/actor";
 import { decryptSecret } from "@/server/crypto";
 import { getDb } from "@/server/db/client";

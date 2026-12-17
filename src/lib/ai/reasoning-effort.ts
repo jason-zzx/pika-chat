@@ -1,9 +1,7 @@
-import "server-only";
-
 import type { CallSettings } from "ai";
 
 import type { ProviderApiFormat } from "@/lib/provider-format";
-import { AppError } from "@/server/errors";
+import { AppError } from "@/lib/api/app-error";
 
 /** ai@7 top-level `reasoning` levels, minus `provider-default` (= no effort). */
 const NATIVE_REASONING_LEVELS = [

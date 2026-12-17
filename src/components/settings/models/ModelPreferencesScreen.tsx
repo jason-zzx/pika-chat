@@ -53,7 +53,7 @@ export default function ModelPreferencesScreen() {
   const preferences = useModelPreferences();
   const update = useUpdateModelPreferences();
   const isGuest = useIsGuest();
-  const rows = isGuest ? ROWS.filter((row) => row.purpose === "chat") : ROWS;
+  const rows = ROWS;
   const hasAnyPreference = rows.some((row) =>
     Boolean(preferences.data?.[row.purpose]),
   );
@@ -80,13 +80,14 @@ export default function ModelPreferencesScreen() {
 
   return (
     <>
+      {isGuest && <p className="text-sm text-muted-foreground">{t("guestDescription")}</p>}
       <SettingsCard>
         <div className="flex flex-col divide-y divide-border">
           {rows.map((row) => (
             <SettingsRow
               key={row.purpose}
               label={t(row.labelKey)}
-              description={t(row.descriptionKey)}
+              description={isGuest && row.purpose !== "chat" ? undefined : t(row.descriptionKey)}
               control={
                 <ModelPicker
                   value={pairFromIds(
@@ -94,6 +95,7 @@ export default function ModelPreferencesScreen() {
                     preferences.data?.[row.purpose]?.modelId,
                   )}
                   onChange={(pick) => handleChange(row.purpose, pick)}
+                  localOnly={isGuest && row.purpose !== "chat"}
                   allowClear
                   disabled={preferences.isPending || update.isPending}
                 />

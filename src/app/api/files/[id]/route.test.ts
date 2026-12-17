@@ -81,6 +81,7 @@ describe("GET /api/files/[id]", () => {
       "inline; filename=\"a.png\"; filename*=UTF-8''a.png",
     );
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=3600");
+    expect(response.headers.get("Vary")).toBe("Cookie");
     const body = Buffer.from(await response.arrayBuffer());
     expect(body.equals(Buffer.from("png"))).toBe(true);
     expect(createPresignedGet).not.toHaveBeenCalled();
@@ -100,6 +101,7 @@ describe("GET /api/files/[id]", () => {
     expect(response.headers.get("Location")).toBe("https://s3.test/signed-get");
     // The redirect cache must expire long before the 1h signature does.
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
+    expect(response.headers.get("Vary")).toBe("Cookie");
     // The signed URL carries the same overrides the relay headers would.
     expect(createPresignedGet).toHaveBeenCalledWith("user-1/file-1", {
       expiresSec: 3600,

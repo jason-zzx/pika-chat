@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createFetchAdapter, createSearchAdapter } from "@/server/ai/search/providers";
-import type { SearchProviderCredential } from "@/server/services/search-provider.service";
+import {
+  createFetchAdapter,
+  createSearchAdapter,
+  type SearchProviderCredential,
+} from "@/lib/ai/search/providers";
 
 type FetchCall = { url: string; init?: RequestInit };
 

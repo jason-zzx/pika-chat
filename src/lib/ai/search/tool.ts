@@ -1,0 +1,183 @@
+import { stepCountIs, tool, type Instructions, type ToolSet } from "ai";
+
+import {
+  fetchPageToolInputSchema,
+  searchWebToolInputSchema,
+  type FetchPageToolOutput,
+  type SearchWebToolOutput,
+} from "@/lib/schemas/search-provider";
+import { ChainError, runChain } from "@/lib/ai/search/chain";
+import {
+  type SearchProviderCredential,
+  createFetchAdapter,
+  createSearchAdapter,
+} from "@/lib/ai/search/providers";
+
+/**
+ * Step budget for turns with the search tool: up to TOOL_TURN_STEP_LIMIT
+ * steps, with the final allowed step forced to `toolChoice: "none"` so the
+ * turn always ends with a text answer instead of dangling on tool results
+ * (a model that spends every step searching otherwise never answers).
+ */
+export const TOOL_TURN_STEP_LIMIT = 5;
+
+/**
+ * Appended to the forced final step's instructions (R9 prevention): weak
+ * models otherwise answer the tool-less step by emitting their native
+ * `<tool_call>…` markup as plain text instead of answering.
+ */
+export const FORCED_STEP_DIRECTIVE =
+  "You have finished researching. Now answer the user's question directly using the information you gathered. Do not call any tools and do not emit any tool-call markup.";
+
+/**
+ * Per-request source numbering (R14): every served searchWeb result and the
+ * fetchPage page get a `num` from one counter shared across both tools,
+ * ordered by call-invocation order while allowing concurrent requests to run
+ * in parallel. Failed or aborted calls release their slot without consuming
+ * numbers. Error outputs carry no nums.
+ */
+export function createSourceNumbering() {
+  let nextNum = 1;
+  let tail = Promise.resolve();
+  return {
+    inOrder: async <T, R>(
+      work: () => Promise<T>,
+      stamp: (value: T, next: () => number) => R,
+    ): Promise<R> => {
+      const prev = tail;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      tail = prev.then(() => promise);
+      try {
+        const result = await work();
+        await prev;
+        return stamp(result, () => nextNum++);
+      } finally {
+        resolve();
+      }
+    },
+  };
+}
+
+export type SourceNumbering = ReturnType<typeof createSourceNumbering>;
+
+function appendForcedStepDirective(
+  instructions: Instructions | undefined,
+): Instructions {
+  if (instructions === undefined) {
+    return FORCED_STEP_DIRECTIVE;
+  }
+  if (typeof instructions === "string") {
+    return `${instructions}\n\n${FORCED_STEP_DIRECTIVE}`;
+  }
+  const directive = {
+    role: "system" as const,
+    content: FORCED_STEP_DIRECTIVE,
+  };
+  return Array.isArray(instructions)
+    ? [...instructions, directive]
+    : [instructions, directive];
+}
+
+/**
+ * Step budget for turns with the search tool: up to TOOL_TURN_STEP_LIMIT
+ * steps, with the final allowed step forced to answer — `toolChoice:
+ * "none"`, no tool definitions (`activeTools: []`), and an explicit
+ * answer-now instruction — so the turn always ends with a text answer
+ * instead of dangling on tool results (R7) or leaking tool-call markup
+ * as text (R9).
+ */
+export function toolTurnStepSettings() {
+  return {
+    stopWhen: stepCountIs(TOOL_TURN_STEP_LIMIT),
+    prepareStep: ({
+      stepNumber,
+      instructions,
+    }: {
+      stepNumber: number;
+      instructions?: Instructions;
+    }) =>
+      stepNumber === TOOL_TURN_STEP_LIMIT - 1
+        ? {
+            toolChoice: "none" as const,
+            activeTools: [],
+            instructions: appendForcedStepDirective(instructions),
+          }
+        : {},
+  };
+}
+
+export type WebCall = { toolCallId: string } & (
+  | { kind: "searchWeb"; query: string }
+  | { kind: "fetchPage"; url: string }
+);
+export type WebResult = SearchWebToolOutput | FetchPageToolOutput;
+export type RunWeb = (call: WebCall, signal?: AbortSignal) => Promise<WebResult>;
+
+/** Execute where the credentials live. Numbering belongs to the model loop,
+ * not the endpoint or the order in which cross-page calls arrive. */
+export function webExecutor(credentials: SearchProviderCredential[]): RunWeb {
+  return async (call, signal) => {
+    try {
+      if (call.kind === "searchWeb") {
+        const chain = credentials.map((entry) => ({
+          provider: entry.provider, call: createSearchAdapter(entry, { signal }),
+        }));
+        const { provider, value } = await runChain(chain, call.query, { signal });
+        return { provider, query: call.query, results: value };
+      }
+      const chain = credentials.flatMap((entry) => {
+        const fetchPage = createFetchAdapter(entry, { signal });
+        return fetchPage ? [{ provider: entry.provider, call: fetchPage }] : [];
+      });
+      const { provider, value } = await runChain(chain, call.url, { signal });
+      return { provider, ...value };
+    } catch (error) {
+      if (!(error instanceof ChainError)) throw error;
+      return {
+        error: call.kind === "searchWeb" ? "search_failed" : "fetch_failed",
+        attemptedProviders: error.attemptedProviders,
+      };
+    }
+  };
+}
+
+export function searchWebTool(run: RunWeb, options: { hasFetchPage?: boolean; numbering: SourceNumbering }) {
+  return tool({
+    description:
+      "Search the web for current information. Use when the answer depends on recent events, facts, or sources you may not know. Returns titles, links, and content snippets. Some results carry a publishedDate — for time-sensitive questions, weigh how recent a source is." +
+      (options.hasFetchPage
+        ? " To read one specific page in depth, use the fetchPage tool with its URL."
+        : ""),
+    inputSchema: searchWebToolInputSchema,
+    execute: async ({ query }, { toolCallId, abortSignal }): Promise<SearchWebToolOutput> =>
+      options.numbering.inOrder(() => run({ kind: "searchWeb", query, toolCallId }, abortSignal),
+        (output, next) => {
+          if ("results" in output) return { ...output, results: output.results.map((item) => ({ ...item, num: next() })) };
+          if ("error" in output && output.error !== "fetch_failed") return { ...output, error: output.error };
+          return { error: "search_failed", attemptedProviders: [] };
+        }),
+  });
+}
+
+export function fetchPageTool(run: RunWeb, options: { numbering: SourceNumbering }) {
+  return tool({
+    description:
+      "Fetch and read the full text content of a specific web page by URL. Use after searchWeb when you need to read one of its results in depth; searchWeb finds information, fetchPage reads one page.",
+    inputSchema: fetchPageToolInputSchema,
+    execute: async ({ url }, { toolCallId, abortSignal }): Promise<FetchPageToolOutput> =>
+      options.numbering.inOrder(() => run({ kind: "fetchPage", url, toolCallId }, abortSignal),
+        (output, next) => {
+          if ("url" in output) return { ...output, num: next() };
+          if ("error" in output && output.error !== "search_failed") return { ...output, error: output.error };
+          return { error: "fetch_failed", attemptedProviders: [] };
+        }),
+  });
+}
+
+export function webTools(run: RunWeb, hasFetchPage: boolean): ToolSet {
+  const numbering = createSourceNumbering();
+  return {
+    searchWeb: searchWebTool(run, { numbering, hasFetchPage }),
+    ...(hasFetchPage ? { fetchPage: fetchPageTool(run, { numbering }) } : {}),
+  };
+}

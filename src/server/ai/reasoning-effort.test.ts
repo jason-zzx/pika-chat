@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertReasoningEffort, nativeReasoningLevel } from "./reasoning-effort";
+import { assertReasoningEffort, nativeReasoningLevel } from "@/lib/ai/reasoning-effort";
 
 const unavailable = expect.objectContaining({
   messageKey: "model.effortUnavailable",

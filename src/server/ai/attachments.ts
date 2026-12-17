@@ -9,16 +9,18 @@ import {
   VIDEO_MEDIA_TYPES,
 } from "@/lib/files/media-types";
 import type { ProviderApiFormat } from "@/lib/provider-format";
+import type { Actor } from "@/server/auth/actor";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { AppError } from "@/server/errors";
 import {
   fileUrl,
   getFilesByIds,
+  getFilesForActor,
   type FileRecord,
 } from "@/server/files/file.service";
 import { getFileStorage } from "@/server/files/storage";
 import { logger } from "@/server/logger";
-import type { FilesApiProvider } from "@/server/ai/provider-factory";
+import type { FilesApiProvider } from "@/lib/ai/provider-factory";
 import { ensureProviderReference } from "@/server/ai/provider-files";
 
 /**
@@ -31,6 +33,9 @@ export type AttachmentCapabilities = {
   apiFormat: ProviderApiFormat;
   providerConfigId: string;
   filesApi: FilesApiProvider | null;
+} | {
+  actor: Actor;
+  native: string[];
 };
 
 /**
@@ -166,6 +171,10 @@ function mediaUnsupported(
 }
 
 function modalitySupport(caps: AttachmentCapabilities): ModalitySupport {
+  if ("native" in caps) return {
+    image: caps.native.includes("image"), pdf: caps.native.includes("pdf"),
+    audio: caps.native.includes("audio") || caps.native.includes("wav-mp3"), video: caps.native.includes("video"),
+  };
   return {
     image: caps.inputModalities.includes("image"),
     pdf: caps.inputModalities.includes("pdf"),
@@ -178,7 +187,7 @@ function modalitySupport(caps: AttachmentCapabilities): ModalitySupport {
 function planAttachment(
   file: FileRecord,
   support: ModalitySupport,
-  apiFormat: ProviderApiFormat,
+  caps: AttachmentCapabilities,
 ): AttachmentPlan {
   const category = classifyFile({
     mediaType: file.mediaType,
@@ -195,7 +204,10 @@ function planAttachment(
     case "audio":
     case "video": {
       const declared = category === "audio" ? support.audio : support.video;
-      if (!declared || mediaUnsupported(category, file.mediaType, apiFormat)) {
+      const format = "native" in caps
+        ? category === "audio" && caps.native.includes("wav-mp3") ? "openai-compatible" : "google"
+        : caps.apiFormat;
+      if (!declared || mediaUnsupported(category, file.mediaType, format)) {
         throw new AppError("VALIDATION_FAILED", 400, "file.mediaUnsupported");
       }
       return { native: true, file };
@@ -271,14 +283,14 @@ export async function assertAttachmentsRoutable(
   if (fileIds.length === 0) {
     return;
   }
-  const rows = await getFilesByIds(fileIds);
+  const rows = "native" in caps ? await getFilesForActor(fileIds, caps.actor) : await getFilesByIds(fileIds);
   const support = modalitySupport(caps);
   for (const fileId of fileIds) {
     const file = rows.get(fileId);
     if (!file) {
       throw new AppError("NOT_FOUND", 404, "file.notFound");
     }
-    planAttachment(file, support, caps.apiFormat);
+    planAttachment(file, support, caps);
   }
 }
 
@@ -300,8 +312,11 @@ export async function resolveAttachmentsForModel(
 
   // One batched row read for the whole turn, then a reference lookup per
   // native file and a storage read only for the ones that still need bytes.
-  const rows =
-    fileIds.length > 0 ? await getFilesByIds(fileIds) : new Map<string, FileRecord>();
+  const rows = fileIds.length === 0
+    ? new Map<string, FileRecord>()
+    : "native" in caps
+      ? await getFilesForActor(fileIds, caps.actor)
+      : await getFilesByIds(fileIds);
   const support = modalitySupport(caps);
 
   const plans = new Map<string, AttachmentPlan>();
@@ -312,7 +327,7 @@ export async function resolveAttachmentsForModel(
       // removed out of band; fail loudly rather than drop the attachment.
       throw new AppError("NOT_FOUND", 404, "file.notFound");
     }
-    plans.set(fileId, planAttachment(file, support, caps.apiFormat));
+    plans.set(fileId, planAttachment(file, support, caps));
   }
 
   const buffers = new Map<string, Buffer>();
@@ -321,7 +336,7 @@ export async function resolveAttachmentsForModel(
   // the bytes when one can be resolved. Only files without a reference are read
   // from storage at all.
   const references = new Map<string, Record<string, string>>();
-  if (nativeFiles.length > 0 && caps.filesApi !== null) {
+  if (nativeFiles.length > 0 && "filesApi" in caps && caps.filesApi !== null) {
     await Promise.all(
       nativeFiles.map(async ({ file }) => {
         const resolved = await ensureProviderReference({
@@ -339,7 +354,7 @@ export async function resolveAttachmentsForModel(
   const inlineFiles = nativeFiles.filter(
     ({ file }) => !references.has(file.id),
   );
-  if (inlineFiles.length > 0) {
+  if (inlineFiles.length > 0 && !("native" in caps)) {
     const storage = getFileStorage();
     await Promise.all(
       inlineFiles.map(async ({ file }) => {
@@ -372,6 +387,10 @@ export async function resolveAttachmentsForModel(
       partsChanged = true;
       if (!plan.native) {
         parts.push(attachmentTextPart(plan.file));
+        continue;
+      }
+      if ("native" in caps) {
+        parts.push({ type: "file", url: fileUrl(plan.file.id), mediaType: normalizeMediaType(plan.file.mediaType), filename: plan.file.filename });
         continue;
       }
       const reference = references.get(plan.file.id);

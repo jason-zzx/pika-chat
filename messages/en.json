@@ -280,6 +280,7 @@
       "assistant": "Assistant",
       "selectModel": "Select a model",
       "searchModels": "Search models",
+      "automatic": "Automatic",
       "noDefaultModel": "No default model",
       "noModelsAvailable": "No models available",
       "noMatchingModels": "No matching models",
@@ -599,6 +600,7 @@
       }
     },
     "Models": {
+      "guestDescription": "These defaults stay in this browser. When set to Automatic, auxiliary tasks prefer the current chat model.",
       "title": "Default models",
       "description": "Choose the model used by default for chat, title generation, context compression, and translation.",
       "chat": "Default chat model",
@@ -612,10 +614,12 @@
       "resetAll": "Reset all"
     },
     "Providers": {
+      "guestDescription": "Provider settings and keys stay in this browser. Using your own providers doesn’t count toward your demo quota. Chats and files are still stored on the site’s server. Please don’t upload sensitive information. Your provider must allow direct browser requests (CORS).",
       "title": "Providers",
       "description": "Connect provider endpoints and choose which models chat can call."
     },
     "Search": {
+      "guestDescription": "Search settings and keys stay in this browser. Once configured, your search services replace site search and don’t count toward your demo quota.",
       "title": "Search",
       "description": "Connect web search providers the model can call, and order the fallback chain."
     },
@@ -1095,6 +1099,7 @@
       "messageGenerating": "This version is still being generated; stop it first",
       "contextChanged": "This conversation changed while the reply was starting; try again",
       "interrupted": "Generation was interrupted by a server restart",
+      "browserDisconnected": "The tab generating this reply disconnected. Regenerate to try again.",
       "notRunning": "The reply is not running on this server; retry in a moment"
     },
     "file": {

@@ -201,7 +201,7 @@ describe("ModelPreferencesScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows only the chat row when rendered for a demo guest", async () => {
+  it("shows all four model purposes for a demo guest", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -214,8 +214,8 @@ describe("ModelPreferencesScreen", () => {
     );
 
     expect(await screen.findByText("Default chat model")).toBeInTheDocument();
-    expect(screen.queryByText("Title generation model")).toBeNull();
-    expect(screen.queryByText("Context compression model")).toBeNull();
-    expect(screen.queryByText("Translation model")).toBeNull();
+    expect(screen.getByText("Title generation model")).toBeInTheDocument();
+    expect(screen.getByText("Context compression model")).toBeInTheDocument();
+    expect(screen.getByText("Translation model")).toBeInTheDocument();
   });
 });

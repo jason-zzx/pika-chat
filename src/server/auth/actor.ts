@@ -73,3 +73,8 @@ export async function requireAdmin(headers: Headers): Promise<ResolvedActor> {
   }
   return actor;
 }
+
+/** Browser work is available only in the anonymous demo session. */
+export function assertGuest(actor: Actor): void {
+  if (!actor.isGuest) throw new AppError("FORBIDDEN", 403, "generic");
+}

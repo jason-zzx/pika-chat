@@ -1,5 +1,6 @@
 import "server-only";
 
+import { browserChannel } from "./browser-channel";
 import { fileIdFromUrl } from "@/lib/files/media-types";
 import type { ChatUIMessage, ChatUsage } from "@/lib/schemas/chat";
 import { errorsTranslatorFor } from "@/i18n/server-translator";
@@ -30,7 +31,7 @@ import {
   type LiveGeneration,
 } from "@/server/ai/generation-registry";
 import { deleteFile } from "@/server/files/file.service";
-import { stripMarkupFromTextParts } from "@/server/ai/search/markup-sanitizer";
+import { stripMarkupFromTextParts } from "@/lib/ai/search/markup-sanitizer";
 import { isDemoMode } from "@/server/env";
 import { messageVersionMetadata } from "@/server/services/message.service";
 import { purgeInactiveGuests } from "@/server/services/demo-cleanup.service";
@@ -421,7 +422,7 @@ async function claimAndStart(
   // turn already stopped or caught by shutdown (whose post-turn abort has
   // already run) must not start one.
   if (!entry.controller.signal.aborted) {
-    void generateTitleForTurn(row);
+    void generateTitleForTurn(row, entry);
   }
   void executeTurn(row, entry);
   return entry;
@@ -436,7 +437,7 @@ async function createLiveEntry(row: GenerationRow): Promise<LiveGeneration> {
     row.topicId !== null && row.assistantMessageId !== null
       ? await messageVersionMetadata(row.topicId, row.assistantMessageId)
       : null;
-  return createLiveGeneration({
+  const entry = createLiveGeneration({
     state: createLiveStreamState({
       generationId: row.id,
       userId: row.userId,
@@ -446,11 +447,16 @@ async function createLiveEntry(row: GenerationRow): Promise<LiveGeneration> {
       metadata: {
         providerConfigId: row.input?.providerConfigId,
         modelId: row.input?.modelId,
+        localModelId: row.input?.browser?.chat?.localModelId,
         createdAt: row.createdAt.toISOString(),
         ...(version ?? {}),
       },
     }),
   });
+  if (row.input?.browser) {
+    entry.browser = browserChannel(entry.controller, !!row.input.browser.chat);
+  }
+  return entry;
 }
 
 /**
@@ -556,6 +562,10 @@ async function executeTurn(
       return;
     }
     finalized = true;
+    entry.browser?.close();
+    if (entry.browser?.interrupted) {
+      final = { ...final, outcome: "failed", errorMessage: t("generation.browserDisconnected") };
+    }
     if (checkpointTimer) {
       clearInterval(checkpointTimer);
       checkpointTimer = null;
@@ -582,7 +592,7 @@ async function executeTurn(
         id: row.id,
         topicId: row.topicId,
         assistantMessageId: row.assistantMessageId,
-        status: final.outcome,
+        status: entry.browser?.interrupted ? "interrupted" : final.outcome,
         errorMessage: final.errorMessage,
         discardPartsOnStop: final.generatedFileUrls !== undefined,
         message:
@@ -656,6 +666,7 @@ async function executeTurn(
     checkpointTimer.unref?.();
 
     const hooks: TurnHooks = {
+      browser: entry.browser,
       onToolsChanged: (enabled) => { toolsEnabled = enabled; },
       signal: entry.controller.signal,
       onChunk: (chunk) => {
@@ -842,7 +853,7 @@ function abortAllPostTurnTasks(state: RunnerState): void {
   state.postTurn.clear();
 }
 
-async function generateTitleForTurn(row: GenerationRow): Promise<void> {
+async function generateTitleForTurn(row: GenerationRow, entry: LiveGeneration): Promise<void> {
   const input = row.input;
   const topicId = row.topicId;
   if (!input?.titleCandidate || topicId === null) {
@@ -861,6 +872,9 @@ async function generateTitleForTurn(row: GenerationRow): Promise<void> {
           topicId,
           providerConfigId: input.providerConfigId,
           modelId: input.modelId,
+          ...(input.browser?.chat || input.browser?.title ? {
+            browser: async (task) => entry.browser?.title({ kind: "title", topicId, task }),
+          } : {}),
           signal,
         },
         generationActor(row),
@@ -913,20 +927,28 @@ function delay(ms: number): Promise<void> {
  */
 export function subscribeToGeneration(
   entry: LiveGeneration,
-  { reconnect = false } = {},
+  { reconnect = false, initiator }: { reconnect?: boolean; initiator?: AbortSignal } = {},
 ): ReadableStream<ChatChunk> {
   const prefix = resumePrefixChunks(
     entry.state,
     !reconnect && entry.state.announceTopic,
   );
+  const channel = !reconnect && initiator ? entry.browser : undefined;
   let detach: (() => void) | null = null;
   return new ReadableStream<ChatChunk>({
     start(c) {
       detach = subscribeOnRegistry(entry, prefix, c);
+      if (channel && initiator) {
+        if (initiator.aborted) channel.disconnect();
+        else {
+          initiator.addEventListener("abort", channel.disconnect, { once: true });
+          void entry.settled.then(() => initiator.removeEventListener("abort", channel.disconnect));
+          channel.connect((data) => c.enqueue({ type: "data-browser", data, transient: true }));
+        }
+      }
     },
     cancel() {
-      // A browser going away only ends its subscription: the producer keeps
-      // running (chat task R2).
+      channel?.disconnect();
       detach?.();
       detach = null;
     },

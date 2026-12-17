@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { BrowserChannel } from "./browser-channel";
 import type { ChatChunk, LiveStreamState } from "@/server/ai/generation-stream";
 
 /**
@@ -24,6 +25,7 @@ export type GenerationSubscriber = {
 };
 
 export type LiveGeneration = {
+  browser?: BrowserChannel;
   state: LiveStreamState;
   controller: AbortController;
   subscribers: Set<GenerationSubscriber>;
@@ -93,6 +95,14 @@ export function getLiveGeneration(
 
 export function listLiveGenerations(): LiveGeneration[] {
   return [...live.values()];
+}
+
+/** Source lookups re-check the selected message and ownership before calling
+ * this. A direct generation has no server-side text stream to read from. */
+export function liveToolParts(userId: string, topicId: string, messageId: string) {
+  const entry = listLiveGenerations().find(({ state }) => state.userId === userId &&
+    state.topicId === topicId && state.assistantMessageId === messageId);
+  return entry?.browser?.cards.size ? [...entry.browser.cards.values()] : entry?.state.message.parts;
 }
 
 /**

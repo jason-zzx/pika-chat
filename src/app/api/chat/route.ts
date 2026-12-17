@@ -60,5 +60,6 @@ export const POST = withErrorHandling(async (request) => {
     generationId: generation.id,
     actor,
     mode: "follow",
+    ...(!duplicate && input.browser ? { initiator: request.signal } : {}),
   });
 });

@@ -280,6 +280,7 @@
       "assistant": "助手",
       "selectModel": "选择模型",
       "searchModels": "搜索模型",
+      "automatic": "自动",
       "noDefaultModel": "无默认模型",
       "noModelsAvailable": "暂无可用模型",
       "noMatchingModels": "没有匹配的模型",
@@ -599,6 +600,7 @@
       }
     },
     "Models": {
+      "guestDescription": "默认设置仅保存在当前浏览器。辅助任务选「自动」时，优先使用当前聊天模型。",
       "title": "默认模型",
       "description": "为聊天、标题生成、上下文压缩和翻译分别设置默认模型。",
       "chat": "默认聊天模型",
@@ -612,10 +614,12 @@
       "resetAll": "全部重置"
     },
     "Providers": {
+      "guestDescription": "供应商配置和密钥只保存在当前浏览器，不占用演示额度。聊天记录和文件仍保存在站点服务器，请勿上传敏感信息。供应商需允许浏览器跨域直连（CORS）。",
       "title": "服务商",
       "description": "连接供应商端点，并选择聊天可调用的模型。"
     },
     "Search": {
+      "guestDescription": "搜索配置和密钥仅保存在当前浏览器，配置后将替代站点搜索，不占用演示额度。",
       "title": "搜索",
       "description": "连接模型可调用的网络搜索服务商，并调整回退顺序。"
     },
@@ -1095,6 +1099,7 @@
       "messageGenerating": "该版本仍在生成中，请先停止生成",
       "contextChanged": "对话内容在回复开始前发生了变化，请重试",
       "interrupted": "生成因服务器重启而中断",
+      "browserDisconnected": "生成回复的页面已断开连接，请重新生成。",
       "notRunning": "该回复尚未在本服务器上运行，请稍后重试"
     },
     "file": {

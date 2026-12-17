@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { generateText } from "ai";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
@@ -7,7 +8,7 @@ import { isKnowledgePart } from "@/lib/schemas/knowledge";
 import { isMemoryPart } from "@/lib/schemas/memory";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import type { ChatModelHandle } from "@/server/ai/chat-model";
-import type { Actor } from "@/server/auth/actor";
+import { assertGuest, type Actor } from "@/server/auth/actor";
 import { getDb, type DbExecutor } from "@/server/db/client";
 import { lockTopicAndAssertIdle } from "@/server/services/generation-target.service";
 import { assistants, chatMessages, topics } from "@/server/db/schema";
@@ -231,7 +232,8 @@ export type CompressionResult = {
 export async function compressTopicHistory(
   input: {
     topicId: string;
-    handle: ChatModelHandle;
+    handle?: ChatModelHandle;
+    browser?: (prompt: string, revision: () => string) => string | Promise<string>;
     signal?: AbortSignal;
     /** Auto path: frozen pre-turn history to summarize. */
     history?: ChatUIMessage[];
@@ -242,6 +244,7 @@ export async function compressTopicHistory(
   },
   actor: Actor,
 ): Promise<CompressionResult> {
+  if (input.browser) assertGuest(actor);
   const topic = await findTopicForActor(input.topicId, actor);
   if (!topic) {
     throw new AppError("NOT_FOUND", 404, "topic.notFound");
@@ -278,18 +281,7 @@ type CompressionPlan = {
   result: CompressionResult;
 };
 
-/** Reads the history, calls the summary model, and returns what to persist. */
-async function planCompression(
-  input: {
-    topicId: string;
-    handle: ChatModelHandle;
-    signal?: AbortSignal;
-    history?: ChatUIMessage[];
-    exclusive?: boolean;
-  },
-  actor: Actor,
-): Promise<CompressionPlan> {
-  input.signal?.throwIfAborted();
+async function compressionContext(input: { topicId: string; history?: ChatUIMessage[] }, actor: Actor) {
   const state = await getTopicSummaryState(input.topicId, actor);
   // The auto path supplies the frozen history it is actually sending; the
   // manual path summarizes what the topic currently selects.
@@ -313,24 +305,65 @@ async function planCompression(
     ? `<previous-summary>\n${state.summaryText}\n</previous-summary>\n\n<new-messages>\n${transcript}\n</new-messages>`
     : `<messages>\n${transcript}\n</messages>`;
 
-  // A manual compression is a guest model call of its own; the auto path runs
-  // inside a turn that already counted one. Nothing-to-compress stays free.
-  if (input.exclusive && actor.isGuest) {
-    getDb().transaction((tx) => consumeGuestModelTurnQuota(actor.userId, tx));
-  }
+  const revision = () => createHash("sha256").update(JSON.stringify([
+    state?.summaryUpToMessageId, messages.map(({ id }) => id), prompt,
+  ])).digest("hex");
+  return { prompt, state, boundary, uncovered, revision };
+}
 
-  const result = await generateText({
-    model: input.handle.model,
-    instructions: SUMMARY_INSTRUCTIONS,
-    prompt,
-    maxOutputTokens: SUMMARY_MAX_OUTPUT_TOKENS,
-    // The turn's signal (explicit stop / deleted topic) wins over the summary
-    // timeout: a cancelled generation must not keep compressing (chat task §7).
-    abortSignal: input.signal
-      ? AbortSignal.any([AbortSignal.timeout(SUMMARY_TIMEOUT_MS), input.signal])
-      : AbortSignal.timeout(SUMMARY_TIMEOUT_MS),
-  });
-  const summaryText = result.text.trim();
+export async function prepareBrowserCompression(topicId: string, actor: Actor) {
+  assertGuest(actor);
+  if (!(await findTopicForActor(topicId, actor))) throw new AppError("NOT_FOUND", 404, "topic.notFound");
+  lockTopicAndAssertIdle(getDb(), topicId);
+  const { prompt, revision } = await compressionContext({ topicId }, actor);
+  return { revision: revision(), task: summaryPrompt(prompt) };
+}
+
+export function saveBrowserCompression(
+  topicId: string, input: { revision: string; summary: string }, actor: Actor,
+) {
+  return compressTopicHistory({
+    topicId, exclusive: true,
+    browser: (_, revision) => {
+      if (revision() !== input.revision) throw new AppError("CONFLICT", 409, "topic.compressionMoved");
+      return input.summary;
+    },
+  }, actor);
+}
+
+export function summaryPrompt(prompt: string) {
+  return { prompt, instructions: SUMMARY_INSTRUCTIONS, maxOutputTokens: SUMMARY_MAX_OUTPUT_TOKENS };
+}
+
+/** Reads the history, calls the summary model, and returns what to persist. */
+async function planCompression(
+  input: Parameters<typeof compressTopicHistory>[0],
+  actor: Actor,
+): Promise<CompressionPlan> {
+  input.signal?.throwIfAborted();
+  const { prompt, state, boundary, uncovered, revision } = await compressionContext(input, actor);
+  let summaryText: string;
+  if (input.browser) {
+    summaryText = (await input.browser(prompt, revision)).trim();
+  } else {
+    if (!input.handle) throw new AppError("VALIDATION_FAILED", 400, "model.notAvailable");
+    // A manual compression is a guest model call of its own; the auto path runs
+    // inside a turn that already counted one. Nothing-to-compress stays free.
+    if (input.exclusive && actor.isGuest) {
+      getDb().transaction((tx) => consumeGuestModelTurnQuota(actor.userId, tx));
+    }
+
+    const result = await generateText({
+      model: input.handle.model,
+      ...summaryPrompt(prompt),
+      // The turn's signal (explicit stop / deleted topic) wins over the summary
+      // timeout: a cancelled generation must not keep compressing (chat task §7).
+      abortSignal: input.signal
+        ? AbortSignal.any([AbortSignal.timeout(SUMMARY_TIMEOUT_MS), input.signal])
+        : AbortSignal.timeout(SUMMARY_TIMEOUT_MS),
+    });
+    summaryText = result.text.trim();
+  }
   if (summaryText.length === 0) {
     throw new AppError("PROVIDER_ERROR", 502, "provider.unexpectedResponse");
   }

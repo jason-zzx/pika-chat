@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq, inArray, or } from "drizzle-orm";
 
 import { isStaffRole } from "@/lib/auth-hierarchy";
+import { addedMetadata, editedMetadata, modelSyncIds } from "@/lib/ai/provider-metadata";
 import { newId } from "@/lib/id";
 import {
   requiresApiKey,
@@ -10,7 +11,6 @@ import {
 } from "@/lib/provider-format";
 import {
   defaultModelMetadata,
-  SEEDED_REASONING_OPTIONS,
   type AddProviderModelInput,
   type CreateProviderConfigInput,
   type ModelMetadataFields,
@@ -23,7 +23,7 @@ import {
   type UpdateProviderConfigInput,
   type UpdateProviderModelInput,
 } from "@/lib/schemas/provider";
-import { fetchServedModelIds } from "@/server/ai/discovery";
+import { fetchServedModelIds } from "@/lib/ai/discovery";
 import {
   fillMetadataForModelId,
   fillMetadataForModelIds,
@@ -421,27 +421,8 @@ export async function addProviderModel(
   actor: Actor,
 ): Promise<ProviderModel> {
   await requireOwnedConfig(configId, actor);
-  const { modelId, ...overrides } = input;
-  const fill = await fillMetadataForModelId(modelId);
-  const hasOverrides = Object.values(overrides).some(
-    (value) => value !== undefined,
-  );
-  let metadata: ModelMetadataFields = fill;
-  if (hasOverrides) {
-    metadata = {
-      contextTokens: input.contextTokens ?? fill.contextTokens,
-      outputTokens: input.outputTokens ?? fill.outputTokens,
-      inputModalities: input.inputModalities ?? fill.inputModalities,
-      outputModalities: input.outputModalities ?? fill.outputModalities,
-      reasoning: input.reasoning ?? fill.reasoning,
-      reasoningOptions: input.reasoningOptions ?? fill.reasoningOptions,
-      vendorKey: input.vendorKey === undefined ? fill.vendorKey : input.vendorKey,
-      metadataSource: "user",
-    };
-    if (metadata.reasoning && metadata.reasoningOptions.length === 0) {
-      metadata = { ...metadata, reasoningOptions: [...SEEDED_REASONING_OPTIONS] };
-    }
-  }
+  const { modelId } = input;
+  const metadata = addedMetadata(input, await fillMetadataForModelId(modelId));
   const db = getDb();
   try {
     const inserted = await db
@@ -497,21 +478,7 @@ export async function updateProviderModel(
   if (input.resetFromCatalog) {
     next = await fillMetadataForModelId(modelId);
   } else {
-    const current = toProviderModel(existing);
-    next = {
-      contextTokens: input.contextTokens ?? current.contextTokens,
-      outputTokens: input.outputTokens ?? current.outputTokens,
-      inputModalities: input.inputModalities ?? current.inputModalities,
-      outputModalities: input.outputModalities ?? current.outputModalities,
-      reasoning: input.reasoning ?? current.reasoning,
-      reasoningOptions: input.reasoningOptions ?? current.reasoningOptions,
-      vendorKey:
-        input.vendorKey === undefined ? current.vendorKey : input.vendorKey,
-      metadataSource: "user",
-    };
-    if (next.reasoning && next.reasoningOptions.length === 0) {
-      next = { ...next, reasoningOptions: [...SEEDED_REASONING_OPTIONS] };
-    }
+    next = editedMetadata(input, toProviderModel(existing));
   }
 
   const updated = await db
@@ -581,11 +548,7 @@ export async function syncProviderModels(
 ): Promise<SyncProviderModelsResponse> {
   await requireOwnedConfig(configId, actor);
 
-  const removeIds = Array.from(new Set(input.remove));
-  const removeSet = new Set(removeIds);
-  const addIds = Array.from(new Set(input.add)).filter(
-    (id) => !removeSet.has(id),
-  );
+  const { addIds, removeIds } = modelSyncIds(input);
 
   // Resolve catalog metadata outside the transaction: cold lookup performs an
   // HTTP fetch, which must not hold a SQLite write transaction open.

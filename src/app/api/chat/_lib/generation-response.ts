@@ -46,6 +46,7 @@ export async function respondWithGeneration(input: {
   generationId: string;
   actor: Actor;
   mode: GenerationResponseMode;
+  initiator?: AbortSignal;
   /** Extra response headers (the regenerate route exposes its legacy id). */
   headers?: Record<string, string>;
 }): Promise<Response> {
@@ -78,7 +79,7 @@ export async function respondWithGeneration(input: {
       throw new AppError("INTERNAL", 503, "generation.notRunning");
     }
     return sse(
-      subscribeToGeneration(live, { reconnect: input.mode === "resume" }),
+      subscribeToGeneration(live, { reconnect: input.mode === "resume", initiator: input.initiator }),
       headers,
     );
   }

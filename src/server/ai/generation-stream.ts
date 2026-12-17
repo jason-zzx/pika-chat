@@ -7,7 +7,7 @@ import type {
   ChatMetadata,
   ChatUIMessage,
 } from "@/lib/schemas/chat";
-import { withReasoningDurations } from "@/server/ai/reasoning-timer";
+import { withReasoningDurations } from "@/lib/ai/reasoning-timer";
 
 /**
  * Current-state assembly for a server-managed generation (chat task §2/§6).

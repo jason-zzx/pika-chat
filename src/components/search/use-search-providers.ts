@@ -2,12 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  deleteSearchProvider,
-  listSearchProviders,
-  reorderSearchProviders,
-  upsertSearchProvider,
-} from "@/lib/api/search-provider";
+import { useIsGuest } from "@/hooks/use-is-guest";
+import * as site from "@/lib/api/search-provider";
+import * as local from "@/lib/demo/providers";
 import type {
   ReorderSearchProvidersInput,
   SearchProvider,
@@ -20,9 +17,10 @@ export const searchProviderKeys = {
 };
 
 export function useSearchProviders(enabled = true) {
+  const api = useIsGuest() ? local : site;
   return useQuery({
     queryKey: searchProviderKeys.list(),
-    queryFn: listSearchProviders,
+    queryFn: api.listSearchProviders,
     enabled,
   });
 }
@@ -35,6 +33,7 @@ function useInvalidateSearchProviders() {
 }
 
 export function useUpsertSearchProvider() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateSearchProviders();
   return useMutation({
     mutationFn: ({
@@ -43,7 +42,7 @@ export function useUpsertSearchProvider() {
     }: {
       provider: SearchProvider;
       input: UpsertSearchProviderInput;
-    }) => upsertSearchProvider(provider, input),
+    }) => api.upsertSearchProvider(provider, input),
     onSuccess: () => {
       invalidate();
     },
@@ -51,9 +50,10 @@ export function useUpsertSearchProvider() {
 }
 
 export function useDeleteSearchProvider() {
+  const api = useIsGuest() ? local : site;
   const invalidate = useInvalidateSearchProviders();
   return useMutation({
-    mutationFn: (provider: SearchProvider) => deleteSearchProvider(provider),
+    mutationFn: (provider: SearchProvider) => api.deleteSearchProvider(provider),
     onSuccess: () => {
       invalidate();
     },
@@ -61,10 +61,11 @@ export function useDeleteSearchProvider() {
 }
 
 export function useReorderSearchProviders() {
+  const api = useIsGuest() ? local : site;
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ReorderSearchProvidersInput) =>
-      reorderSearchProviders(input),
+      api.reorderSearchProviders(input),
     onSuccess: (settings) => {
       queryClient.setQueryData(searchProviderKeys.list(), settings);
     },

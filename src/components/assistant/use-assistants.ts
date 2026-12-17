@@ -8,6 +8,9 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 
+import { useIsGuest } from "@/hooks/use-is-guest";
+import { bindAssistantModel, localAssistantTree } from "@/lib/demo/store";
+import type { ModelPair } from "@/lib/schemas/model-preferences";
 import { useAccountUserId } from "@/hooks/use-account-user";
 import { assistantKeys } from "@/lib/api/assistant-keys";
 import { topicKeys } from "@/components/chat/use-chat-history";
@@ -59,9 +62,10 @@ export function useFavoriteTopics(assistantId: string) {
 
 export function useAssistantTree() {
   const userId = useAccountUserId();
+  const guest = useIsGuest();
   return useQuery({
     queryKey: assistantKeys.tree(userId),
-    queryFn: listAssistantTree,
+    queryFn: guest ? async () => localAssistantTree(await listAssistantTree()) : listAssistantTree,
   });
 }
 
@@ -71,10 +75,18 @@ function useInvalidateAssistantTree() {
     queryClient.invalidateQueries({ queryKey: assistantKeys.all });
 }
 
+// Never let an origin-local model pair reach the assistant API. Bind it only
+// after the site has assigned/authorized the assistant id.
+type AssistantPick = { localModel?: ModelPair | null };
+
 export function useCreateAssistant() {
   const invalidate = useInvalidateAssistantTree();
   return useMutation({
-    mutationFn: (input: CreateAssistantInput) => createAssistant(input),
+    mutationFn: async ({ localModel, ...input }: CreateAssistantInput & AssistantPick) => {
+      const created = await createAssistant(input);
+      if (localModel) await bindAssistantModel(created.id, localModel);
+      return created;
+    },
     onSuccess: () => {
       void invalidate();
     },
@@ -84,13 +96,14 @@ export function useCreateAssistant() {
 export function useUpdateAssistant() {
   const invalidate = useInvalidateAssistantTree();
   return useMutation({
-    mutationFn: ({
-      id,
-      input,
-    }: {
+    mutationFn: async ({ id, input, localModel }: {
       id: string;
       input: UpdateAssistantInput;
-    }) => updateAssistant(id, input),
+    } & AssistantPick) => {
+      const updated = await updateAssistant(id, input);
+      if (localModel !== undefined) await bindAssistantModel(id, localModel);
+      return updated;
+    },
     onSuccess: () => {
       void invalidate();
     },
@@ -101,19 +114,23 @@ export function useSetAssistantDefaultModel() {
   const queryClient = useQueryClient();
   const treeKey = assistantKeys.tree(useAccountUserId());
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       id,
+      localModel,
       defaultProviderConfigId,
       defaultModelId,
     }: {
       id: string;
       defaultProviderConfigId: string;
       defaultModelId: string;
-    }) =>
-      updateAssistant(id, {
-        defaultProviderConfigId,
-        defaultModelId,
-      }),
+    } & AssistantPick) => {
+      const updated = await updateAssistant(id, {
+        defaultProviderConfigId: localModel ? null : defaultProviderConfigId,
+        defaultModelId: localModel ? null : defaultModelId,
+      });
+      if (localModel !== undefined) await bindAssistantModel(id, localModel);
+      return updated;
+    },
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: treeKey });
       const previous = queryClient.getQueryData<AssistantTree>(treeKey);

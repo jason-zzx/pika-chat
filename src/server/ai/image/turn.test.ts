@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { imagePromptFromParts } from "@/server/ai/image/turn";
+import { imagePromptFromParts } from "@/lib/ai/image/params";
 
 const quote = {
   type: "data-quote" as const,

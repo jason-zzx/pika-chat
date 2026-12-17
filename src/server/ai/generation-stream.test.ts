@@ -11,7 +11,7 @@ import {
   type ChatChunk,
   type LiveStreamState,
 } from "@/server/ai/generation-stream";
-import { replayModelMessages } from "@/server/ai/model-messages";
+import { replayModelMessages } from "@/lib/ai/model-messages";
 
 /**
  * The resume contract (chat task §2/§6, G1): a client that reconnects mid

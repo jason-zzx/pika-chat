@@ -14,7 +14,7 @@ vi.mock("ai", async (importOriginal) => {
 
 import { newId } from "@/lib/id";
 import type { ProviderApiFormat } from "@/lib/provider-format";
-import { createFilesApi } from "@/server/ai/provider-factory";
+import { createFilesApi } from "@/lib/ai/provider-factory";
 import { ensureProviderReference } from "@/server/ai/provider-files";
 import { getDb } from "@/server/db/client";
 import { files, users, type ProviderFileReference } from "@/server/db/schema";

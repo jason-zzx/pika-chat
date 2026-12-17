@@ -2,18 +2,20 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import {
-  createUIMessageStream,
-  streamText,
-  toUIMessageStream,
-  type ToolSet,
-} from "ai";
+import { hasFetchPage } from "@/lib/ai/search/providers";
+import { webTools, type RunWeb } from "@/lib/ai/search/tool";
+import { isKnowledgePart } from "@/lib/schemas/knowledge";
+import { isMemoryPart } from "@/lib/schemas/memory";
+import { pairOrNull } from "@/lib/schemas/model-preferences";
+import { browserTools, finishBrowserAnswer } from "./browser-turn";
+import type { BrowserChannel } from "./browser-channel";
+import { turnStream } from "@/lib/ai/turn-stream";
 
-import { z } from "zod";
+import type { z } from "zod";
 
 import type { ErrorsTranslator } from "@/lib/api/error-contract";
 import { isDefaultTopicTitle } from "@/i18n/defaults";
-import type { Actor } from "@/server/auth/actor";
+import { assertGuest, type Actor } from "@/server/auth/actor";
 import type { ActorRole } from "@/lib/auth-hierarchy";
 import type {
   ChatMessageOutcome,
@@ -22,35 +24,26 @@ import type {
   ImageGenerationParams,
 } from "@/lib/schemas/chat";
 import type { regenerateMessageRequestSchema } from "@/lib/schemas/chat";
-import { newId } from "@/lib/id";
 import { isImageGenerationModel } from "@/lib/image-capabilities";
 import {
+  type AttachmentCapabilities,
   assertAttachmentsRoutable,
   resolveAttachmentsForModel,
 } from "@/server/ai/attachments";
 import type { ChatChunk } from "@/server/ai/generation-stream";
-import {
-  assertImageGenerationSupported,
-  imagePromptFromParts,
-  resolveImageReferences,
-} from "@/server/ai/image/turn";
-import { projectMemoryStream } from "@/server/ai/memory-stream";
+import { assertImageGenerationSupported, imagePromptFromParts } from "@/lib/ai/image/params";
+import { resolveImageReferences } from "@/server/ai/image/turn";
 import { planChatTools } from "@/server/ai/memory-tools";
-import { replayModelMessages } from "@/server/ai/model-messages";
 import { resolvedMaxOutputTokens } from "@/server/ai/output-budget";
 import {
   assertReasoningEffort,
-  nativeReasoningLevel,
-} from "@/server/ai/reasoning-effort";
-import { createReasoningTimer } from "@/server/ai/reasoning-timer";
+} from "@/lib/ai/reasoning-effort";
 import {
-  openAiCompatibleImagesTransform,
   persistChatImages,
 } from "@/server/ai/chat-image-output";
 import { requireModelForActor } from "@/server/ai/require-model";
-import { isAbortError } from "@/server/ai/search/chain";
-import { stripToolCallMarkupTransform } from "@/server/ai/search/markup-sanitizer";
-import { buildSearchTools } from "@/server/ai/search/tool";
+import { isAbortError } from "@/lib/ai/search/chain";
+import { siteWebExecutor } from "@/server/ai/search/tool";
 import { createStreamFailureTracker } from "@/server/ai/stream-failure";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
@@ -62,6 +55,7 @@ import {
   exceedsCompressionThreshold,
   getTopicSummaryState,
   messagesAfterBoundary,
+  summaryPrompt,
 } from "@/server/services/compression.service";
 import {
   generationActor,
@@ -75,25 +69,6 @@ import { resolveModelPreference } from "@/server/services/model-preferences.serv
 import { resolveSearchProviderCredentials } from "@/server/services/search-provider.service";
 import { findTopicContextForActor } from "@/server/services/topic.service";
 import { requireOwnedAssistant } from "@/server/services/assistant.service";
-
-const openaiRawUsageCacheSchema = z.object({
-  prompt_tokens_details: z
-    .object({
-      cached_tokens: z.number().int().nonnegative().optional(),
-    })
-    .optional(),
-  prompt_cache_hit_tokens: z.number().int().nonnegative().optional(),
-  cached_tokens: z.number().int().nonnegative().optional(),
-});
-
-function extractOpenAICompatibleCacheRead(raw: unknown): number | undefined {
-  const usage = openaiRawUsageCacheSchema.safeParse(raw).data;
-  return (
-    usage?.prompt_tokens_details?.cached_tokens ??
-    usage?.prompt_cache_hit_tokens ??
-    usage?.cached_tokens
-  );
-}
 
 /**
  * Turn preparation and execution for server-managed generations.
@@ -130,6 +105,7 @@ export function sendRequestHash(request: ChatRequest): string {
     assistantId: request.assistantId,
     topicId: request.topicId ?? null,
     temporary: request.topicId ? false : (request.temporary ?? false),
+    browser: request.browser,
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort ?? null,
@@ -152,6 +128,7 @@ export function regenerateRequestHash(input: {
     kind: request.edit ? "edit" : "regenerate",
     topicId: input.topicId,
     messageId: input.messageId,
+    browser: request.browser,
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort ?? null,
@@ -190,6 +167,35 @@ function userMessageFrom(
   };
 }
 
+function assertImagePrompt(parts: ChatUIMessage["parts"]) {
+  if (!imagePromptFromParts(parts).trim()) {
+    throw new AppError("VALIDATION_FAILED", 400, "image.promptRequired");
+  }
+}
+
+type TurnModel =
+  | { kind: "text"; caps: AttachmentCapabilities }
+  | { kind: "image"; references: string | { references: number } };
+
+async function prepareModel(request: ChatRequest | RegenerateMessageRequest, actor: Actor): Promise<TurnModel> {
+  if (request.browser) assertGuest(actor);
+  const direct = request.browser?.chat;
+  if (direct?.kind === "text") return { kind: "text", caps: { actor, native: direct.native } };
+  if (direct?.kind === "image") return { kind: "image", references: direct };
+  const pair = pairOrNull(request);
+  if (!pair) throw new AppError("VALIDATION_FAILED", 400, "model.notAvailable");
+  const { selected, handle } = await requireModelForActor(pair, actor, { builtinSearch: request.searchMode === "builtin" });
+  assertReasoningEffort(selected, handle.apiFormat, request.reasoningEffort);
+  if (isImageGenerationModel(selected.outputModalities)) {
+    assertImageGenerationSupported(handle.apiFormat, pair.modelId, request.image);
+    return { kind: "image", references: pair.modelId };
+  }
+  return { kind: "text", caps: {
+    inputModalities: selected.inputModalities, apiFormat: handle.apiFormat,
+    providerConfigId: handle.providerConfigId, filesApi: handle.filesApi,
+  } };
+}
+
 /**
  * Send/edit path: validate the model and every attachment, resolve the topic
  * and freeze the history ids the turn will run against.
@@ -204,13 +210,8 @@ export async function prepareSendTurn(
   actor: Actor,
 ): Promise<PreparedTurn> {
   const { request } = input;
-  const { selected, handle } = await requireModelForActor(
-    { providerConfigId: request.providerConfigId, modelId: request.modelId },
-    actor,
-    { builtinSearch: request.searchMode === "builtin" },
-  );
-  assertReasoningEffort(selected, handle.apiFormat, request.reasoningEffort);
-  const isImage = isImageGenerationModel(selected.outputModalities);
+  const model = await prepareModel(request, actor);
+  const isImage = model.kind === "image";
   // The assistant's instructions are frozen with the task: the executor must
   // not read mutable configuration after admission (chat task §4).
   const assistant = await requireOwnedAssistant(request.assistantId, actor);
@@ -229,14 +230,9 @@ export async function prepareSendTurn(
     const { parts } = await resolveImageReferences(
       fileParts,
       actor,
-      request.modelId,
+      model.references,
     );
-    assertImageGenerationSupported(
-      handle.apiFormat,
-      request.modelId,
-      request.image,
-      imagePromptFromParts(textParts),
-    );
+    assertImagePrompt(textParts);
     await assertUploadQuota(actor, 1);
     canonicalParts = [...parts, ...textParts];
   } else {
@@ -287,28 +283,19 @@ export async function prepareSendTurn(
               [...history, userMessage],
               assistant.contextMessageLimit,
             );
-      await assertAttachmentsRoutable(sentMessages, {
-        inputModalities: selected.inputModalities,
-        apiFormat: handle.apiFormat,
-        providerConfigId: handle.providerConfigId,
-        filesApi: handle.filesApi,
-      });
+      await assertAttachmentsRoutable(sentMessages, model.caps);
     } else {
       summary = summaryOf(await getTopicSummaryState(topicId, actor));
     }
   } else if (!isImage) {
-    await assertAttachmentsRoutable([userMessage], {
-      inputModalities: selected.inputModalities,
-      apiFormat: handle.apiFormat,
-      providerConfigId: handle.providerConfigId,
-      filesApi: handle.filesApi,
-    });
+    await assertAttachmentsRoutable([userMessage], model.caps);
   }
 
   return {
     kind: "send",
     assistantId: request.assistantId,
     topicId,
+    browser: request.browser,
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
@@ -382,13 +369,8 @@ export async function prepareRegenerateTurn(
   actor: Actor,
 ): Promise<PreparedTurn> {
   const { request, topicId, messageId } = input;
-  const { selected, handle } = await requireModelForActor(
-    { providerConfigId: request.providerConfigId, modelId: request.modelId },
-    actor,
-    { builtinSearch: request.searchMode === "builtin" },
-  );
-  assertReasoningEffort(selected, handle.apiFormat, request.reasoningEffort);
-  const isImage = isImageGenerationModel(selected.outputModalities);
+  const model = await prepareModel(request, actor);
+  const isImage = model.kind === "image";
 
   const topicContext = findTopicContextForActor(topicId, actor);
   if (!topicContext) {
@@ -446,14 +428,9 @@ export async function prepareRegenerateTurn(
     await resolveImageReferences(
       promptParts.filter((part) => part.type === "file"),
       actor,
-      request.modelId,
+      model.references,
     );
-    assertImageGenerationSupported(
-      handle.apiFormat,
-      request.modelId,
-      request.image,
-      imagePromptFromParts(promptParts),
-    );
+    assertImagePrompt(promptParts);
     await assertUploadQuota(actor, 1);
   } else {
     const contextMessages = await loadMessagesByIds(
@@ -484,18 +461,14 @@ export async function prepareRegenerateTurn(
             ...editMessage,
           ]
         : applyContextMessageLimit([...contextMessages, ...editMessage], limit);
-    await assertAttachmentsRoutable(sentMessages, {
-      inputModalities: selected.inputModalities,
-      apiFormat: handle.apiFormat,
-      providerConfigId: handle.providerConfigId,
-      filesApi: handle.filesApi,
-    });
+    await assertAttachmentsRoutable(sentMessages, model.caps);
   }
 
   return {
     kind: request.edit ? "edit" : "regenerate",
     assistantId: topicContext.assistant.id,
     topicId,
+    browser: request.browser,
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
@@ -560,6 +533,7 @@ export type TurnFinalizeInput = {
 };
 
 export type TurnHooks = {
+  browser?: BrowserChannel;
   /** Cancellation of the whole turn (explicit stop / target deletion). */
   signal: AbortSignal;
   /** Keep checkpoint/terminal sanitization in sync with the live transform. */
@@ -607,8 +581,21 @@ export async function runGenerationTurn(
     throw new AppError("INTERNAL", 500, "generation.notFound");
   }
   const actor = generationActor(row);
+  if (input.browser?.chat) {
+    if (!hooks.browser) throw new AppError("INTERNAL", 500, "generation.notRunning");
+    if (input.browser.chat.kind === "text") return runTextTurn(row, hooks, null);
+    const ids = input.userMessageId ? [input.userMessageId] : input.historyMessageIds;
+    const parts = await lastUserParts(topicId, ids, actor);
+    const references = await resolveOwnedFileParts(parts.filter((part) => part.type === "file"), actor);
+    hooks.onContextSent();
+    const answer = await hooks.browser.answer({ kind: "image", prompt: imagePromptFromParts(parts), references });
+    await finishBrowserAnswer(answer, actor, hooks, { image: true });
+    return;
+  }
+  const pair = pairOrNull(input);
+  if (!pair) throw new AppError("VALIDATION_FAILED", 400, "model.notAvailable");
   const resolvedModel = await requireModelForActor(
-    { providerConfigId: input.providerConfigId, modelId: input.modelId },
+    pair,
     actor,
     { builtinSearch: input.searchMode === "builtin", imageOutput: true },
   );
@@ -631,14 +618,13 @@ export async function runGenerationTurn(
     const { references } = await resolveImageReferences(
       promptMessage?.parts.filter((part) => part.type === "file") ?? [],
       actor,
-      input.modelId,
+      pair.modelId,
     );
     await runImageTurn(
       {
         actor,
         handle,
-        providerConfigId: input.providerConfigId,
-        modelId: input.modelId,
+        ...pair,
         image: input.image as ImageGenerationParams | undefined,
         prompt: promptMessage ? imagePromptFromParts(promptMessage.parts) : "",
         references,
@@ -656,7 +642,7 @@ export async function runGenerationTurn(
 async function runTextTurn(
   row: GenerationRow,
   hooks: TurnHooks,
-  resolvedModel: Awaited<ReturnType<typeof requireModelForActor>>,
+  resolvedModel: Awaited<ReturnType<typeof requireModelForActor>> | null,
 ): Promise<void> {
   const input = row.input;
   const topicId = row.topicId;
@@ -667,9 +653,13 @@ async function runTextTurn(
   const t = hooks.t;
   const searchMode = input.searchMode ?? "off";
 
-  const { selected, handle } = resolvedModel;
-  const openaiCompatible = handle.apiFormat === "openai-compatible";
-
+  const direct = input.browser?.chat;
+  const contextTokens = direct?.kind === "text" ? direct.contextTokens : resolvedModel?.selected.contextTokens;
+  if (contextTokens === undefined) throw new AppError("INTERNAL", 500, "generation.notRunning");
+  function browser() {
+    if (!hooks.browser) throw new AppError("INTERNAL", 500, "generation.notRunning");
+    return hooks.browser;
+  }
   const context = findTopicContextForActor(topicId, actor);
   if (!context) {
     // Deleted between admission and start: nothing to generate into.
@@ -682,16 +672,21 @@ async function runTextTurn(
 
   // Tool mode credentials are resolved per turn; a missing provider degrades
   // to a tool-less run exactly as on the request path.
-  let searchTools: ReturnType<typeof buildSearchTools> | null = null;
+  let searchTools = null;
+  let siteSearch: RunWeb | undefined;
+  let siteCapability: "search" | "fetch" | undefined;
   if (searchMode === "tool") {
-    const credentials = await resolveSearchProviderCredentials(actor);
-    if (credentials.length > 0) {
-      searchTools = buildSearchTools(credentials, actor.isGuest ? { guestUserId: actor.userId } : undefined);
+    if (input.browser?.search) {
+      // Direct chat executes these tools in its own SDK loop. The server
+      // only needs their definitions for the search instructions and budget.
+      searchTools = webTools(browser().search, input.browser.search === "fetch");
     } else {
-      logger.info(
-        { userId: actor.userId, generationId: row.id },
-        "search mode 'tool' requested without configured providers; running without web tools",
-      );
+      const credentials = await resolveSearchProviderCredentials(actor);
+      if (credentials.length) {
+        siteCapability = hasFetchPage(credentials) ? "fetch" : "search";
+        siteSearch = siteWebExecutor(credentials, actor.isGuest ? actor.userId : undefined);
+        searchTools = webTools(siteSearch, siteCapability === "fetch");
+      }
     }
   }
 
@@ -735,18 +730,20 @@ async function runTextTurn(
     modelHistory.length > 0 &&
     exceedsCompressionThreshold(
       [...modelHistory, userMessage],
-      selected.contextTokens,
+      contextTokens,
     )
   ) {
     try {
-      const preferencePair = await resolveModelPreference(actor, "compression");
-      const compressionHandle = preferencePair
-        ? (await requireModelForActor(preferencePair, actor)).handle
-        : handle;
+      const local = !resolvedModel || input.browser?.compression;
+      const preferencePair = local ? null : await resolveModelPreference(actor, "compression");
       const compressed = await compressTopicHistory(
         {
           topicId,
-          handle: compressionHandle,
+          ...(local ? {
+            browser: (prompt: string) => browser().compress({ kind: "compression", task: summaryPrompt(prompt) }),
+          } : {
+            handle: preferencePair ? (await requireModelForActor(preferencePair, actor)).handle : resolvedModel.handle,
+          }),
           signal: hooks.signal,
           // Exactly the frozen pre-turn history, so this turn's own user
           // message and empty placeholder never enter the summary, and the
@@ -779,43 +776,46 @@ async function runTextTurn(
     }
   }
 
+  const caps: AttachmentCapabilities | null = resolvedModel ? {
+    inputModalities: resolvedModel.selected.inputModalities,
+    apiFormat: resolvedModel.handle.apiFormat,
+    providerConfigId: resolvedModel.handle.providerConfigId,
+    filesApi: resolvedModel.handle.filesApi,
+  } : direct?.kind === "text" ? { actor, native: direct.native } : null;
+  if (!caps) throw new AppError("INTERNAL", 500, "generation.notRunning");
   const routed = await resolveAttachmentsForModel(
     limit !== undefined
       ? applyContextMessageLimit(contextMessages, limit)
       : userMessage
         ? [...modelHistory, userMessage]
         : modelHistory,
-    {
-      inputModalities: selected.inputModalities,
-      apiFormat: handle.apiFormat,
-      providerConfigId: handle.providerConfigId,
-      filesApi: handle.filesApi,
-    },
+    caps,
   );
-  const modelMessages = await replayModelMessages(routed);
-
   const assistantMessageId = row.assistantMessageId;
   const plan = planChatTools({
     actor, generationId: row.id, kind: row.kind, input, userMessage,
-    model: handle.model, contextTokens: selected.contextTokens, routed,
-    historySummary, searchTools, onToolsChanged: hooks.onToolsChanged,
+    contextTokens, routed, historySummary, searchTools, onToolsChanged: hooks.onToolsChanged,
   });
+  if (!resolvedModel) {
+    const channel = browser();
+    const access = browserTools(plan, hooks.signal, channel.cards, siteSearch);
+    hooks.onContextSent();
+    const answer = await channel.answer({
+      kind: "text", tools: access.names, siteSearch: siteCapability, prompt: plan.prompt,
+      temperature: input.temperature, topP: input.topP,
+      messages: routed.map(({ id, role, parts }) => ({
+        id, role, parts: parts.filter((part) => !isKnowledgePart(part) && !isMemoryPart(part)),
+      })),
+    }, access.execute);
+    await finishBrowserAnswer(answer, actor, hooks, {
+      image: false, cards: channel.cards, web: !!searchTools, tools: !!Object.keys(plan.tools).length,
+    });
+    return;
+  }
+  const { selected, handle } = resolvedModel;
   const failure = createStreamFailureTracker(
     (error) => handle.describeError(error, plan.hasPrivateContext()), t,
   );
-  const reasoningTimer = createReasoningTimer();
-  let emittedReasoningPhaseCount = 0;
-  let emitReasoningMetadata: (() => void) | null = null;
-  // Turn-start time from the app clock; the placeholder row was written with
-  // admission time, so the final metadata reuses the row's own createdAt.
-  const startedAt = row.createdAt;
-  const turnStartMs = Date.now();
-  let outputMs = 0;
-  // The first model call that reports a TTFT wins; later tool-loop calls never
-  // overwrite it.
-  let ttftMs: number | undefined;
-  let cacheReadTokens: number | undefined;
-
   logger.info(
     {
       userId: actor.userId,
@@ -827,164 +827,16 @@ async function runTextTurn(
     "generation turn started",
   );
 
-  // Aborts the provider request when storing a model image fails; the turn
-  // outcome still comes from the caller's signal, so this stays a failure.
-  const imageAbort = new AbortController();
-  const rawImages =
-    handle.imageOutput && handle.apiFormat === "openai-compatible";
-  const googleImages = handle.imageOutput && handle.apiFormat === "google";
-  const turnSignal = AbortSignal.any([hooks.signal, imageAbort.signal]);
-
-  hooks.onContextSent();
-  const result = streamText({
-    ...plan.settings,
-    messages: modelMessages,
-    abortSignal: turnSignal,
-    includeRawChunks: rawImages,
-    // One retry, not the SDK default of two: the backoff doubles otherwise.
-    maxRetries: 1,
+  const stream = await turnStream({
+    ...plan, ...input, model: handle.model, messages: routed,
+    assistantMessageId, startedAt: row.createdAt, signal: hooks.signal,
+    apiFormat: handle.apiFormat, imageOutput: handle.imageOutput,
     maxOutputTokens: resolvedMaxOutputTokens(selected, actor.isGuest),
-    // Unset means not sent. The claude adapter drops them itself (with a
-    // warning) under thinking or for models that reject sampling parameters.
-    temperature: input.temperature,
-    topP: input.topP,
-    // claude/google map the SDK level onto their native thinking settings;
-    // openai-compatible forwards the raw value as `reasoning_effort`. Both
-    // were validated at preparation (`assertReasoningEffort`).
-    reasoning: openaiCompatible
-      ? undefined
-      : nativeReasoningLevel(input.reasoningEffort),
-    // An empty object resolves like no options at all in both providers.
-    providerOptions: {
-      ...(openaiCompatible && input.reasoningEffort !== undefined
-        ? { openaiCompatible: { reasoningEffort: input.reasoningEffort } }
-        : {}),
-      ...(googleImages
-        ? { google: { responseModalities: ["TEXT", "IMAGE"] } }
-        : {}),
-    },
-    experimental_transform: [
-      ...(rawImages ? [openAiCompatibleImagesTransform<ToolSet>(turnSignal)] : []),
-      ...(plan.toolsEnabled() ? [stripToolCallMarkupTransform<ToolSet>(plan.toolsEnabled)] : []),
-    ],
-    onError: ({ error }) => {
-      logger.error(
-        {
-          topicId,
-          generationId: row.id,
-          errorName: error instanceof Error ? error.name : undefined,
-        },
-        "streamText failed",
-      );
-    },
-    onChunk: ({ chunk }) => {
-      reasoningTimer.onChunk(chunk);
-      emitReasoningMetadata?.();
-    },
-    onLanguageModelCallEnd: ({ usage: callUsage, performance }) => {
-      ttftMs ??= performance.timeToFirstOutputMs;
-      outputMs +=
-        performance.responseTimeMs -
-        (performance.timeToFirstOutputMs ?? performance.responseTimeMs);
-      const callCacheRead =
-        handle.apiFormat === "openai-compatible"
-          ? extractOpenAICompatibleCacheRead(callUsage.raw)
-          : callUsage.inputTokenDetails.cacheReadTokens;
-      if (callCacheRead !== undefined) {
-        cacheReadTokens = (cacheReadTokens ?? 0) + callCacheRead;
-      }
-    },
-  });
-
-  void result.consumeStream();
-
-  // No `originalMessages` (here or below): with them the SDK reuses the id of
-  // a trailing assistant history message for the start chunk, and a frozen
-  // history can end with one (its user message was deleted).
-  const stream = createUIMessageStream<ChatUIMessage>({
-    generateId: newId,
-    execute: ({ writer }) => {
-      if (!assistantMessageId) {
-        return;
-      }
-      // Mid-stream metadata REPLACES what the client already holds (AI SDK
-      // message-metadata semantics), so a partial emission must still carry
-      // every stable field — most importantly the message created time, which
-      // anchors ordering, and the model identity.
-      const liveMetadata = () => ({
-        providerConfigId: input.providerConfigId,
-        modelId: input.modelId,
-        createdAt: startedAt.toISOString(),
-        reasoningMs: reasoningTimer.measure(),
-      });
-      emitReasoningMetadata = () => {
-        const reasoningDurations = reasoningTimer.durations();
-        if (reasoningDurations.length === emittedReasoningPhaseCount) {
-          return;
-        }
-        emittedReasoningPhaseCount = reasoningDurations.length;
-        writer.write({
-          type: "message-metadata",
-          messageMetadata: { ...liveMetadata(), reasoningDurations },
-        });
-      };
-      writer.merge(
-        toUIMessageStream<ToolSet, ChatUIMessage>({
-          stream: result.stream,
-          // The start chunk must carry the placeholder id so the client
-          // replaces that row in place — live, on resume, and after reload.
-          generateMessageId: () => assistantMessageId,
-          sendStart: true,
-          sendReasoning: true,
-          // Tool input/execute errors carry the text the model received and
-          // the model may recover; only real stream errors fail the turn.
-          redactToolErrors: false,
-          onError: (error: unknown) => failure.describe(error),
-          messageMetadata: ({ part }) => {
-            if (part.type !== "finish") {
-              return undefined;
-            }
-            return {
-              providerConfigId: input.providerConfigId,
-              modelId: input.modelId,
-              // Timings are rounded to satisfy the int usage schema.
-              usage: {
-                inputTokens: part.totalUsage.inputTokens,
-                outputTokens: part.totalUsage.outputTokens,
-                totalTokens: part.totalUsage.totalTokens,
-                cacheReadTokens,
-                cacheWriteTokens:
-                  part.totalUsage.inputTokenDetails.cacheWriteTokens,
-                durationMs: Date.now() - turnStartMs,
-                ttftMs: ttftMs === undefined ? undefined : Math.round(ttftMs),
-                outputMs: Math.round(outputMs),
-              },
-              finishReason: part.finishReason,
-              createdAt: startedAt.toISOString(),
-              reasoningMs: reasoningTimer.measure(),
-              ...(reasoningTimer.durations().length > 0
-                ? { reasoningDurations: reasoningTimer.durations() }
-                : {}),
-            };
-          },
-        }).pipeThrough(projectMemoryStream()).pipeThrough(
-          persistChatImages({
-            actor,
-            modelId: input.modelId,
-            startedAt,
-            signal: turnSignal,
-          }),
-        ),
-      );
-    },
-    // A failed image upload errors the merged stream and lands here: record
-    // its text first, then stop the provider instead of letting it stream on
-    // unread (consumeStream keeps its own tee alive).
-    onError: (error: unknown) => {
-      const text = failure.describe(error);
-      imageAbort.abort();
-      return text;
-    },
+    describeError: failure.describe, onContextSent: hooks.onContextSent,
+    onProviderError: (error) => logger.error({
+      topicId, generationId: row.id, errorName: error instanceof Error ? error.name : undefined,
+    }, "streamText failed"),
+    images: (signal) => persistChatImages({ actor, modelId: selected.modelId, startedAt: row.createdAt, signal }),
   });
 
   // No UI-message onEnd callback: the SDK otherwise builds another complete

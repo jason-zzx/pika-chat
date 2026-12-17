@@ -467,6 +467,18 @@ describe("ChatView session-created topic history (B8)", () => {
     expect(screen.getByText("second answer")).toBeInTheDocument();
   });
 
+  it("restores a promoted topic when Back from provider settings remounts the draft page", async () => {
+    nav.pathname = "/assistant/a1/t1";
+    vi.mocked(listTopicMessages).mockResolvedValue({
+      messages: [userMessage("u1", "before settings")],
+    });
+    renderChatView();
+
+    expect(await screen.findByText("before settings")).toBeInTheDocument();
+    expect(composerProps.latest?.draftKey).toBe(composerDraftKey("t1", "a1", false));
+    expect(screen.getByRole("link", { name: "New topic" })).toHaveAttribute("href", "/assistant/a1");
+  });
+
   it("hides the assistant picker once a session-created topic exists", async () => {
     vi.mocked(listTopicMessages).mockResolvedValue({ messages: [] });
     const view = renderChatView();
@@ -681,6 +693,7 @@ describe("ChatView message delete", () => {
 
 describe("ChatView attachment drop zone", () => {
   beforeEach(() => {
+    nav.pathname = "/assistant/a1";
     attachmentMocks.addFiles.mockClear();
   });
 

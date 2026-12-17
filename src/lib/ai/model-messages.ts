@@ -1,5 +1,3 @@
-import "server-only";
-
 import { convertToModelMessages, type ModelMessage } from "ai";
 
 import { isKnowledgePart } from "@/lib/schemas/knowledge";

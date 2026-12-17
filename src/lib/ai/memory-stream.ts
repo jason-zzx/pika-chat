@@ -1,5 +1,3 @@
-import "server-only";
-
 import { APICallError, RetryError, wrapLanguageModel, type LanguageModel, type UIMessageChunk } from "ai";
 import { z } from "zod";
 
@@ -70,15 +68,34 @@ export function withMemoryFallback(
 
 type Chunk = UIMessageChunk<ChatMetadata, ChatDataParts>;
 
+/** Some providers restart call IDs at zero each step. The browser's tool
+ * RPC and UI projection can run in either order; both need the same ID for
+ * the server-issued card. Never change what the provider itself sees. */
+export function createToolCallIds() {
+  const byCall = new Map<string, Map<number, string>>();
+  let currentStep = 0;
+  return {
+    beginStep(step: number) { currentStep = step; },
+    resolve(raw: string, step = currentStep) {
+      let ids = byCall.get(raw);
+      if (!ids) {
+        ids = new Map();
+        byCall.set(raw, ids);
+      }
+      const existing = ids.get(step);
+      if (existing !== undefined) return existing;
+      const id = ids.size ? newId() : raw;
+      ids.set(step, id);
+      return id;
+    },
+  };
+}
+
 /** Keep raw inputs and results in this SDK loop. Only completed search
  * queries and projected results may reach the live/replay accumulator. */
-export function projectMemoryStream() {
-  // Some providers number calls from zero again on each step. The SDK
-  // scopes IDs to a step, but the live accumulator, cards and resume prefix
-  // key by ID within the entire answer. Remap collisions on the UI side only;
-  // first-step IDs must still match committed write receipts.
+export function projectMemoryStream(ids = createToolCallIds()) {
   const calls = new Map<string, { step: number; id: string; private: boolean; knowledge: boolean }>();
-  let step = 0;
+  let step = -1;
   return new TransformStream<Chunk, Chunk>({
     transform(chunk, controller) {
       if (chunk.type === "start-step") step++;
@@ -88,7 +105,7 @@ export function projectMemoryStream() {
       }
       let call = calls.get(chunk.toolCallId);
       if ("toolName" in chunk && call?.step !== step) {
-        call = { step, id: call ? newId() : chunk.toolCallId, private: isMemoryTool(chunk.toolName), knowledge: isKnowledgeTool(chunk.toolName) };
+        call = { step, id: ids.resolve(chunk.toolCallId, step), private: isMemoryTool(chunk.toolName), knowledge: isKnowledgeTool(chunk.toolName) };
         calls.set(chunk.toolCallId, call);
       }
       if (!call) return;

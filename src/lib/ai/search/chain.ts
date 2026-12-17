@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { SearchProvider } from "@/lib/schemas/search-provider";
 
 export type ChainEntry<I, O> = {

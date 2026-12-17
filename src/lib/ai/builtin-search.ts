@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { ProviderApiFormat } from "@/lib/provider-format";
 
 export type FetchFunction = (

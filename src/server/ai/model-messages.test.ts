@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 
-import { replayModelMessages } from "./model-messages";
+import { replayModelMessages } from "@/lib/ai/model-messages";
 
 function assistantMessage(parts: ChatUIMessage["parts"]): ChatUIMessage {
   return { id: "a1", role: "assistant", parts };

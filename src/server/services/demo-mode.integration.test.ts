@@ -355,7 +355,8 @@ describe("demo mode end-to-end integration", () => {
       resolveSearchProviderCredentials,
       upsertSearchProviderSetting,
     } = await import("@/server/services/search-provider.service");
-    const { buildSearchTools } = await import("@/server/ai/search/tool");
+    const { webTools } = await import("@/lib/ai/search/tool");
+    const { siteWebExecutor } = await import("@/server/ai/search/tool");
     const { getGuestUsage } = await import("@/server/services/demo-usage.service");
 
     // Seed operator (super_admin) + shared model + operator preferences + search provider.
@@ -446,7 +447,8 @@ describe("demo mode end-to-end integration", () => {
     await expect(
       resolveModelPreference(guestActor, "translation"),
     ).resolves.toBeNull();
-    await expect(resolveSearchProviderCredentials(guestActor)).resolves.toEqual([
+    const credentials = await resolveSearchProviderCredentials(guestActor);
+    expect(credentials).toEqual([
       { provider: "tavily", apiKey: "tvly-operator-secret", baseUrl: null },
     ]);
 
@@ -594,10 +596,7 @@ describe("demo mode end-to-end integration", () => {
     for (let i = 0; i < 10; i += 1) {
       await consumeDemoQuota({ subject: guestId, kind: "search", limit: 10 });
     }
-    const tools = buildSearchTools(
-      [{ provider: "tavily", apiKey: "tvly-test", baseUrl: null }],
-      { guestUserId: guestId },
-    );
+    const tools = webTools(siteWebExecutor(credentials, guestId), true);
     const searchOut = await tools.searchWeb?.execute?.(
       { query: "latest" },
       { toolCallId: "tc-1", messages: [], context: {} },

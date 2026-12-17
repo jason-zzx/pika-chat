@@ -32,7 +32,7 @@ vi.mock("@/server/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { createFilesApi, type FilesApiProvider } from "@/server/ai/provider-factory";
+import { createFilesApi, type FilesApiProvider } from "@/lib/ai/provider-factory";
 
 import { resolveAttachmentsForModel } from "./attachments";
 

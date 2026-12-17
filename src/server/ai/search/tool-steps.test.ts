@@ -6,7 +6,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { stripToolCallMarkupTransform } from "./markup-sanitizer";
+import { stripToolCallMarkupTransform } from "@/lib/ai/search/markup-sanitizer";
 import {
   CITATION_DIRECTIVE,
   buildChatInstructions,
@@ -15,7 +15,7 @@ import {
   FORCED_STEP_DIRECTIVE,
   TOOL_TURN_STEP_LIMIT,
   toolTurnStepSettings,
-} from "./tool";
+} from "@/lib/ai/search/tool";
 
 const USAGE = {
   inputTokens: {

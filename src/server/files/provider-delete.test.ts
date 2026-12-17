@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProviderFileReference } from "@/server/db/schema";
-import type { ProviderEndpoint } from "@/server/ai/provider-factory";
+import type { ProviderEndpoint } from "@/lib/ai/provider-factory";
 
 const HOUR_MS = 60 * 60 * 1000;
 

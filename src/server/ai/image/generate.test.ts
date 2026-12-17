@@ -2,7 +2,7 @@ import { APICallError } from "ai";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ProviderApiFormat } from "@/lib/provider-format";
-import type { ProviderEndpoint } from "@/server/ai/provider-factory";
+import type { ProviderEndpoint } from "@/lib/ai/provider-factory";
 import { AppError } from "@/server/errors";
 
 import { generateImageForEndpoint } from "./generate";

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { withBuiltinWebSearch } from "@/server/ai/builtin-search";
+import { withBuiltinWebSearch } from "@/lib/ai/builtin-search";
 
 type RecordedCall = { url: string; init?: RequestInit };
 

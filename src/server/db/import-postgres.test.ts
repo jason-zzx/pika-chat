@@ -46,6 +46,7 @@ function finalSchemaColumns(sqlite: Database.Database): Record<string, string[]>
         .filter(
           (name) =>
             !(table === "topics" && name === "temporary") &&
+            !(table === "chat_messages" && name === "local_model_id") &&
             !(table === "files" && name === "upload_state") &&
             !(
               table === "assistants" &&

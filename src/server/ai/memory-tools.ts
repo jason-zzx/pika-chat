@@ -1,13 +1,11 @@
 import "server-only";
 
-import { tool, type LanguageModel, type ToolExecutionOptions, type ToolSet } from "ai";
+import { tool, type ToolExecutionOptions, type ToolSet } from "ai";
 
 import { newId } from "@/lib/id";
-import { knowledgeReadSchema, knowledgeSearchSchema, type KnowledgeAnchor } from "@/lib/schemas/knowledge";
+import { type KnowledgeAnchor } from "@/lib/schemas/knowledge";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
-import {
-  changeMemorySchema, historyReadSchema, historySearchSchema, learnMemorySchema, type MemoryChange,
-} from "@/lib/schemas/memory";
+import { type MemoryChange } from "@/lib/schemas/memory";
 import { searchableText } from "@/lib/schemas/search";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { estimateMessagesTokens, HISTORY_COMPRESSION_RATIO } from "@/server/services/compression.service";
@@ -15,8 +13,7 @@ import type { GenerationRow } from "@/server/services/generation.service";
 import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
 import { changeMemory, memoryWriteIntent } from "@/server/services/memory.service";
 import { buildChatInstructions } from "./instructions";
-import { withMemoryFallback } from "./memory-stream";
-import { toolTurnStepSettings } from "./search/tool";
+import { privateDefinitions, toModelOutput } from "@/lib/ai/private-tools";
 import type { Actor } from "@/server/auth/actor";
 import { readHistory, searchHistory, type HistoryScope } from "@/server/services/history-search.service";
 
@@ -41,16 +38,14 @@ function buildHistoryTools(
   }
   return {
     searchHistory: tool({
-      description: "Find past discussions by keywords, inclusive local dates (YYYY-MM-DD), or recent topics if omitted. Spaces mean AND in any order. Double-quote the entire query for a literal phrase.",
-      inputSchema: historySearchSchema,
+      ...privateDefinitions.searchHistory,
       execute: (input, { abortSignal }) => {
         if (!enabled() || abortSignal?.aborted) return { status: "denied" };
         return result(searchHistory(scope, actor, input), input.query ?? "");
       },
     }),
     readHistory: tool({
-      description: "Only if the snippet is insufficient, read nearby messages using an exact messageId from searchHistory this turn. Never guess IDs.",
-      inputSchema: historyReadSchema,
+      ...privateDefinitions.readHistory,
       execute: ({ messageId }, { abortSignal }) => {
         if (!enabled() || abortSignal?.aborted) return { status: "denied" };
         const query = hits.get(messageId);
@@ -63,13 +58,9 @@ function buildHistoryTools(
 
 function buildKnowledgeTools(assistantId: string, actor: Actor, spend: Spend, enabled: () => boolean): ToolSet {
   const hits = new Map<string, KnowledgeAnchor>();
-  // The anchors are for the private UI projection, not the model or the next turn.
-  const toModelOutput = ({ output }: { output: { status: string; model?: unknown } }) =>
-    ({ type: "text" as const, value: JSON.stringify(output.model ?? output) });
   return {
     searchKnowledge: tool({
-      description: "Search this assistant's extracted document text by name, clause or keywords. Space-separated keywords must all appear nearby in any order. Double-quote the entire query for a literal phrase.",
-      inputSchema: knowledgeSearchSchema,
+      ...privateDefinitions.searchKnowledge,
       execute: ({ query }, { abortSignal }) => {
         if (!enabled() || abortSignal?.aborted) return { status: "denied" };
         const { hits: matches, gaps } = searchKnowledge(assistantId, actor, query);
@@ -91,8 +82,7 @@ function buildKnowledgeTools(assistantId: string, actor: Actor, spend: Spend, en
       toModelOutput,
     }),
     readKnowledge: tool({
-      description: "Read nearby extracted text for context using a hitId from searchKnowledge this turn. Section offsets refer to the excerpt.",
-      inputSchema: knowledgeReadSchema,
+      ...privateDefinitions.readKnowledge,
       execute: ({ hitId }, { abortSignal }) => {
         if (!enabled() || abortSignal?.aborted) return { status: "denied" };
         const anchor = hits.get(hitId);
@@ -124,7 +114,6 @@ export function planChatTools(options: {
   routed: ChatUIMessage[];
   contextTokens: number;
   historySummary: string | null;
-  model: LanguageModel;
   searchTools: ToolSet | null;
   onToolsChanged?: (enabled: boolean) => void;
 }) {
@@ -191,41 +180,25 @@ export function planChatTools(options: {
     };
     if (writable === "proactive") {
       tools.learnMemory = tool({
-        description: "Add: copy one complete first-person statement verbatim with qualifiers; omit memoryId. Update: give memoryId. If the user names both old and new values, send only the new value as content. Otherwise replace just that value in the full saved wording. Never delete.",
-        inputSchema: learnMemorySchema, execute,
+        ...privateDefinitions.learnMemory,
+      execute,
       });
     } else {
       tools.changeMemory = tool({
-        description: "Only on direct request. Add: copy the user's fact verbatim into content. Update: do not search history first; keep the saved wording, replace only the value the user gave, and send the full updated fact as content. Use the matching memoryId for update/delete. Omit unused fields.",
-        inputSchema: changeMemorySchema, execute,
+        ...privateDefinitions.changeMemory,
+      execute,
       });
     }
   }
-  const model = privateTools ? withMemoryFallback(options.model, fallback, () => {
-    privateEnabled = false;
-    onToolsChanged?.(toolsEnabled());
-  }) : options.model;
   onToolsChanged?.(toolsEnabled());
-  const step = toolTurnStepSettings();
   return {
-    toolsEnabled,
-    // A provider can echo a new preference on the first failed call even
-    // when tools are unavailable (temporary chat, opt-out or small window).
-    hasPrivateContext: () => intent !== undefined || memories.length > 0 || (privateTools && !firstStep),
-    settings: {
-      model, instructions,
-      ...(toolsEnabled() ? {
-        tools,
-        stopWhen: step.stopWhen,
-        prepareStep: ({ stepNumber }: { stepNumber: number }) => {
-          firstStep = stepNumber === 0;
-          const activeTools = privateEnabled
-            ? Object.keys(tools).filter((name) => firstStep || (name !== "changeMemory" && name !== "learnMemory"))
-            : Object.keys(searchTools ?? {});
-          const current = !privateEnabled ? fallback : firstStep ? instructions : afterFirstStep;
-          return { activeTools, instructions: current, ...step.prepareStep({ stepNumber, instructions: current }) };
-        },
-      } : {}),
+    tools,
+    prompt: { instructions, afterFirstStep, fallback, privateTools },
+    endFirstStep: () => { firstStep = false; },
+    disablePrivate: () => {
+      privateEnabled = false;
+      onToolsChanged?.(toolsEnabled());
     },
+    hasPrivateContext: () => intent !== undefined || memories.length > 0 || (privateTools && !firstStep),
   };
 }

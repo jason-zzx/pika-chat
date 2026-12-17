@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { searchWebToolInputSchema } from "@/lib/schemas/search-provider";
+import { hasFetchPage, type SearchProviderCredential } from "@/lib/ai/search/providers";
 import {
-  buildSearchTools,
-  createFetchPageTool,
-  createSearchWebTool,
   createSourceNumbering,
-} from "@/server/ai/search/tool";
-import type { SearchProviderCredential } from "@/server/services/search-provider.service";
+  fetchPageTool,
+  searchWebTool,
+  webTools,
+} from "@/lib/ai/search/tool";
+import { searchWebToolInputSchema } from "@/lib/schemas/search-provider";
+import { siteWebExecutor } from "@/server/ai/search/tool";
 
 function stubFetch(
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
@@ -35,18 +36,18 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-const credentials: SearchProviderCredential[] = [
-  { provider: "tavily", apiKey: "tavily-key", baseUrl: null },
-  { provider: "exa", apiKey: "exa-key", baseUrl: null },
-];
+const tavily: SearchProviderCredential = { provider: "tavily", apiKey: "tavily-key", baseUrl: null };
+const exa: SearchProviderCredential = { provider: "exa", apiKey: "exa-key", baseUrl: null };
+const brave: SearchProviderCredential = { provider: "brave", apiKey: "brave-key", baseUrl: null };
+const credentials = [tavily, exa];
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("createSearchWebTool", () => {
+describe("searchWebTool", () => {
   const searchTool = (creds: SearchProviderCredential[]) =>
-    createSearchWebTool(creds, { numbering: createSourceNumbering() });
+    searchWebTool(siteWebExecutor(creds), { numbering: createSourceNumbering() });
 
   it("returns the serving provider and results on success", async () => {
     stubFetch(() =>
@@ -131,9 +132,9 @@ describe("createSearchWebTool", () => {
   });
 });
 
-describe("createFetchPageTool", () => {
+describe("fetchPageTool", () => {
   const fetchTool = (creds: SearchProviderCredential[]) =>
-    createFetchPageTool(creds, { numbering: createSourceNumbering() });
+    fetchPageTool(siteWebExecutor(creds), { numbering: createSourceNumbering() });
 
   it("returns the serving provider and normalized page content on success", async () => {
     stubFetch(() =>
@@ -165,10 +166,7 @@ describe("createFetchPageTool", () => {
       () => Promise.resolve(jsonResponse({ error: "down" }, 500)),
     );
     vi.stubGlobal("fetch", fetchSpy as unknown as typeof fetch);
-    const fetchPage = fetchTool([
-      { provider: "brave", apiKey: "brave-key", baseUrl: null },
-      { provider: "exa", apiKey: "exa-key", baseUrl: null },
-    ]);
+    const fetchPage = fetchTool([brave, exa]);
 
     const output = await fetchPage.execute?.(
       { url: "https://a.example" },
@@ -199,28 +197,21 @@ describe("createFetchPageTool", () => {
   });
 });
 
-describe("buildSearchTools", () => {
-  it("registers fetchPage when a fetch-capable provider is configured", () => {    const tools = buildSearchTools([
-      { provider: "brave", apiKey: "brave-key", baseUrl: null },
-      { provider: "tavily", apiKey: "tavily-key", baseUrl: null },
-    ]);
-
-    expect(Object.keys(tools).sort()).toEqual(["fetchPage", "searchWeb"]);
-  });
-
-  it("omits fetchPage when only brave is configured", () => {
-    const tools = buildSearchTools([
-      { provider: "brave", apiKey: "brave-key", baseUrl: null },
-    ]);
-
-    expect(Object.keys(tools)).toEqual(["searchWeb"]);
+describe("webTools", () => {
+  it.each([
+    { providers: [brave, tavily], expected: ["fetchPage", "searchWeb"] },
+    { providers: [brave], expected: ["searchWeb"] },
+  ])("registers $expected based on fetch capability", ({ providers, expected }) => {
+    const tools = webTools(
+      siteWebExecutor(providers),
+      hasFetchPage(providers),
+    );
+    expect(Object.keys(tools).sort()).toEqual(expected);
   });
 
   it("points searchWeb at fetchPage in its description only when fetchPage exists", () => {
-    const withFetch = buildSearchTools(credentials);
-    const braveOnly = buildSearchTools([
-      { provider: "brave", apiKey: "brave-key", baseUrl: null },
-    ]);
+    const withFetch = webTools(siteWebExecutor(credentials), true);
+    const braveOnly = webTools(siteWebExecutor([brave]), false);
 
     expect(withFetch.searchWeb?.description).toContain("fetchPage");
     expect(braveOnly.searchWeb?.description).not.toContain("fetchPage");
@@ -246,7 +237,7 @@ describe("source numbering (R14)", () => {
             ],
           }),
     );
-    const tools = buildSearchTools(credentials);
+    const tools = webTools(siteWebExecutor(credentials), true);
 
     const firstSearch = await tools.searchWeb?.execute?.(
       { query: "one" },
@@ -270,7 +261,7 @@ describe("source numbering (R14)", () => {
 
   it("stamps no nums on error outputs", async () => {
     stubFetch(() => jsonResponse({ error: "down" }, 500));
-    const tools = buildSearchTools(credentials);
+    const tools = webTools(siteWebExecutor(credentials), true);
 
     const searchOutput = await tools.searchWeb?.execute?.(
       { query: "x" },
@@ -300,7 +291,7 @@ describe("source numbering (R14)", () => {
       started.push(query);
       return query === "first" ? first.promise : second.promise;
     });
-    const tools = buildSearchTools(credentials.slice(0, 1));
+    const tools = webTools(siteWebExecutor([tavily]), true);
 
     const firstPromise = tools.searchWeb?.execute?.(
       { query: "first" },
@@ -353,7 +344,7 @@ describe("source numbering (R14)", () => {
     stubFetch((url) =>
       url.includes("/extract") ? fetchDeferred.promise : searchDeferred.promise,
     );
-    const tools = buildSearchTools(credentials.slice(0, 1));
+    const tools = webTools(siteWebExecutor([tavily]), true);
 
     const searchPromise = tools.searchWeb?.execute?.(
       { query: "one" },
@@ -408,7 +399,7 @@ describe("source numbering (R14)", () => {
         Promise.reject(new Error(`unexpected query: ${query}`))
       );
     });
-    const tools = buildSearchTools(credentials.slice(0, 1));
+    const tools = webTools(siteWebExecutor([tavily]), true);
 
     const p1 = tools.searchWeb?.execute?.({ query: "one" }, executeOptions);
     const p2 = tools.searchWeb?.execute?.({ query: "two" }, executeOptions);

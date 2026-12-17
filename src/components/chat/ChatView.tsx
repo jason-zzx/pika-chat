@@ -43,6 +43,10 @@ import {
   useActiveGenerations,
 } from "@/hooks/use-active-generations";
 import { useAccountUserId } from "@/hooks/use-account-user";
+import { useIsGuest } from "@/hooks/use-is-guest";
+import { assistantKeys } from "@/lib/api/assistant-keys";
+import { auxiliaryModel, prepareGuestTurn, type LocalTurn } from "@/lib/demo/selection";
+import { GuestSend, stopDirectTurn, withBrowserWork } from "@/lib/demo/transport";
 import { demoUsageKeys } from "@/hooks/use-demo-usage";
 import { useAssistantToggle } from "@/hooks/use-assistant-toggle";
 import { memoryKeys } from "@/hooks/use-memories";
@@ -247,14 +251,15 @@ type ChatViewProps = {
 };
 
 export default function ChatView({
-  assistantId,
-  topicId,
+  assistantId: pageAssistantId,
+  topicId: pageTopicId,
   topicTitle,
   assistantDefaultProviderConfigId,
   assistantDefaultModelId,
 }: ChatViewProps) {
   const queryClient = useQueryClient();
   const userId = useAccountUserId();
+  const guest = useIsGuest();
   const appNav = useAppNavigation();
   const t = useTranslations("Chat.MessageList");
   const tChat = useTranslations("Chat");
@@ -274,6 +279,12 @@ export default function ChatView({
   const [createdTopicId, setCreatedTopicId] = useState<string | undefined>(
     undefined,
   );
+  // Back from settings can remount the draft route at the promoted URL.
+  // A still-mounted draft already owns the live reply; don't reseed it.
+  const pathname = usePathname();
+  const path = parseAssistantPath(pathname);
+  const assistantId = pageAssistantId ?? path.assistantId;
+  const topicId = pageTopicId ?? (createdTopicId ? undefined : path.topicId);
   // Pool key of this view's draft chat: "draft" while idle, the key
   // `noteSendStarted` hands back once a send starts, until `data-topic` moves
   // the chat under the created topic.
@@ -288,12 +299,9 @@ export default function ChatView({
       setDraftTemporary(false);
     }
   }
-  // B8: a topic created this session only reaches the URL via
-  // history.replaceState, which does not re-render the route — topicId stays
-  // undefined and a query keyed on it would never enable. Drive everything
-  // that needs the effective topic off activeTopicId instead.
+  // The stream announces a new topic before its URL changes. Temporary
+  // topics stay on the draft URL for their entire lifetime.
   const activeTopicId = topicId ?? createdTopicId;
-  const pathname = usePathname();
   const history = useChatHistory(userId, activeTopicId);
   const topicDetail = useTopicDetail(userId, activeTopicId);
   // Server-owned turns (chat task §6): the task identity, not this view's
@@ -311,7 +319,7 @@ export default function ChatView({
   // The chat pool keys a session-created topic under its real id (the pool
   // migrates the draft send's entry on `data-topic`), so this view must ask
   // for the same key or it would acquire a second, empty chat.
-  const chatId = topicId ?? createdTopicId ?? draftChatId;
+  const chatId = activeTopicId ?? draftChatId;
   const [streamId, setStreamId] = useState<string | null>(null);
   const [regenState, setRegen] = useState<{
     topic: string;
@@ -502,9 +510,8 @@ export default function ChatView({
   const headerTitle = isTemporary
     ? tTemporary("title")
     : (topicDetail.data?.title ?? topicTitle ?? tChat("newTopic"));
-  const headerModel = findAvailableModel(models.data, pickedModel);
-  const headerSubtitle = headerModel
-    ? `${headerModel.modelId} · ${headerModel.configName}`
+  const headerSubtitle = pickedModelEntry
+    ? `${pickedModelEntry.modelId} · ${pickedModelEntry.configName}`
     : null;
 
   const poolEntry = acquireChat(chatId);
@@ -559,7 +566,7 @@ export default function ChatView({
         streamId: string;
       };
       latestRef.current.topicId = streamTopicId;
-      setCreatedTopicId(streamTopicId);
+      if (!topicId) setCreatedTopicId(streamTopicId);
       // The pool just moved the send's chat off its draft key.
       setDraftChatId("draft");
       pendingSendAttachments.current = null;
@@ -611,8 +618,9 @@ export default function ChatView({
     // the reason lives in the persisted row. Clearing the seed guard lets
     // the pool's finish-time invalidation replace it, so the live view
     // shows the same error a reload would instead of the generic
-    // fallback.
-    if (event.isError) {
+    // fallback. A guest reconnect may have seen only a direct generation's
+    // placeholder: its answer is submitted once, not streamed through the site.
+    if (event.isError || (guest && poolEntry.resumeInFlight)) {
       clearChatSeeded(poolEntry);
     }
     void queryClient.invalidateQueries({ queryKey: demoUsageKeys.all });
@@ -645,7 +653,7 @@ export default function ChatView({
     if (createdTopicId === undefined) {
       return;
     }
-    if (parseAssistantPath(pathname).topicId === createdTopicId) {
+    if (path.topicId === createdTopicId) {
       urlShownForCreatedTopic.current = createdTopicId;
       return;
     }
@@ -663,7 +671,7 @@ export default function ChatView({
     urlShownForCreatedTopic.current = null;
     setCreatedTopicId(undefined);
     setStreamId(null);
-  }, [pathname, createdTopicId]);
+  }, [path.topicId, createdTopicId]);
 
   // Same-route leave triggers may not change the pathname: drop a temporary
   // chat or an unannounced draft send (the pool finishes it in the background).
@@ -951,20 +959,16 @@ export default function ChatView({
       return;
     }
     const historyMessages = topicId ? (history.data?.messages ?? []) : [];
-    const lastAssistant = [...historyMessages]
-      .reverse()
-      .find(
-        (message) =>
-          message.role === "assistant" &&
-          message.metadata?.providerConfigId &&
-          message.metadata.modelId,
-      );
-    const fromHistory = topicId
-      ? pairFromIds(
-          lastAssistant?.metadata?.providerConfigId,
-          lastAssistant?.metadata?.modelId,
-        )
-      : null;
+    const last = historyMessages.findLast((message) =>
+      message.role === "assistant" &&
+      (guest || (message.metadata?.providerConfigId && message.metadata.modelId)),
+    )?.metadata;
+    const local = guest && last?.localModelId
+      ? models.data.find((model) => model.id === last.localModelId)
+      : undefined;
+    const fromHistory = local
+      ? pairFromIds(local.configId, local.modelId)
+      : pairFromIds(last?.providerConfigId, last?.modelId);
     const fromAssistant = resolvedAssistant
       ? pairFromIds(
           resolvedAssistant.defaultProviderConfigId,
@@ -990,6 +994,7 @@ export default function ChatView({
   }, [
     assistantDefaultModelId,
     assistantDefaultProviderConfigId,
+    guest,
     history.data?.messages,
     history.isPending,
     modelPreferences.data,
@@ -1003,25 +1008,11 @@ export default function ChatView({
   ]);
 
   useEffect(() => {
-    const selected = findAvailableModel(models.data, pickedModel);
-    if (!selected?.reasoning) {
-      if (reasoningEffort !== null) {
-        setReasoningEffort(null);
-      }
-      return;
-    }
-    if (
-      reasoningEffort !== null &&
-      !selected.reasoningOptions.includes(reasoningEffort)
-    ) {
+    if (reasoningEffort !== null &&
+      (!pickedModelEntry?.reasoning || !pickedModelEntry.reasoningOptions.includes(reasoningEffort))) {
       setReasoningEffort(null);
     }
-  }, [
-    models.data,
-    pickedModel,
-    reasoningEffort,
-    setReasoningEffort,
-  ]);
+  }, [pickedModelEntry, reasoningEffort, setReasoningEffort]);
 
   // A stream failure arrives as plain text — the sanitized provider detail the
   // server also persisted — so the transcript can show the real reason at once.
@@ -1142,11 +1133,15 @@ export default function ChatView({
     if (sameModelPick(pick, stored)) {
       return;
     }
+    const selected = findAvailableModel(models.data, pick);
+    if (guest && !selected) return;
     setAssistantDefault.mutate(
       {
         id: resolvedAssistantId,
         defaultProviderConfigId: pick.configId,
         defaultModelId: pick.modelId,
+        ...(guest && { localModel: selected?.provenance === "own"
+          ? { providerConfigId: pick.configId, modelId: pick.modelId } : null }),
       },
       {
         onError: (caught, variables) => {
@@ -1166,9 +1161,15 @@ export default function ChatView({
     );
   }
 
+  function refreshBrowserTitle(topicId: string) {
+    void queryClient.invalidateQueries({ queryKey: topicKeys.detail(userId, topicId) });
+    void queryClient.invalidateQueries({ queryKey: assistantKeys.all });
+  }
+
   async function handleStop() {
     if (regen) {
       if (regen.streamId) {
+        if (stopDirectTurn(regen.streamId)) return;
         try {
           await stopChatStream(regen.streamId);
         } catch {
@@ -1197,6 +1198,9 @@ export default function ChatView({
     // state is empty, so fall back to the task identity discovery handed us.
     const activeStreamId = effectiveStreamId ?? poolEntry.generationId;
     if (activeStreamId) {
+      // A direct turn must keep the POST subscription alive until its partial
+      // SDK response has been saved. The outer terminal chunk stops the UI.
+      if (stopDirectTurn(activeStreamId)) return;
       try {
         await stopChatStream(activeStreamId);
       } catch {
@@ -1323,25 +1327,28 @@ export default function ChatView({
       rememberPendingGenerationRequest({ requestId, userId });
     }
     let response: Response;
+    let local: LocalTurn | undefined;
     try {
+      const input = {
+        requestId,
+        providerConfigId: pick.configId,
+        modelId: pick.modelId,
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
+        searchMode,
+        ...(image ? { image } : {}),
+        ...(edit ? { edit: edit.message } : {}),
+        ...(temporaryKnowledge ? { temporaryKnowledge: true } : {}),
+        timeZone: localTimeZone(),
+      };
+      const prepared = guest
+        ? await prepareGuestTurn(input, selected, refreshBrowserTitle)
+        : { body: input, local: undefined };
+      local = prepared.local;
       response = await regenerateTopicMessage(
         topic,
-        // Edit submissions address the clicked (pre-edit) message in the
-        // path; the server appends the payload as the group's new selected
-        // version, then regenerates against it. `target.id` already carries
-        // the new version id used for local folding.
+        // The path addresses the old version, not the new edit id.
         edit?.requestMessageId ?? target.id,
-        {
-          requestId,
-          providerConfigId: pick.configId,
-          modelId: pick.modelId,
-          ...(effort === undefined ? {} : { reasoningEffort: effort }),
-          searchMode,
-          ...(image ? { image } : {}),
-          ...(edit ? { edit: edit.message } : {}),
-          ...(temporaryKnowledge ? { temporaryKnowledge: true } : {}),
-          timeZone: localTimeZone(),
-        },
+        prepared.body,
       );
     } catch (caught) {
       failStart(caught);
@@ -1373,6 +1380,7 @@ export default function ChatView({
     if (regenStopRequestedRef.current) {
       regenStopRequestedRef.current = false;
       if (regenStreamId) {
+        local = undefined;
         try {
           await stopChatStream(regenStreamId);
         } catch {
@@ -1404,7 +1412,9 @@ export default function ChatView({
         }),
       );
       const messageStream = readUIMessageStream<ChatUIMessage>({
-        stream: chunkStream,
+        stream: local && regenStreamId
+          ? withBrowserWork(chunkStream, local, regenStreamId)
+          : chunkStream,
       });
       for await (const next of messageStream) {
         setRegen({ topic, streamId: regenStreamId, streamingId: next.id });
@@ -1590,12 +1600,13 @@ export default function ChatView({
     setTranslating({ messageId: message.id, targetLang });
     let translation: string;
     try {
-      ({ translation } = await translateMessage({
-        messageId: message.id,
-        targetLang,
-        providerConfigId: pick.configId,
-        modelId: pick.modelId,
-      }));
+      const direct = guest
+        ? await auxiliaryModel("translation", pickedModelEntry)
+        : undefined;
+      const target = { messageId: message.id, targetLang };
+      ({ translation } = direct
+        ? await (await import("@/lib/demo/auxiliary")).directTranslation(direct, target)
+        : await translateMessage({ ...target, providerConfigId: pick.configId, modelId: pick.modelId }));
     } catch (caught) {
       setActionError(apiErrorMessage(caught, tErrors, "actions.translate"));
       return;
@@ -1729,10 +1740,18 @@ export default function ChatView({
     setActionError(null);
     setCompressing(true);
     try {
-      await compressTopic(activeTopicId, {
-        providerConfigId: pickedModel.configId,
-        modelId: pickedModel.modelId,
-      });
+      const direct = guest
+        ? await auxiliaryModel("compression", pickedModelEntry)
+        : undefined;
+      if (direct) {
+        const { directCompression } = await import("@/lib/demo/auxiliary");
+        await directCompression(direct, activeTopicId);
+      } else {
+        await compressTopic(activeTopicId, {
+          providerConfigId: pickedModel.configId,
+          modelId: pickedModel.modelId,
+        });
+      }
       // The boundary moved: refresh the detail query so the compression marker
       // renders after the new boundary message. History itself is untouched.
       // Awaited on purpose — clearing the in-flight shimmer first would leave a
@@ -1885,10 +1904,9 @@ export default function ChatView({
     const sendingTemporary = activeTopicId === undefined && draftTemporary;
     setDraft(draftKey, "");
     setQuote(draftKey, null);
-    const selected = findAvailableModel(models.data, pickedModel);
     const effort = imageMode
       ? undefined
-      : reasoningEffortRequestValue(selected, reasoningEffort);
+      : reasoningEffortRequestValue(pickedModelEntry, reasoningEffort);
     const searchMode = useComposerStore.getState().searchMode;
     // Only params the user actually set ride along, sanitized against the
     // selected model's capability table (stale picks from a previous image
@@ -1932,7 +1950,9 @@ export default function ChatView({
         ],
         metadata: { createdAt: new Date().toISOString() },
       },
-      { body },
+      guest
+        ? { metadata: new GuestSend(() => prepareGuestTurn(body, pickedModelEntry, refreshBrowserTitle)) }
+        : { body },
     );
     // A submit is one of the moments the authoritative task list is refreshed
     // (chat task §7): until the response's own `data-topic` arrives, discovery

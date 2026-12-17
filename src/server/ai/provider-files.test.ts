@@ -42,7 +42,7 @@ import { AISDKError, APICallError } from "ai";
 import {
   createFilesApi,
   type FilesApiProvider,
-} from "@/server/ai/provider-factory";
+} from "@/lib/ai/provider-factory";
 import { ensureProviderReference } from "@/server/ai/provider-files";
 import { files, providerConfigs } from "@/server/db/schema";
 

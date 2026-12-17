@@ -89,7 +89,7 @@ describe("SettingsNav", () => {
     );
   });
 
-  it("hides account, providers, and search tabs for demo guests", () => {
+  it("shows local provider and search settings but not account or users for demo guests", () => {
     renderWithIntl(
       <TooltipProvider>
         <SidebarProvider>
@@ -109,8 +109,8 @@ describe("SettingsNav", () => {
     expect(screen.getByRole("link", { name: "Files" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Account" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Providers" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Search" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Providers" })).toHaveAttribute("href", "/settings/providers");
+    expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/settings/search");
     expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
   });
 

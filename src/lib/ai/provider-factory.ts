@@ -1,15 +1,14 @@
-import "server-only";
-
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 
+import { providerFetch } from "@/lib/ai/provider-fetch";
 import type { ProviderApiFormat } from "@/lib/provider-format";
 import {
   withBuiltinWebSearch,
   type FetchFunction,
-} from "@/server/ai/builtin-search";
+} from "@/lib/ai/builtin-search";
 
 /** One provider config's endpoint, as needed to build an SDK provider. */
 export type ProviderEndpoint = {
@@ -28,6 +27,9 @@ export type ProviderEndpoint = {
 const FORMAT_SDK_PROVIDERS = {
   claude: (endpoint: ProviderEndpoint, fetchImpl?: FetchFunction) =>
     createAnthropic({
+      ...(typeof window === "undefined" ? {} : {
+        headers: { "anthropic-dangerous-direct-browser-access": "true" },
+      }),
       baseURL: endpoint.baseUrl,
       apiKey: endpoint.apiKey,
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
@@ -85,9 +87,10 @@ export function createLanguageModel(
   modelId: string,
   options?: { builtinSearch?: boolean; imageOutput?: boolean },
 ): LanguageModel {
+  const direct = typeof window !== "undefined" ? providerFetch : undefined;
   const fetchImpl = options?.builtinSearch
-    ? withBuiltinWebSearch(endpoint.apiFormat)
-    : undefined;
+    ? withBuiltinWebSearch(endpoint.apiFormat, direct)
+    : direct;
   return FORMAT_PROVIDERS[endpoint.apiFormat](
     endpoint,
     modelId,

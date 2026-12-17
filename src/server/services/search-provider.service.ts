@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, asc, eq, max } from "drizzle-orm";
 
+import type { SearchProviderCredential } from "@/lib/ai/search/providers";
 import { newId } from "@/lib/id";
 import type {
   ReorderSearchProvidersInput,
@@ -19,13 +20,6 @@ import { logger } from "@/server/logger";
 import { resolveOperatorId } from "@/server/services/operator.service";
 
 type SettingRow = typeof searchProviderSettings.$inferSelect;
-
-/** Decrypted credential for search execution. Never leaves the server. */
-export type SearchProviderCredential = {
-  provider: SearchProvider;
-  apiKey: string;
-  baseUrl: string | null;
-};
 
 function lastFour(value: string): string {
   return value.slice(-4);

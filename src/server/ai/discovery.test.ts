@@ -1,12 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppError } from "@/server/errors";
 
-import { fetchServedModelIds } from "./discovery";
+import { fetchServedModelIds } from "@/lib/ai/discovery";
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   globalThis.fetch = originalFetch;
 });
 
@@ -23,6 +24,24 @@ function jsonResponse(body: unknown): Response {
 }
 
 describe("fetchServedModelIds", () => {
+  it("keeps browser credentials off the site and forbids redirects and ambient cookies", async () => {
+    vi.stubGlobal("location", new URL("https://demo.test/"));
+    vi.stubGlobal("window", {});
+    const request = vi.fn<typeof fetch>(async () => jsonResponse({ data: [] }));
+    vi.stubGlobal("fetch", request);
+    const discover = (baseUrl: string) => fetchServedModelIds({ apiFormat: "claude", apiKey: "browser-secret", baseUrl });
+    await expect(discover("https://DEMO.test:443/v1")).rejects.toMatchObject({ messageKey: "provider.unreachable" });
+    await expect(discover("file:///tmp/models")).rejects.toMatchObject({ messageKey: "provider.unreachable" });
+    expect(request).not.toHaveBeenCalled();
+    await discover("https://provider.test/v1");
+    expect(request).toHaveBeenCalledExactlyOnceWith("https://provider.test/v1/models", expect.objectContaining({
+      credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    }));
+    const headers = new Headers(request.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("x-api-key")).toBe("browser-secret");
+    expect(headers.get("anthropic-dangerous-direct-browser-access")).toBe("true");
+  });
+
   describe("openai-compatible", () => {
     it("returns served model ids", async () => {
       globalThis.fetch = async (input, init) => {

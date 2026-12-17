@@ -4,7 +4,7 @@ import { APICallError, uploadFile } from "ai";
 import { eq, sql } from "drizzle-orm";
 
 import type { ProviderApiFormat } from "@/lib/provider-format";
-import type { FilesApiProvider } from "@/server/ai/provider-factory";
+import type { FilesApiProvider } from "@/lib/ai/provider-factory";
 import { getDb } from "@/server/db/client";
 import {
   files,

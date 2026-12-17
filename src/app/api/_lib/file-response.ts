@@ -53,6 +53,8 @@ export function baseHeaders(contentType: string, sizeBytes: number): Headers {
   headers.set("Content-Type", contentType);
   headers.set("Content-Length", String(sizeBytes));
   headers.set("Cache-Control", "private, max-age=3600");
+  // The browser's private cache survives a change of guest session.
+  headers.set("Vary", "Cookie");
   headers.set("X-Content-Type-Options", "nosniff");
   return headers;
 }
@@ -92,6 +94,7 @@ export async function presignedDownloadResponse(
     status: 302,
     headers: {
       Location: url,
+      Vary: "Cookie",
       "Cache-Control": options.cacheMaxAgeSec === 0 ? "private, no-store" : `private, max-age=${options.cacheMaxAgeSec}`,
     },
   });

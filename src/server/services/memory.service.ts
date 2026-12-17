@@ -9,7 +9,7 @@ import {
   type MemoryActivity, type MemoryChange, type MemoryEntry, type MemoryResult,
 } from "@/lib/schemas/memory";
 import { searchableText } from "@/lib/schemas/search";
-import { listLiveGenerations } from "@/server/ai/generation-registry";
+import { liveToolParts } from "@/server/ai/generation-registry";
 import type { Actor } from "@/server/auth/actor";
 import { getDb, type DbExecutor, type DbTransaction } from "@/server/db/client";
 import {
@@ -416,9 +416,7 @@ export function memoryActivity(topicId: string, messageId: string, actor: Actor,
     .where(and(eq(assistants.ownerId, actor.userId), eq(topics.id, topicId), eq(topics.temporary, false),
       eq(chatMessages.id, messageId), eq(chatMessages.role, "assistant"), eq(chatMessages.isSelected, true))).get();
   if (!answer) throw new AppError("NOT_FOUND", 404, "message.notFound");
-  const live = listLiveGenerations().find(({ state }) => state.userId === actor.userId &&
-    state.topicId === topicId && state.assistantMessageId === messageId);
-  const parts = live?.state.message.parts ?? uiPartsFromJson(answer.parts);
+  const parts = liveToolParts(actor.userId, topicId, messageId) ?? uiPartsFromJson(answer.parts);
   const ids = parts.flatMap((part) => {
     if (!isMemoryPart(part) || !("output" in part)) return [];
     const result = memoryResultSchema.safeParse(part.output).data;

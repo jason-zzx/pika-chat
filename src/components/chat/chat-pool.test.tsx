@@ -263,7 +263,7 @@ describe("chat pool module-level side effects", () => {
       });
     });
 
-    expect(bridge.onTopicAnnounced).toHaveBeenCalledWith("t1");
+    expect(bridge.onTopicAnnounced).toHaveBeenCalledWith(expect.objectContaining({ topicId: "t1" }));
     dispose();
   });
 

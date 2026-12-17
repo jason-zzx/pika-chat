@@ -3,9 +3,10 @@ import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
 import { pairOrNull } from "@/lib/schemas/model-preferences";
 import { compressTopicSchema } from "@/lib/schemas/topic";
 import { requireModelForActor } from "@/server/ai/require-model";
+import { z } from "zod";
 import { requireActor } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
-import { compressTopicHistory } from "@/server/services/compression.service";
+import { compressTopicHistory, prepareBrowserCompression, saveBrowserCompression } from "@/server/services/compression.service";
 import { resolveModelPreference } from "@/server/services/model-preferences.service";
 
 /**
@@ -17,6 +18,8 @@ export const POST = withErrorHandling(async (request, context) => {
   const actor = await requireActor(request.headers);
   const topicId = await requireParam(context, "id", "topic.notFound");
   const input = compressTopicSchema.parse(await request.json());
+
+  if (input.browser) return Response.json(await prepareBrowserCompression(topicId, actor));
 
   const pair =
     (await resolveModelPreference(actor, "compression")) ?? pairOrNull(input);
@@ -39,4 +42,12 @@ export const POST = withErrorHandling(async (request, context) => {
     summaryUpToMessageId: result.summaryUpToMessageId,
     compressedCount: result.compressedCount,
   });
+});
+
+export const PUT = withErrorHandling(async (request, context) => {
+  const actor = await requireActor(request.headers);
+  const topicId = await requireParam(context, "id", "topic.notFound");
+  const input = z.strictObject({ revision: z.string().length(64), summary: z.string().trim().min(1) }).parse(await request.json());
+  const result = await saveBrowserCompression(topicId, input, actor);
+  return Response.json({ summaryUpToMessageId: result.summaryUpToMessageId, compressedCount: result.compressedCount });
 });

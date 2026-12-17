@@ -17,7 +17,6 @@ import { useActiveGenerations } from "@/hooks/use-active-generations";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { assistantTopicHref } from "@/lib/assistant-path";
 import { truncateForHost } from "@/lib/truncate-for-host";
-import { listTopicMessages } from "@/lib/api/chat";
 import { getTopic, waitForTopicTitle } from "@/lib/api/topic";
 import type { TopicDetail } from "@/lib/schemas/topic";
 import {
@@ -38,9 +37,8 @@ import {
  * Wires the chat pool's module-level side effects to app services. The pool
  * itself is hook-free so its handlers keep working after every ChatView has
  * unmounted (a stream finishing while the user sits on a settings page still
- * invalidates the tree/history caches). Title generation no longer travels
- * through the browser: the server names the topic beside the answer, and the
- * bridge waits for that task before refreshing the tree.
+ * invalidates the tree/history caches). Only server-generated titles need
+ * a wait here; the browser refreshes its own titles after saving them.
  *
  * Everything account-owned here is keyed by the signed-in user id: the
  * QueryClient and the pool live for the whole document, so an unscoped key
@@ -80,21 +78,13 @@ export default function ChatPoolBridge() {
     }
     void queryClient.invalidateQueries({
       queryKey: chatKeys.history(userId, topicId),
+      refetchType: "all",
     });
     // The send may have auto-compressed the history server-side; refresh
     // the detail so the marker reflects the new boundary.
     void queryClient.invalidateQueries({
       queryKey: topicKeys.detail(userId, topicId),
     });
-    const query = queryClient
-      .getQueryCache()
-      .find({ queryKey: chatKeys.history(userId, topicId), exact: true });
-    if (query && !query.isActive()) {
-      void queryClient.query({
-        queryKey: chatKeys.history(userId, topicId),
-        queryFn: () => listTopicMessages(topicId),
-      });
-    }
   });
 
   const notifyReplyFinished = useStableCallback(
@@ -134,8 +124,9 @@ export default function ChatPoolBridge() {
 
   useEffect(() => {
     const dispose = configureChatPool({
-      onTopicAnnounced: (topicId) => {
+      onTopicAnnounced: ({ topicId, browserTitle }) => {
         void queryClient.invalidateQueries({ queryKey: assistantKeys.all });
+        if (browserTitle) return;
         // The server names the topic beside the answer; the tree refetch above
         // usually runs before that title lands, so wait for it. A topic the
         // cache already shows with a real title has no title task to wait on

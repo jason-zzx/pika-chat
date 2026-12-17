@@ -1,5 +1,3 @@
-import "server-only";
-
 /**
  * Minimal shape of the streamText chunks the timer cares about; the full
  * TextStreamPart union is intentionally not required so the timer stays

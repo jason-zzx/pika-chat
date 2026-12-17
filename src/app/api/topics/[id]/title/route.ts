@@ -1,6 +1,8 @@
 import { requireParam } from "@/app/api/_lib/route-params";
 import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
 import { waitForPostTurnTasks } from "@/server/ai/generation-runner";
+import { z } from "zod";
+import { titleTopicFromFirstMessage } from "@/server/services/title.service";
 import { requireActor } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
 import {
@@ -27,4 +29,12 @@ export const GET = withErrorHandling(async (request, context) => {
     throw new AppError("NOT_FOUND", 404, "topic.notFound");
   }
   return Response.json(topic);
+});
+
+// Result-only. Never resolves a site model, even on invalid/empty output.
+export const PATCH = withErrorHandling(async (request, context) => {
+  const actor = await requireActor(request.headers);
+  const topicId = await requireParam(context, "id", "topic.notFound");
+  const { title } = z.strictObject({ title: z.string().max(200) }).parse(await request.json());
+  return Response.json(await titleTopicFromFirstMessage({ topicId, browserResult: title }, actor));
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `chat_messages` ADD `local_model_id` text;

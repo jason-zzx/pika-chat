@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createReasoningTimer, withReasoningDurations } from "./reasoning-timer";
+import { createReasoningTimer, withReasoningDurations } from "@/lib/ai/reasoning-timer";
 
 function timerWithFakeClock() {
   let now = 1_000;

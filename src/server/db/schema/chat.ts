@@ -1,3 +1,4 @@
+import type { BrowserWork } from "@/lib/schemas/chat";
 import { sql } from "drizzle-orm";
 import {
   index,
@@ -31,6 +32,7 @@ export const chatMessages = sqliteTable(
       { onDelete: "set null" },
     ),
     modelId: text("model_id"),
+    localModelId: text("local_model_id"),
     reasoningMs: integer("reasoning_ms"),
     // Provider-reported usage/timing and finish reason. Nullable because rows
     // written before these columns (and user messages) have neither; history
@@ -72,8 +74,9 @@ export const chatMessages = sqliteTable(
 export type ChatGenerationInput = {
   assistantId: string;
   topicId: string;
-  providerConfigId: string;
-  modelId: string;
+  providerConfigId?: string;
+  modelId?: string;
+  browser?: BrowserWork;
   reasoningEffort?: string;
   searchMode?: "off" | "builtin" | "tool";
   image?: Record<string, string | number>;

@@ -1,13 +1,15 @@
 "use client";
 
 import { Chat } from "@ai-sdk/react";
-import { APICallError, DefaultChatTransport } from "ai";
+import { APICallError } from "ai";
+
+import { ChatTransport, stopDirectTurn } from "@/lib/demo/transport";
 
 import { newId } from "@/lib/id";
 import { stopChatStream } from "@/lib/api/chat";
 import { generationStreamUrl } from "@/lib/api/generation";
 import { deleteTopicBestEffort } from "@/lib/api/topic";
-import type { ChatUIMessage } from "@/lib/schemas/chat";
+import type { ChatDataParts, ChatUIMessage } from "@/lib/schemas/chat";
 import {
   markTopicStreaming,
   resetStreamingTopics,
@@ -103,7 +105,7 @@ export type PoolEntry = {
  */
 type ChatPoolBridge = {
   /** A send's topic is known: refresh the tree and pick up its title. */
-  onTopicAnnounced: (topicId: string) => void;
+  onTopicAnnounced: (topic: ChatDataParts["topic"]) => void;
   invalidateAfterFinish: (topicId: string | null) => void;
   /** A turn ended on its own (not stopped, not a dropped connection). */
   notifyReplyFinished: (topicId: string, isError: boolean) => void;
@@ -130,7 +132,7 @@ function syncGeneratingState(): void {
 }
 
 function createTransport(entry: PoolEntry) {
-  return new DefaultChatTransport<ChatUIMessage>({
+  return new ChatTransport({
     api: "/api/chat",
     prepareSendMessagesRequest: ({ messages, body }) => ({
       body: {
@@ -238,24 +240,21 @@ function createEntry(chatId: string): PoolEntry {
           entries.delete(key);
           entries.set(topicId, entry);
         }
-        if (entry.stopRequested) {
-          // Stopped before this announce: stop the turn by its now-known id,
-          // and abort the local stream before this chunk is written, so
-          // nothing of the turn renders. The refresh waits for the stop call,
-          // so it reads the stopped placeholder the server persisted (the
-          // local chat never received it); a failed stop still refreshes, and
-          // discovery then shows the turn if it kept running.
+        if (!entry.stopRequested) {
+          markTopicStreaming(topicId);
+        } else if (!stopDirectTurn(streamId)) {
+          // A direct turn keeps its subscription until the stopped answer is
+          // saved. For a site turn, abort locally now and refresh after Stop
+          // settles, when discovery can see whether the turn is still active.
           void entry.chat.stop();
           const refresh = () => {
             entry.seededFor = null;
             bridge?.invalidateAfterFinish(topicId);
           };
           void stopChatStream(streamId).then(refresh, refresh);
-        } else {
-          markTopicStreaming(topicId);
         }
         if (!entry.temporary) {
-          bridge?.onTopicAnnounced(topicId);
+          bridge?.onTopicAnnounced(part.data);
         }
       }
       entry.view?.onData(part);
@@ -264,11 +263,9 @@ function createEntry(chatId: string): PoolEntry {
       if (entry.discarded) {
         return;
       }
-      // `generationId` is set once `data-topic` arrived: a stop deferred to
-      // that announce refreshes after its stop call (see onData), not now,
-      // when discovery could still list the turn as running.
       const stoppedOnAnnounce =
         entry.stopRequested && entry.generationId !== null;
+      const direct = !!event.message?.metadata?.localModelId;
       entry.stopRequested = false;
       entry.sendActive = false;
       // The SDK calls onError AND onFinish for a response-body disconnect.
@@ -279,19 +276,15 @@ function createEntry(chatId: string): PoolEntry {
       if (entry.topicId) {
         unmarkTopicStreaming(entry.topicId);
       }
-      if (stoppedOnAnnounce) {
-        // Lets the first history arrival seed the persisted turn: a new
-        // topic's history query only starts at the announce.
-        entry.seededFor = null;
-      } else {
-        // The server persists in its own onEnd before the response closes,
-        // so by now a refetch returns the persisted row (including its error
-        // detail for a failed turn).
-        bridge?.invalidateAfterFinish(entry.topicId);
-      }
+      // Reseed stopped placeholders and reconcile direct previews with the
+      // saved outcome and server-issued tool cards. Only a deferred site stop
+      // has a separate Stop call responsible for the refresh.
+      if (stoppedOnAnnounce || direct) entry.seededFor = null;
+      if (!stoppedOnAnnounce || direct) bridge?.invalidateAfterFinish(entry.topicId);
       if (
         entry.topicId &&
         !entry.temporary &&
+        !stoppedOnAnnounce &&
         !event.isAbort &&
         !event.isDisconnect
       ) {

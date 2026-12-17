@@ -5,9 +5,9 @@ import { z } from "zod";
 import { chatStoredPartSchema, type ChatUIMessage } from "@/lib/schemas/chat";
 import { learnMemorySchema } from "@/lib/schemas/memory";
 import { applyChunk, createLiveStreamState, persistableParts, resumePrefixChunks } from "./generation-stream";
-import { withMemoryFallback, projectMemoryStream } from "./memory-stream";
-import { createLanguageModel } from "./provider-factory";
-import { FORCED_STEP_DIRECTIVE, toolTurnStepSettings } from "./search/tool";
+import { withMemoryFallback, projectMemoryStream } from "@/lib/ai/memory-stream";
+import { createLanguageModel } from "@/lib/ai/provider-factory";
+import { FORCED_STEP_DIRECTIVE, toolTurnStepSettings } from "@/lib/ai/search/tool";
 import { startFakeProvider, drainStream, waitFor } from "@/test-utils/generation-harness";
 
 const provider = await startFakeProvider();

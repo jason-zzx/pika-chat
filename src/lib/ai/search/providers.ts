@@ -1,14 +1,17 @@
-import "server-only";
-
 import { z } from "zod";
 
+import { providerFetch } from "@/lib/ai/provider-fetch";
 import {
   FETCH_CONTENT_LIMIT,
   type FetchPageResult,
   type SearchWebResult,
 } from "@/lib/schemas/search-provider";
 import type { SearchProvider } from "@/lib/schemas/search-provider";
-import type { SearchProviderCredential } from "@/server/services/search-provider.service";
+export type SearchProviderCredential = {
+  provider: SearchProvider;
+  apiKey: string;
+  baseUrl: string | null;
+};
 
 const SEARCH_TIMEOUT_MS = 10_000;
 const MAX_RESULTS = 5;
@@ -28,20 +31,6 @@ const DEFAULT_BASE_URLS: Record<SearchProvider, string> = {
 
 export type SearchAdapter = (query: string) => Promise<SearchWebResult[]>;
 export type FetchAdapter = (url: string) => Promise<FetchPageResult>;
-
-/** Providers with a URL-fetch capability; brave is excluded (its LLM Context
- * endpoint is query-driven and cannot target a specific URL) — R11. */
-export const FETCH_CAPABLE_PROVIDERS = [
-  "tavily",
-  "exa",
-  "firecrawl",
-] as const satisfies readonly SearchProvider[];
-
-export function isFetchCapable(provider: SearchProvider): boolean {
-  return (FETCH_CAPABLE_PROVIDERS as readonly SearchProvider[]).includes(
-    provider,
-  );
-}
 
 function endpoint(credential: SearchProviderCredential, path: string): string {
   const base = (credential.baseUrl ?? DEFAULT_BASE_URLS[credential.provider])
@@ -68,7 +57,7 @@ async function fetchJson(
   const timeout = AbortSignal.timeout(SEARCH_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await providerFetch(url, {
       ...init,
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
@@ -500,6 +489,10 @@ const ADAPTER_FETCH: Partial<
   exa: fetchExa,
   firecrawl: fetchFirecrawl,
 };
+
+export function hasFetchPage(credentials: readonly SearchProviderCredential[]) {
+  return credentials.some(({ provider }) => ADAPTER_FETCH[provider] !== undefined);
+}
 
 /** Returns null for providers without a URL-fetch capability (brave). */
 export function createFetchAdapter(

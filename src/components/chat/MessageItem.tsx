@@ -924,9 +924,9 @@ function MessageItem({
           </p>
         )
       ) : null}
-      {modelId ? (
+      {modelId || usage?.outputTokens !== undefined ? (
         <div className="flex w-full items-center gap-2 text-[13px] text-muted-foreground md:text-xs">
-          <span className="truncate">{modelId}</span>
+          {modelId ? <span className="truncate">{modelId}</span> : null}
           {usage ? <MessageUsage usage={usage} /> : null}
         </div>
       ) : null}

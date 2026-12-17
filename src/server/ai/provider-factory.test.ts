@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createLanguageModel } from "./provider-factory";
+import { createLanguageModel } from "@/lib/ai/provider-factory";
 
 type SdkOptions = {
   name?: string;

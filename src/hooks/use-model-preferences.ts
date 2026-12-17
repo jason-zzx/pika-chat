@@ -6,6 +6,8 @@ import {
   getModelPreferences,
   updateModelPreferences,
 } from "@/lib/api/account";
+import { useIsGuest } from "@/hooks/use-is-guest";
+import { readPreferences, savePreferences } from "@/lib/demo/store";
 import type { ModelPreferences } from "@/lib/schemas/model-preferences";
 
 export const modelPreferencesKeys = {
@@ -14,9 +16,15 @@ export const modelPreferencesKeys = {
 
 /** The signed-in user's default model preferences (server state, Query). */
 export function useModelPreferences() {
+  const guest = useIsGuest();
   return useQuery({
     queryKey: modelPreferencesKeys.all,
-    queryFn: getModelPreferences,
+    queryFn: guest ? async () => {
+      const saved = await readPreferences();
+      if (saved) return saved;
+      const { chat } = await getModelPreferences();
+      return savePreferences({ chat });
+    } : getModelPreferences,
   });
 }
 
@@ -25,8 +33,9 @@ export function useModelPreferences() {
  * server response. */
 export function useUpdateModelPreferences() {
   const queryClient = useQueryClient();
+  const guest = useIsGuest();
   return useMutation({
-    mutationFn: updateModelPreferences,
+    mutationFn: guest ? savePreferences : updateModelPreferences,
     onMutate: async (next) => {
       await queryClient.cancelQueries({ queryKey: modelPreferencesKeys.all });
       const previous = queryClient.getQueryData<ModelPreferences>(

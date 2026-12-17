@@ -4,8 +4,9 @@ import { useTranslations } from "next-intl";
 import { useState, type SubmitEvent } from "react";
 
 import ModelPicker from "@/components/chat/ModelPicker";
-import { pairFromIds, sameModelPick } from "@/components/chat/model-pick";
+import { findAvailableModel, pairFromIds, sameModelPick } from "@/components/chat/model-pick";
 import { useAvailableModels } from "@/components/provider/use-available-models";
+import { useIsGuest } from "@/hooks/use-is-guest";
 import { useModelPreferences } from "@/hooks/use-model-preferences";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,6 +51,7 @@ export default function AssistantEditorDialog({
 }: AssistantEditorDialogProps) {
   const t = useTranslations("Assistant");
   const tErrors = useTranslations("Errors");
+  const guest = useIsGuest();
   const isEdit = assistant !== null;
   const models = useAvailableModels();
   const modelPreferences = useModelPreferences();
@@ -101,13 +103,23 @@ export default function AssistantEditorDialog({
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    const saveModel = !guest || !isEdit || !sameModelPick(pair, modelValue);
+    const selected = guest && saveModel ? findAvailableModel(models.data, modelValue) : undefined;
+    if (guest && saveModel && modelValue && !selected) {
+      setError(tErrors("model.notAvailable"));
+      return;
+    }
+    const localModel = selected?.provenance === "own"
+      ? { providerConfigId: selected.configId, modelId: selected.modelId } : null;
     const trimmedPrompt = systemPrompt.trim();
     const input: CreateAssistantInput = {
       name: name.trim(),
       icon: icon.trim(),
       systemPrompt: trimmedPrompt.length > 0 ? trimmedPrompt : null,
-      defaultProviderConfigId: modelValue?.configId ?? null,
-      defaultModelId: modelValue?.modelId ?? null,
+      ...(saveModel && {
+        defaultProviderConfigId: localModel ? null : modelValue?.configId ?? null,
+        defaultModelId: localModel ? null : modelValue?.modelId ?? null,
+      }),
       temperature: optionalNumber(temperature),
       topP: optionalNumber(topP),
       contextMessageLimit: optionalNumber(contextMessageLimit),
@@ -115,9 +127,9 @@ export default function AssistantEditorDialog({
     setError(null);
     try {
       if (isEdit) {
-        await update.mutateAsync({ id: assistant.id, input });
+        await update.mutateAsync({ id: assistant.id, input, ...(guest && saveModel && { localModel }) });
       } else {
-        await create.mutateAsync(input);
+        await create.mutateAsync({ ...input, ...(guest && { localModel }) });
       }
       onOpenChange(false);
     } catch (caught) {

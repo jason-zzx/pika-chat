@@ -5,7 +5,7 @@ import { and, eq, lte } from "drizzle-orm";
 import { newId } from "@/lib/id";
 import { loadProviderEndpoint } from "@/server/ai/chat-model";
 import { parseProviderFileReference } from "@/server/ai/provider-files";
-import type { ProviderEndpoint } from "@/server/ai/provider-factory";
+import type { ProviderEndpoint } from "@/lib/ai/provider-factory";
 import { getDb } from "@/server/db/client";
 import {
   providerFileDeleteRetries,
