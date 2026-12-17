@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 69
-- **Last Active**: 2026-12-16
+- **Total Sessions**: 70
+- **Last Active**: 2026-12-17
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1835 | Active |
+| `journal-1.md` | ~1858 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 70 | 2026-12-17 | Demo 访客本地供应商直连与默认模型设置 | `834aea2`, `c2936fb` | `main` |
 | 69 | 2026-12-16 | 助手级长期记忆：跨期验收与总任务归档 | `eaff35e` | `main` |
 | 68 | 2026-12-16 | 助手级长期记忆五期：检索策略优化与效果验证 | `a61358d` | `main` |
 | 67 | 2026-12-15 | 助手级长期记忆四期：检索质量评估与增强决策 | `8ccb807` | `main` |

@@ -1833,3 +1833,26 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 70: Demo 访客本地供应商直连与默认模型设置
+<!-- trellis-session: v=2 fp=0c905b46e2c2b04a -->
+
+**Date**: 2026-12-17
+**Task**: Demo 访客本地供应商直连与默认模型设置
+**Branch**: `main`
+
+### Summary
+
+支持浏览器保存并直连模型和搜索供应商，开放四项默认偏好。站点按消息版本保留模型名，直连调用不扣对应站点额度。验收覆盖搜索混用、停止与断开、附件隔离、记忆、知识库和生图。全量测试 2359 项通过，最终精简后 331 项定向测试通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `834aea2` | feat(demo): support browser-direct model and search providers for guests |
+| `c2936fb` | docs(trellis): document demo browser-direct providers and acceptance results |
+
+### Status
+
+[OK] **Completed**
