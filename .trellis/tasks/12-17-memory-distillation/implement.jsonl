@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/index.md","reason":"服务端分层、HTTP 与数据所有权。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"现有记忆授权、事务、工具传输和撤销契约；旧逐字和步骤规则的变更见任务设计。"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"冻结快照、流式执行和终态恢复。"}
+{"file":".trellis/spec/frontend/index.md","reason":"客户端分层与记忆卡片展示。"}

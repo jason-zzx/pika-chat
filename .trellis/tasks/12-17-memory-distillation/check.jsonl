@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"对照保留的授权、并发、撤销、工具降级和隐私保证。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"真实 SQLite 和流式集成验证。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"记忆卡片交互和状态显示检查。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"核对服务端与浏览器工具协议、回执与卡片一致性。"}
