@@ -5,7 +5,7 @@ import { tool, type ToolExecutionOptions, type ToolSet } from "ai";
 import { newId } from "@/lib/id";
 import { type KnowledgeAnchor } from "@/lib/schemas/knowledge";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
-import { type MemoryChange } from "@/lib/schemas/memory";
+import { memoryAlias, type MemoryChange } from "@/lib/schemas/memory";
 import { searchableText } from "@/lib/schemas/search";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { estimateMessagesTokens, HISTORY_COMPRESSION_RATIO } from "@/server/services/compression.service";
@@ -126,7 +126,7 @@ export function planChatTools(options: {
     - buildChatInstructions(base).length - 320;
   const memories = [];
   for (const entry of input.memorySnapshot ?? []) {
-    const cost = JSON.stringify({ id: entry.id, content: entry.content }).length + 1;
+    const cost = JSON.stringify({ [memoryAlias(memories.length)]: entry.content }).length;
     if (cost > available) continue;
     memories.push(entry);
     available -= cost;
@@ -172,11 +172,14 @@ export function planChatTools(options: {
     Object.assign(tools, buildKnowledgeTools(input.assistantId, actor, spend, () => privateEnabled));
   }
   if (writable) {
-    const visible = new Set(memories.map(({ id }) => id));
+    const aliases = new Map(memories.map(({ id }, index) => [memoryAlias(index), id]));
+    const visible = new Set(aliases.values());
     const execute = (change: MemoryChange, { toolCallId, abortSignal }: ToolExecutionOptions<unknown>) => {
       // A compatibility fallback can remove private tools outside activeTools.
       if (!firstStep || !privateEnabled || abortSignal?.aborted) return { status: "denied" };
-      return changeMemory(options.generationId, toolCallId, change, visible, actor, writable);
+      // An unknown alias leaves no visible target, which changeMemory denies.
+      const memoryId = change.memoryId && aliases.get(change.memoryId);
+      return changeMemory(options.generationId, toolCallId, { ...change, memoryId }, visible, actor, writable);
     };
     if (writable === "proactive") {
       tools.learnMemory = tool({

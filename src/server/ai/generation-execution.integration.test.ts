@@ -1558,7 +1558,7 @@ describe("generation execution: assistant memory", () => {
     expect(saved.source?.messageId).toBe(edit.id);
 
     provider.reset();
-    const update = { action: "update", memoryId: saved.id, content: "Bun" };
+    const update = { action: "update", memoryId: "m1", content: "Bun" };
     provider.steps = [[{ name: "learnMemory", arguments: JSON.stringify(update) }]];
     const input = sendRequest({ assistantId, text: "我已经全面换成 Bun，不再用 pnpm" });
     const corrected = await complete(await prepareSendTurn(input, actor), actor);
@@ -1662,7 +1662,7 @@ describe("generation execution: assistant memory", () => {
     provider.reset();
     const edit = sendRequest({ assistantId, topicId, text: "改记为 yarn" }).request.message;
     provider.steps = [[{ name: "changeMemory", arguments: JSON.stringify({
-      action: "update", memoryId: saved.id, content: "yarn",
+      action: "update", memoryId: "m1", content: "yarn",
     }) }]];
     const edited = await start(await prepareRegenerateTurn({ ...regen, request: { ...regen.request, edit } }, actor), actor);
     await drainStream(subscribeToGeneration(edited.entry).getReader());
@@ -1697,13 +1697,15 @@ describe("generation execution: assistant memory", () => {
     const request = sendRequest({ assistantId, topicId, text: "把我的测试代号这条记忆改成松塔-842。" });
     const messageId = request.request.message.id;
     const content = "我的测试代号是松塔-842";
-    const update = { name: "changeMemory", arguments: JSON.stringify({ action: "update", memoryId: saved.id, content }) };
+    const update = { name: "changeMemory", arguments: JSON.stringify({ action: "update", memoryId: "m1", content }) };
     provider.steps = [[update]];
     const { entry, answer } = await start(await prepareSendTurn(request, actor), actor);
     const chunks = await drainStream(subscribeToGeneration(entry).getReader());
     const tool = provider.calls[0]?.tools?.find((t) => t.function.name === "changeMemory");
     expect(tool).toHaveProperty("function.parameters.properties.content");
     expect(tool).not.toHaveProperty("function.parameters.properties.instruction");
+    expect(provider.calls[0]?.messages?.[0]?.content).toContain(JSON.stringify({ m1: original }));
+    expect(provider.calls[0]?.messages?.[0]?.content).not.toContain(saved.id);
     expect(JSON.stringify(chunks)).not.toContain("松塔");
     expect(listMemories(assistantId, actor)).toMatchObject([{ id: saved.id, version: 2, content, source: { messageId } }]);
     const [receipt] = memoryActivity(topicId, answer, actor).changes;

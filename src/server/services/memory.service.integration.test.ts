@@ -572,8 +572,8 @@ it("fills exactly the serialized allowance without evicting explicit memories or
     expect((await turn(`Remember ${content}`)).run({ action: "add", content }).status).toBe("changed");
   }
   const original = list();
-  const pairs = original.map(({ id, content }) => ({ id, content }));
-  const room = MEMORY_CONTEXT_CHARS - JSON.stringify([...pairs, { id: newId(), content: "" }]).length;
+  const pairs = Object.fromEntries(original.map(({ content }, i) => [`m${i + 1}`, content]));
+  const room = MEMORY_CONTEXT_CHARS - JSON.stringify({ ...pairs, m8: "" }).length;
   const fits = "I prefer ".padEnd(room, "y");
   const extra = `${fits}z`;
   const request = await turn(extra);

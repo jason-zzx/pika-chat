@@ -346,6 +346,8 @@
       "manage": "Manage memories",
       "description": "Only this assistant uses these memories. Deleting a chat won’t erase them.",
       "emptyList": "No memories yet. Share a lasting preference or ask this assistant to remember something.",
+      "usage": "{percent}% of memory used",
+      "noSpace": "Shorten or delete an existing memory to make room for a new one.",
       "edit": "Edit memory",
       "deleteTitle": "Delete this memory?",
       "deleteHint": "The original chat will still be searchable.",

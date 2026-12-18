@@ -43,6 +43,7 @@ it("edits the observed version and deletes only the refreshed entry", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Edit memory" }));
   const content = await screen.findByRole("textbox", { name: "Edit memory" });
   expect(content).toHaveValue("npm");
+  expect(screen.getByText("<1% of memory used")).toBeInTheDocument();
   fireEvent.change(content, { target: { value: "pnpm" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("pnpm", { selector: "p" })).toBeVisible();
@@ -53,6 +54,7 @@ it("edits the observed version and deletes only the refreshed entry", async () =
   expect(await screen.findByText(/Related chats are still saved/)).toBeVisible();
   expect(mutateMemory).toHaveBeenLastCalledWith("a", { id: "m", version: 2 });
   expect(screen.getByText(/No memories yet/)).toBeVisible();
+  expect(screen.getByText("0% of memory used")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Memory" })).toHaveFocus());
 });

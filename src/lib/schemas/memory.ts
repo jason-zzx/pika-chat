@@ -34,6 +34,14 @@ export type MemorySource = z.infer<typeof memorySourceSchema>;
 export const MEMORY_CONTENT_LIMIT = 500;
 export const MEMORY_CONTEXT_CHARS = 4_000;
 
+export function memoryAlias(index: number) {
+  return `m${index + 1}`;
+}
+
+export function serializeMemories(entries: readonly { content: string }[]) {
+  return JSON.stringify(Object.fromEntries(entries.map(({ content }, i) => [memoryAlias(i), content])));
+}
+
 const content = z.string().trim().min(1).max(MEMORY_CONTENT_LIMIT).regex(/^[^\0]+$/);
 export const memoryVersionSchema = z.object({ version: z.number().int().positive() });
 export const editMemorySchema = memoryVersionSchema.extend({ content });

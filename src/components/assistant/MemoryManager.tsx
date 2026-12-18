@@ -15,7 +15,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { SharedTooltip } from "@/components/ui/tooltip";
 import { useMemories, useMemoryMutation } from "@/hooks/use-memories";
 import { apiErrorMessage } from "@/lib/api/error-message";
-import { MEMORY_CONTENT_LIMIT, type memoryListSchema } from "@/lib/schemas/memory";
+import {
+  MEMORY_CONTENT_LIMIT, MEMORY_CONTEXT_CHARS, serializeMemories, type memoryListSchema,
+} from "@/lib/schemas/memory";
 
 type MemoryListEntry = z.infer<typeof memoryListSchema>[number];
 type ManagerProps = { assistantId: string; onNavigate: () => void };
@@ -60,6 +62,8 @@ function Entries({ assistantId, onNavigate }: ManagerProps) {
       </div>
     );
   }
+  const used = list.data?.length ? serializeMemories(list.data).length : 0;
+  const percent = used * 100 / MEMORY_CONTEXT_CHARS;
   const editSource = selection?.entry.source;
   const actions = [
     { label: t("edit"), Icon: PencilIcon, deleting: false },
@@ -67,6 +71,21 @@ function Entries({ assistantId, onNavigate }: ManagerProps) {
   ];
   return (
     <>
+      {list.data ? (
+        <div className="shrink-0 space-y-2 px-5 pt-4 text-sm text-muted-foreground sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="tabular-nums">
+              {t("usage", { percent: percent > 0 && percent < 1 ? "<1" : Math.floor(percent) })}
+            </span>
+            <div aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+            </div>
+          </div>
+          {serializeMemories([...list.data, { content: "x" }]).length > MEMORY_CONTEXT_CHARS ? (
+            <p role="status" className="text-destructive">{t("noSpace")}</p>
+          ) : null}
+        </div>
+      ) : null}
       {deleted ? <p role="status" className="px-5 pt-4 sm:px-6">{t("deleted")}</p> : null}
       {!list.data?.length ? (
         <p role="status" className="m-auto px-5 text-center text-muted-foreground">

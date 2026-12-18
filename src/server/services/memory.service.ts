@@ -5,7 +5,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "dri
 import { newId } from "@/lib/id";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import {
-  MEMORY_CONTENT_LIMIT, MEMORY_CONTEXT_CHARS, isMemoryPart, memoryResultSchema,
+  MEMORY_CONTENT_LIMIT, MEMORY_CONTEXT_CHARS, isMemoryPart, memoryResultSchema, serializeMemories,
   type MemoryActivity, type MemoryChange, type MemoryEntry, type MemoryResult,
 } from "@/lib/schemas/memory";
 import { searchableText } from "@/lib/schemas/search";
@@ -94,8 +94,7 @@ function writeMemory(tx: DbTransaction, actor: Actor, input: {
     if (rows.some((row) => row.content === content || (key && usageKey(row.content) === key))) {
       throw new AppError("CONFLICT", 409, "memory.duplicate");
     }
-    const next = rows.filter((row) => row.id !== id).map(({ id, content }) => ({ id, content }));
-    if (JSON.stringify([...next, { id, content }]).length > MEMORY_CONTEXT_CHARS) {
+    if (serializeMemories([...rows.filter((row) => row.id !== id), { content }]).length > MEMORY_CONTEXT_CHARS) {
       throw new AppError("CONFLICT", 409, "memory.full");
     }
     const values = { content, version, sourceMessageId, updatedAt: now };
