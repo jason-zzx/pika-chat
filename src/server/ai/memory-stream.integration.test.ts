@@ -3,7 +3,7 @@ import { afterAll, beforeEach, expect, it } from "vitest";
 import { z } from "zod";
 
 import { chatStoredPartSchema, type ChatUIMessage } from "@/lib/schemas/chat";
-import { learnMemorySchema } from "@/lib/schemas/memory";
+import { privateDefinitions } from "@/lib/ai/private-tools";
 import { applyChunk, createLiveStreamState, persistableParts, resumePrefixChunks } from "./generation-stream";
 import { withMemoryFallback, projectMemoryStream } from "@/lib/ai/memory-stream";
 import { createLanguageModel } from "@/lib/ai/provider-factory";
@@ -30,8 +30,9 @@ async function run(options: { builtin?: boolean; web?: boolean; signal?: AbortSi
       model: { filename: "PRIVATE-FILE", text: `PRIVATE-BODY-${query}` } }),
   });
   const learnMemory = tool({
-    inputSchema: learnMemorySchema,
-    execute: ({ action }) => ({ status: "changed", action, changeId: "receipt", previous: "PRIVATE-OLD" }),
+    ...privateDefinitions.learnMemory,
+    execute: ({ action }: z.infer<typeof privateDefinitions.learnMemory.inputSchema>) =>
+      ({ status: "changed", action, changeId: "receipt", proactive: false, previous: "PRIVATE-OLD" }),
   });
   const tools: ToolSet = {
     searchHistory, learnMemory, ...(options.web ? { searchWeb: searchHistory } : {}), ...(options.knowledge ? { searchKnowledge } : {}),
@@ -106,7 +107,8 @@ it("projects only complete queries from parallel private calls, never results or
   expect(JSON.stringify(chunks)).not.toContain("PRIVATE-");
   expect(JSON.stringify(chunks)).toContain("source-id");
   expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-BODY-CARD-KEYWORD");
-  expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-OLD");
+  expect(JSON.stringify(provider.calls[1])).not.toMatch(/PRIVATE-OLD|receipt|proactive/);
+  expect(chunks).toContainEqual({ type: "tool-input-available", toolName: "changeMemory", toolCallId: "call-4", input: {} });
   expect(chunks).toContainEqual(expect.objectContaining({ type: "tool-output-available", output: {
     status: "changed", action: "add", changeId: "receipt",
   } }));
@@ -146,6 +148,9 @@ it("strips dates, invalid inputs and non-search arguments even when steps recycl
     await writer.write({ type: "tool-input-start", toolCallId, toolName });
     await writer.write({ type: "tool-input-delta", toolCallId, inputTextDelta: '{"query":"PRIVATE-partial' });
     await writer.write({ type: "tool-input-available", toolCallId, toolName, input });
+    if (toolName === "changeMemory" || toolName === "learnMemory") {
+      await writer.write({ type: "tool-output-available", toolCallId, output: { status: "denied" } });
+    }
   }
   await writer.close();
   const state = createLiveStreamState({ generationId: "g", assistantMessageId: "a", userId: "u", topicId: "t" });
@@ -160,6 +165,35 @@ it("strips dates, invalid inputs and non-search arguments even when steps recycl
     expect(chatStoredPartSchema.parse({ type, toolCallId, state: "input-streaming", input: { query: "partial" } }))
       .toMatchObject({ input: {} });
   }
+});
+
+it("never exposes unconfirmed write failures, even before execution or when the tool throws", async () => {
+  const stream = projectMemoryStream();
+  const result = drainStream(stream.readable.getReader());
+  const writer = stream.writable.getWriter();
+  const toolName = "changeMemory";
+  await writer.write({ type: "start-step" });
+  for (const toolCallId of ["invalid", "threw", "early"]) {
+    await writer.write({ type: "tool-input-start", toolCallId, toolName });
+    if (toolCallId === "invalid") {
+      await writer.write({ type: "tool-input-error", toolCallId, toolName, input: { content: "PRIVATE" }, errorText: "PRIVATE" });
+    } else {
+      await writer.write({ type: "tool-input-available", toolCallId, toolName, input: { content: "PRIVATE" } });
+      if (toolCallId === "threw") await writer.write({ type: "tool-output-error", toolCallId, errorText: "PRIVATE" });
+      else await writer.write({ type: "tool-output-available", toolCallId, output: { status: "denied" } });
+    }
+  }
+  await writer.close();
+  const chunks = await result;
+  const state = createLiveStreamState({ generationId: "g", assistantMessageId: "a", userId: "u", topicId: "t" });
+  for (const chunk of chunks) applyChunk(state, chunk);
+  const parts = persistableParts(state).filter((part) => "toolCallId" in part);
+  expect(parts).toMatchObject([
+    { type: "tool-learnMemory", state: "output-error", errorText: "failed" },
+    { type: "tool-learnMemory", state: "output-error", errorText: "failed" },
+    { type: "tool-learnMemory", output: { status: "denied" } },
+  ]);
+  expect(JSON.stringify([chunks, parts, resumePrefixChunks(state)])).not.toMatch(/PRIVATE|changeMemory|proactive/);
 });
 
 it("forces a text step even when all prior steps used only private tools", async () => {

@@ -6,14 +6,13 @@ import { newId } from "@/lib/id";
 import { type KnowledgeAnchor } from "@/lib/schemas/knowledge";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { memoryAlias, type MemoryChange } from "@/lib/schemas/memory";
-import { searchableText } from "@/lib/schemas/search";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { estimateMessagesTokens, HISTORY_COMPRESSION_RATIO } from "@/server/services/compression.service";
 import type { GenerationRow } from "@/server/services/generation.service";
 import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
-import { changeMemory, memoryWriteIntent } from "@/server/services/memory.service";
+import { changeMemory } from "@/server/services/memory.service";
 import { buildChatInstructions } from "./instructions";
-import { privateDefinitions, toModelOutput } from "@/lib/ai/private-tools";
+import { privateDefinitions } from "@/lib/ai/private-tools";
 import type { Actor } from "@/server/auth/actor";
 import { readHistory, searchHistory, type HistoryScope } from "@/server/services/history-search.service";
 
@@ -79,7 +78,6 @@ function buildKnowledgeTools(assistantId: string, actor: Actor, spend: Spend, en
         }
         return { status, anchors, model };
       },
-      toModelOutput,
     }),
     readKnowledge: tool({
       ...privateDefinitions.readKnowledge,
@@ -94,7 +92,6 @@ function buildKnowledgeTools(assistantId: string, actor: Actor, spend: Spend, en
         if (!spend(model)) return { status: "budget" };
         return { status: "found", anchors: [anchor], model };
       },
-      toModelOutput,
     }),
   };
 }
@@ -103,7 +100,10 @@ function buildKnowledgeTools(assistantId: string, actor: Actor, spend: Spend, en
 // result text. The usual history threshold leaves the remaining 20% for output.
 const HISTORY_OVERHEAD_CHARS = 3200;
 const KNOWLEDGE_OVERHEAD_CHARS = 2200;
-const LEARN_OVERHEAD_CHARS = 1500;
+// Serialized definitions + instructions above the read-only tier: 1197
+// characters for changeMemory alone, 2123 with learnMemory as well.
+const EXPLICIT_OVERHEAD_CHARS = 1200;
+const BOTH_WRITES_OVERHEAD_CHARS = 2200;
 
 export function planChatTools(options: {
   actor: Actor;
@@ -135,14 +135,13 @@ export function planChatTools(options: {
   if (historyTools) available -= HISTORY_OVERHEAD_CHARS;
   const knowledgeTools = input.knowledgeEnabled === true && available > KNOWLEDGE_OVERHEAD_CHARS;
   if (knowledgeTools) available -= KNOWLEDGE_OVERHEAD_CHARS;
-  const intent = userMessage?.role === "user" ? memoryWriteIntent(searchableText(userMessage.parts)) : undefined;
-  const kind = historyTools && options.kind !== "regenerate" && userMessage?.id === input.userMessageId
-    ? intent?.kind : undefined;
-  // A trimmed snapshot cannot rule out a duplicate or conflicting fact.
-  const proactive = kind === "proactive" && input.memoryRevision !== undefined &&
-    memories.length === input.memorySnapshot?.length && available > LEARN_OVERHEAD_CHARS;
-  const writable = kind === "explicit" || proactive ? kind : false;
-  if (proactive) available -= LEARN_OVERHEAD_CHARS;
+  const writable = historyTools && available > EXPLICIT_OVERHEAD_CHARS && options.kind !== "regenerate" &&
+    userMessage?.role === "user" && userMessage.id === input.userMessageId;
+  // Even a changeMemory call needs this stronger grant if the original text
+  // does not independently authorize an explicit change.
+  const allowProactive = writable && input.memoryRevision !== undefined &&
+    memories.length === input.memorySnapshot?.length && available > BOTH_WRITES_OVERHEAD_CHARS;
+  if (writable) available -= allowProactive ? BOTH_WRITES_OVERHEAD_CHARS : EXPLICIT_OVERHEAD_CHARS;
   // Synchronous debits from one balance, including simultaneous calls.
   const spend: Spend = (output) => {
     const cost = JSON.stringify(output).length;
@@ -151,11 +150,10 @@ export function planChatTools(options: {
     return true;
   };
   const privateTools = historyTools || knowledgeTools;
-  const instructionInput = { ...base, memories, historyTools, knowledgeTools };
-  const instructions = buildChatInstructions({ ...instructionInput, writable });
-  const afterFirstStep = writable
-    ? buildChatInstructions({ ...instructionInput, writable: `${writable}-finished` })
-    : instructions;
+  const instructions = buildChatInstructions({
+    ...base, memories, historyTools, knowledgeTools,
+    writable: allowProactive ? "both" : writable ? "explicit" : false,
+  });
   const fallback = buildChatInstructions({ ...base, memories, writable: false });
   let privateEnabled = privateTools;
   let firstStep = true;
@@ -174,34 +172,31 @@ export function planChatTools(options: {
   if (writable) {
     const aliases = new Map(memories.map(({ id }, index) => [memoryAlias(index), id]));
     const visible = new Set(aliases.values());
-    const execute = (change: MemoryChange, { toolCallId, abortSignal }: ToolExecutionOptions<unknown>) => {
-      // A compatibility fallback can remove private tools outside activeTools.
-      if (!firstStep || !privateEnabled || abortSignal?.aborted) return { status: "denied" };
-      // An unknown alias leaves no visible target, which changeMemory denies.
-      const memoryId = change.memoryId && aliases.get(change.memoryId);
-      return changeMemory(options.generationId, toolCallId, { ...change, memoryId }, visible, actor, writable);
-    };
-    if (writable === "proactive") {
-      tools.learnMemory = tool({
-        ...privateDefinitions.learnMemory,
-      execute,
-      });
-    } else {
-      tools.changeMemory = tool({
-        ...privateDefinitions.changeMemory,
-      execute,
-      });
-    }
+    const execute = (name: "learnMemory" | "changeMemory") =>
+      (change: MemoryChange, { toolCallId, abortSignal }: ToolExecutionOptions<unknown>) => {
+        if (!firstStep || !privateEnabled || abortSignal?.aborted) return { status: "denied" } as const;
+        // Reject unknown aliases, including real IDs, before mapping the input.
+        const memoryId = change.memoryId && aliases.get(change.memoryId);
+        if (change.memoryId && !memoryId) return { status: "denied" } as const;
+        return changeMemory(options.generationId, toolCallId, { ...change, memoryId }, visible, actor,
+          { tool: name, allowProactive });
+      };
+    tools.changeMemory = tool({ ...privateDefinitions.changeMemory, execute: execute("changeMemory") });
+    if (allowProactive) tools.learnMemory = tool({ ...privateDefinitions.learnMemory, execute: execute("learnMemory") });
   }
   onToolsChanged?.(toolsEnabled());
+  // Even an empty admitted snapshot grants memory access. Merely offering
+  // knowledge tools does not make an otherwise web-only request private.
+  let privateContext = input.memorySnapshot !== undefined;
   return {
     tools,
-    prompt: { instructions, afterFirstStep, fallback, privateTools },
+    prompt: { instructions, fallback, privateTools },
     endFirstStep: () => { firstStep = false; },
     disablePrivate: () => {
       privateEnabled = false;
       onToolsChanged?.(toolsEnabled());
     },
-    hasPrivateContext: () => intent !== undefined || memories.length > 0 || (privateTools && !firstStep),
+    onPrivateContext: () => { privateContext = true; },
+    hasPrivateContext: () => privateContext,
   };
 }

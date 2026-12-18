@@ -5,6 +5,7 @@ import { newId } from "@/lib/id";
 import { privateSearchInputSchema, type ChatDataParts, type ChatMetadata } from "@/lib/schemas/chat";
 import { isKnowledgeTool, knowledgeResultSchema } from "@/lib/schemas/knowledge";
 import { isMemoryTool, memoryResultSchema } from "@/lib/schemas/memory";
+import { writeCardName } from "./private-tools";
 
 const rejection = z.object({ error: z.object({
   param: z.string().nullish(), code: z.union([z.string(), z.number()]).nullish(),
@@ -94,7 +95,7 @@ export function createToolCallIds() {
 /** Keep raw inputs and results in this SDK loop. Only completed search
  * queries and projected results may reach the live/replay accumulator. */
 export function projectMemoryStream(ids = createToolCallIds()) {
-  const calls = new Map<string, { step: number; id: string; private: boolean; knowledge: boolean }>();
+  const calls = new Map<string, { step: number; id: string; private: boolean; knowledge: boolean; write?: boolean }>();
   let step = -1;
   return new TransformStream<Chunk, Chunk>({
     transform(chunk, controller) {
@@ -117,6 +118,17 @@ export function projectMemoryStream(ids = createToolCallIds()) {
         return;
       }
       const { type } = chunk;
+      // A part's type is fixed by its first UI chunk. Wait for authorization
+      // rather than flashing the model's chosen channel and changing on reload.
+      call.write ||= "toolName" in chunk && (chunk.toolName === "learnMemory" || chunk.toolName === "changeMemory");
+      if (call.write) {
+        if (type === "tool-input-start" || type === "tool-input-available") return;
+        if (type === "tool-output-available" || type === "tool-output-error") {
+          const toolName = writeCardName(type === "tool-output-available" ? chunk.output : undefined);
+          controller.enqueue({ type: "tool-input-start", toolCallId, toolName });
+          controller.enqueue({ type: "tool-input-available", toolCallId, toolName, input: {} });
+        }
+      }
       switch (type) {
         case "tool-input-start":
           controller.enqueue({ type, toolCallId, toolName: chunk.toolName });
@@ -127,7 +139,7 @@ export function projectMemoryStream(ids = createToolCallIds()) {
           break;
         }
         case "tool-input-error":
-          controller.enqueue({ type, toolCallId, toolName: chunk.toolName, input: {}, errorText: "failed" });
+          controller.enqueue({ type, toolCallId, toolName: call.write ? writeCardName() : chunk.toolName, input: {}, errorText: "failed" });
           break;
         case "tool-output-error":
           controller.enqueue({ type, toolCallId, errorText: "failed" });

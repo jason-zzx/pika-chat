@@ -32,7 +32,7 @@ export const browserEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("text"),
     messages: chatUIMessageSchema.array().transform((messages): ChatUIMessage[] => messages),
     prompt: z.object({
-      instructions: z.string(), afterFirstStep: z.string(), fallback: z.string(), privateTools: z.boolean(),
+      instructions: z.string(), fallback: z.string(), privateTools: z.boolean(),
     }),
     tools: z.custom<PrivateToolName>((name) => typeof name === "string" && Object.hasOwn(privateDefinitions, name)).array(),
     siteSearch: z.enum(["search", "fetch"]).optional(),

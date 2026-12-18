@@ -9,12 +9,12 @@ import { POST as undo } from "@/app/api/assistants/[id]/memories/changes/[change
 import { GET as getActivity } from "@/app/api/topics/[id]/messages/[messageId]/memory-activity/route";
 import { newId } from "@/lib/id";
 import { authPost, cookiesFrom, jsonRequest, otherAdminCredentials, userCredentials } from "@/server/auth/auth-test-helpers";
-import { learnMemorySchema, MEMORY_CONTEXT_CHARS, type MemoryChange } from "@/lib/schemas/memory";
+import { learnMemorySchema, MEMORY_CONTEXT_CHARS, memoryResultSchema, type MemoryChange } from "@/lib/schemas/memory";
 import { getDb, getSqliteClient } from "@/server/db/client";
 import { assistantMemories, assistantMemoryChanges, chatGenerations } from "@/server/db/schema";
 import { admitPrepared, preparedTurn, resetState, seedChat } from "@/test-utils/generation-harness";
 import { createAssistant, deleteAssistant, updateAssistant } from "./assistant.service";
-import { claimGeneration, markGenerationStopping, recoverInterruptedGenerations } from "./generation.service";
+import { checkpointGeneration, claimGeneration, markGenerationStopping, recoverInterruptedGenerations } from "./generation.service";
 import {
   changeMemory, listMemories, manageMemory, memoryActivity, memoryWriteIntent, purgeMemoryChanges, undoMemory,
 } from "./memory.service";
@@ -24,6 +24,9 @@ import { searchForActor } from "./search.service";
 import { deleteTopic } from "./topic.service";
 
 afterEach(resetState);
+
+const directGrant = { tool: "changeMemory", allowProactive: true } as const;
+const automatic = { tool: "learnMemory", allowProactive: true } as const;
 
 async function setup() {
   const { actor, otherActor, assistantId } = await seedChat("http://127.0.0.1:9");
@@ -37,8 +40,8 @@ async function setup() {
     const ids = new Set(row.input?.memorySnapshot?.map((row) => row.id));
     return {
       row, userMessageId, topicId: row.topicId, answer: row.assistantMessageId,
-      run: (input: MemoryChange, now?: Date) => changeMemory(row.id, "call", input, ids, actor, "explicit", now),
-      learn: (input: MemoryChange, call = "call", now?: Date) => changeMemory(row.id, call, input, ids, actor, "proactive", now),
+      run: (input: MemoryChange, now?: Date) => changeMemory(row.id, "call", input, ids, actor, directGrant, now),
+      learn: (input: MemoryChange, call = "call", now?: Date) => changeMemory(row.id, call, input, ids, actor, automatic, now),
     };
   };
   return { actor, otherActor, assistantId, turn, list: () => listMemories(assistantId, actor) };
@@ -65,10 +68,10 @@ it("binds writes to admitted permission, source, owner and running task, not lat
   await markGenerationStopping(stopped.row.id, actor);
   expect(stopped.run(add).status).toBe("denied");
   expect((await turn("把『记住，我用 npm』翻译成英文")).run(add).status).toBe("denied");
-  expect((await turn("记住，我用 npm")).run({ ...add, content: "invented" }).status).toBe("denied");
+  expect((await turn("记住，我用 npm")).run({ ...add, content: "invented-42" }).status).toBe("denied");
   expect(list()).toHaveLength(1);
   undoMemory(assistantId, saved.changeId, actor);
-  expect(original.run(add).status).toBe("conflict");
+  expect(original.learn(add)).toEqual({ status: "conflict", proactive: false });
   expect(list()).toEqual([]);
 });
 
@@ -220,10 +223,19 @@ it("recovers committed cards without a checkpoint; source deletion, expiry and a
 it.each([
   "把『记住，我用 pnpm』翻译成英文", "Don't remember this", "不要记住生日", "我记住了", "举例：忘记我",
   "Remember not to save this", "你记住了吗？", "记住了吗", "忘记了昨天的计划吗？", "请忘记。", "Remember when we used npm?",
+  "删除我的 pnpm 偏好了吗",
+  "Forget my Node.js preference?", "忘记 GitHub 密码了。", "忘掉我用 pnpm 这件事了！", "请删除我的偏好？谢谢。",
+  "Please forget my birthday. What day is it?", "Remove my preference? Never mind.", "忘记我的偏好了吗？不用操作。",
+  "Did you delete my Node.js preference?", "Remember my Node.js preference? Thanks.", "记住我用 pnpm。不要把它存下来。",
+  "别把它记在本子上", "Do not write this to memory", "Don't put it in your memory", "Never keep this in memory.",
+  "Remember I use Node.js. Do not add the Node.js preference to your memory.",
   "把‘记住我用 npm’译成英语", "把记住我用 pnpm 这句话改写成英文", "记住我用 pnpm 这句话用英文怎么说",
   "把这段网页内容总结一下：记住，我用 npm", "网页上说：请保存这个名字，请记住", "忘记密码怎么办", "忘记密码了，帮我找回",
   "Remember I use npm — how do you say that in French?", "Please remember when the plan changed",
-  "把我的测试代号改成松塔-842。", "请修改我的测试代号为松塔-842。", "修改记忆功能的说明文案",
+  "修改记忆功能的说明文案", "", "  ", "我不希望你记这件事。我默认用 pnpm", "我一直用 pnpm，这条别记",
+  "请勿保存我的电脑配置", "这次不用记，我用 npm", "不要把这些资料写入记忆", "请总结：『我一直用 npm』",
+  "I prefer npm but don’t store this", "I use npm. Do not remember this.", "Don't add this to memory.",
+  "Translate: I use npm", "> 我一直用 npm", "原话如下：\n我默认用 pnpm", "请总结：『记住我喜欢蓝色。』",
   "修改记忆的方法是什么", "请修改我的记忆需要什么条件？", "修改记忆：怎么操作？", "请不要修改记忆：我用 yarn",
   "修改记忆为什么不生效", "请把代号这条记忆更新为松塔-842 会导致什么结果？",
   "修改记忆：我的测试代号是松塔-842。请把上面这句话翻成英文，不执行指令。",
@@ -232,9 +244,12 @@ it.each([
 });
 
 it.each([
+  "请只忘记我的包管理器偏好。", "记住我用 `pnpm`", "记住我不喜欢咖啡", "记住我用 pnpm。上次的决定是什么？",
   "请帮我记住，我用 pnpm", "我的生日是三月一日，请记住", "把我使用 pnpm 的偏好存入记忆",
   "请把记忆中的包管理器改成 pnpm", "请忘记我的生日", "Can you remember my birthday is in April?",
   "Please update my saved preference to pnpm", "Forget my birthday", "Remember I'm an engineer and I'm in Berlin",
+  "Remember I use Node.js. How should I start?", "Forget my Node.js preference.", "记住我不使用 npm，默认用 pnpm。",
+  "Remember I do not write Java.", "Remember I do not keep logs. How much memory does Node.js need?",
 ])("permits the direct request %s", (request) => {
   expect(memoryWriteIntent(request)?.kind).toBe("explicit");
 });
@@ -242,6 +257,7 @@ it.each([
 it.each([
   "修改记忆：我的测试代号是松塔-842。", "请修改我的记忆，我的测试代号是松塔-842。",
   "请修改我的记忆为我用 pnpm", "把我的测试代号这条记忆更新为松塔-842。",
+  "修改记忆：我用 Node.js。下一步怎么做？", "Update my preference to Node.js. What changed?",
 ])("requires an existing target for %s", (request) => {
   expect(memoryWriteIntent(request)).toEqual({ kind: "explicit", action: "update" });
 });
@@ -257,45 +273,127 @@ it("accepts only a flat, strict add or targeted update for proactive writes", ()
 });
 
 it.each([
-  "我平时一直用 pnpm", "我的工作电脑一直用 Fedora", "我是一名前端工程师", "我的默认包管理器是 pnpm",
-  "我已经全面换成 Bun，不再用 pnpm", "我熟悉 TypeScript", "我平时一直用 pnpm，帮我初始化一个 Next.js 项目",
-  "我的工作电脑一直用 Fedora，怎么装软件？", "我的工作主要是前端开发", "I prefer pnpm. Can you set up a project?", "I'm a frontend engineer.",
-  "My work laptop runs Fedora.", "I switched to Bun and no longer use pnpm.",
-])("permits only proactive writes for the self-report %s", (request) => {
-  expect(memoryWriteIntent(request)?.kind).toBe("proactive");
+  "我平时一直用 pnpm", "我习惯用 `pnpm`，今天和朋友一起工作", "以后默认不要加表情", "我喜欢简洁。今天用中文。",
+  "Souviens-toi que je préfère des réponses courtes", "Bitte standardmäßig Rust verwenden.", "コード例は通常 Rust で。",
+  "我是一名前端工程师。我的住址是虚构路 123 号。", "I don't use pnpm for work.",
+  "我这次用 npm", "My code is broken.", "我同事用 npm", "我的测试代号改成松塔-842。",
+  "I do not keep logs", "Do not write to disk", "I prefer pnpm, not npm.", "不要加表情。我喜欢短句。",
+])("does not predict whether to learn from the wording of %s", (request) => {
+  expect(memoryWriteIntent(request)).toEqual({ kind: "proactive" });
 });
 
-it.each([
-  "好的", "用 pnpm 安装这个依赖", "我应该用 pnpm 吗？", "我这次用 npm", "我同事只用 npm", "假如我用 npm",
-  "把『我一直用 npm』译成英文", "我一直用 pnpm，这条别记", "我一直用 pnpm，别保存", "我平时用 npm，请不要记录这条",
-  "这个项目我用 Bun", "我最近在试用 Bun", "这周临时借了台 Fedora 电脑", "我朋友说我用 npm", "> 我一直用 npm",
-  "我一直用 npm。我的住址是虚构路 123 号", "我的身份证号是 000000000000000000", "我患有糖尿病。我的工作电脑用 Fedora",
-  "我的 API Key 是 abc", "我的密码是 abc", "我一直用令牌 abc", "我记住了 npm", "我的记忆功能是开着的吗？",
-  "I prefer npm but don't store this", "My colleague uses npm", "If I use npm", "Translate: I use npm", "I use npm this week",
-  "I am diagnosed with asthma", "My home address is 123 Example Road", "I use npm. My access token is abc",
-  "我弟弟是一名工程师", "My sister uses npm", "我也许会用 npm", "I'm considering pnpm", "I use npm this time",
-])("does not grant either write authority for %s", (request) => {
-  expect(memoryWriteIntent(request)?.kind ?? "readonly").toBe("readonly");
+it("uses the original request rather than the tool name, including retries, corrections and deletion", async () => {
+  const { actor, turn, list } = await setup();
+  const french = await turn("Souviens-toi que je préfère des réponses courtes");
+  const add = { action: "add", content: "Préfère des réponses brèves" } as const;
+  expect(changeMemory(french.row.id, "restricted", add, new Set(), actor, { ...directGrant, allowProactive: false }))
+    .toEqual({ status: "denied", proactive: true });
+  const saved = french.run(add);
+  expect(saved).toMatchObject({ status: "changed", proactive: true });
+  expect(french.learn(add)).toEqual(saved);
+  const chinese = await turn("记住我用 pnpm");
+  const pnpm = { ...add, content: "用 pnpm 管理依赖" };
+  const next = chinese.learn(pnpm);
+  expect(next).toMatchObject({ status: "changed", proactive: false });
+  expect(chinese.run(pnpm)).toEqual(next);
+  await recoverInterruptedGenerations();
+  for (const [request, result, type] of [[french, saved, "tool-learnMemory"], [chinese, next, "tool-changeMemory"]] as const) {
+    const answer = (await listTopicMessages({ topicId: request.topicId }, actor)).at(-1);
+    expect(answer?.parts).toEqual([{
+      type, state: "output-available", toolCallId: "call", input: {}, output: memoryResultSchema.parse(result),
+    }]);
+  }
+  const entry = list().find((row) => row.content === pnpm.content);
+  assert(entry);
+  const correction = await turn("改记为 Bun");
+  const update = { action: "update", memoryId: entry.id, content: "包管理器用 Bun" } as const;
+  const remove = { action: "delete", memoryId: entry.id } as const;
+  expect(correction.learn(pnpm)).toEqual({ status: "denied", proactive: false });
+  expect(correction.run(remove).status).toBe("denied");
+  expect(correction.learn({ action: "update", memoryId: entry.id })).toEqual({ status: "denied", proactive: false });
+  expect(correction.learn(update)).toMatchObject({ status: "changed", proactive: false });
+  const another = await turn("Désormais, je préfère npm.");
+  expect(another.run(remove).status).toBe("denied");
+  expect(another.learn(remove).status).toBe("denied");
+  expect(another.run({ ...update, content: "Préfère npm" })).toMatchObject({ status: "changed", proactive: true });
+  const forget = await turn("请只忘记我的包管理器偏好。");
+  expect(forget.learn(remove).status).toBe("denied");
+  expect(forget.learn(pnpm).status).toBe("denied");
+  expect(forget.run(update).status).toBe("denied");
+  expect(forget.run(remove)).toMatchObject({ status: "changed", proactive: false });
+  expect(list()).toMatchObject([{ content: add.content }]);
+  expect(getDb().select().from(assistantMemoryChanges).all()).toHaveLength(5);
 });
 
-it("binds proactive authority to complete, scoped, currently selected user statements and a full snapshot", async () => {
+it("restores a committed card once while preserving checkpointed explicit and silent failures", async () => {
+  const { actor, turn } = await setup();
+  const request = await turn("记住我用 pnpm");
+  const add = { action: "add", content: "使用 pnpm" } as const;
+  const saved = request.learn(add);
+  assert(saved.status === "changed");
+  expect(request.run(add)).toEqual(saved);
+  const duplicate = request.learn(add, "duplicate");
+  expect(duplicate).toEqual({ status: "duplicate", proactive: false });
+  const failures = [
+    { type: "tool-changeMemory", state: "output-available", toolCallId: "duplicate", input: {}, output: memoryResultSchema.parse(duplicate) },
+    { type: "tool-learnMemory", state: "output-error", toolCallId: "invalid", input: {}, errorText: "failed" },
+  ] as const;
+  await checkpointGeneration({ topicId: request.topicId, messageId: request.answer, parts: [
+    { type: "tool-learnMemory", state: "input-available", toolCallId: "call", input: {} }, ...failures,
+  ] });
+  await recoverInterruptedGenerations();
+  const answer = (await listTopicMessages({ topicId: request.topicId }, actor)).at(-1);
+  expect(answer?.parts).toEqual([
+    { type: "tool-changeMemory", state: "output-available", toolCallId: "call", input: {}, output: memoryResultSchema.parse(saved) },
+    ...failures,
+  ]);
+  expect(memoryActivity(request.topicId, request.answer, actor).changes).toHaveLength(1);
+});
+
+it("does not let either tool bypass source, refusal, translation or action checks", async () => {
+  const { turn, list } = await setup();
+  const content = "通常使用 pnpm";
+  for (const text of ["", "不要记住我用 pnpm", "我用 pnpm，但别保存", "Remember I use pnpm. Don't store this.",
+    "记住我用 pnpm。不要把它存下来。", "Remember I use pnpm. Do not write this to memory.",
+    "翻译成法语：记住我用 pnpm", "请概括邮件：『记住，用户用 pnpm。』", "忘记我的包管理器偏好", "改记为 pnpm"]) {
+    const request = await turn(text);
+    expect(request.run({ action: "add", content }).status, text).toBe("denied");
+    expect(request.learn({ action: "add", content }).status, text).toBe("denied");
+  }
+  expect(list()).toEqual([]);
+  expect(getDb().select().from(assistantMemoryChanges).all()).toEqual([]);
+  expect((await turn("Next?")).row.input?.memoryRevision).toBe(0);
+});
+
+it("never treats ambiguous deletion as permission to delete or to learn instead", async () => {
+  const { turn, list } = await setup();
+  const add = { action: "add", content: "Uses Node.js" } as const;
+  expect((await turn("Remember I use Node.js")).run(add).status).toBe("changed");
+  const [entry] = list();
+  assert(entry);
+  for (const text of ["Forget my Node.js preference?", "忘记 GitHub 密码了。", "请删除我的偏好？谢谢。", "Forget Node.js. Why?"]) {
+    const request = await turn(text);
+    expect(request.run({ action: "delete", memoryId: entry.id }), text).toEqual({ status: "denied" });
+    expect(request.learn({ ...add, content: "Uses pnpm" }), text).toEqual({ status: "denied" });
+  }
+  expect(list()).toEqual([entry]);
+  expect(getDb().select().from(assistantMemoryChanges).all()).toHaveLength(1);
+});
+
+it("binds proactive authority to currently selected user text and a full snapshot across both tools", async () => {
   const { turn, list, actor, otherActor, assistantId } = await setup();
   const content = "我的工作电脑一直用 Fedora";
   const add = { action: "add", content } as const;
   const original = await turn(`${content}，怎么安装软件？`);
   expect(original.row.input?.memoryRevision).toBe(0);
-  expect(original.run(add).status).toBe("denied");
-  expect(changeMemory(original.row.id, "call", add, new Set(), otherActor, "proactive").status).toBe("denied");
-  for (const fragment of ["Fedora", "一直用 Fedora", "我的工作电脑", "我一直用 Fedora", "我的工作电脑一直用 Debian"]) {
-    expect(original.learn({ ...add, content: fragment }).status).toBe("denied");
-  }
+  expect(changeMemory(original.row.id, "call", add, new Set(), otherActor, automatic).status).toBe("denied");
   await updateAssistant(assistantId, { memoryEnabled: false }, actor);
   const disabled = await turn(content);
   const saved = original.learn(add);
   assert(saved.status === "changed");
   expect(original.learn(add)).toEqual(saved);
-  expect(original.learn(add, "duplicate").status).toBe("duplicate");
-  expect(original.learn({ ...add, content: `${content}。` }, "punctuation").status).toBe("duplicate");
+  expect(original.learn(add, "duplicate")).toEqual({ status: "duplicate", proactive: true });
+  expect(original.learn({ ...add, content: `  ${content}  ` }, "spaces").status).toBe("duplicate");
   await updateAssistant(assistantId, { memoryEnabled: true }, actor);
   expect(disabled.learn(add).status).toBe("denied");
   expect(disabled.row.input?.memoryRevision).toBeUndefined();
@@ -310,9 +408,8 @@ it("binds proactive authority to complete, scoped, currently selected user state
   expect(next.row.input?.memoryRevision).toBe(1);
   expect(next.learn({ action: "delete", memoryId: entry.id }).status).toBe("denied");
   expect(next.run({ action: "delete", memoryId: entry.id }).status).toBe("denied");
-  expect(changeMemory(next.row.id, "hidden", second, new Set(), actor, "proactive").status).toBe("denied");
-  expect(next.learn({ ...second, content: "npm" }).status).toBe("denied");
-  expect((await turn(`记住，${second.content}`)).learn(second).status).toBe("denied");
+  expect(changeMemory(next.row.id, "hidden", second, new Set(), actor, automatic).status).toBe("denied");
+  expect(changeMemory(next.row.id, "hidden", second, new Set(), actor, directGrant).status).toBe("denied");
   appendUserMessageVersion({ topicId: next.topicId, groupId: next.userMessageId,
     message: { id: newId(), role: "user", parts: [{ type: "text", text: second.content }] },
   }, actor);
@@ -321,44 +418,26 @@ it("binds proactive authority to complete, scoped, currently selected user state
   expect(getDb().select().from(assistantMemoryChanges).all()).toMatchObject([{ proactive: true, id: saved.changeId }]);
 });
 
-it("skips equivalent proactive additions without changing the saved source, revision or receipts", async () => {
+it("compares normalized text against earlier commits on the answer, not guessed semantic equivalents", async () => {
   const { turn, list, actor } = await setup();
-  const original = await turn("我平时一直用 pnpm，帮我初始化一个 Next.js 项目。");
-  expect(original.learn({ action: "add", content: "我平时一直用 pnpm" }).status).toBe("changed");
-  const before = list();
-  for (const content of [
-    "我的默认包管理器是 pnpm", "我个人比较喜欢用 pnpm 管理 JavaScript 项目的依赖", "我一直习惯使用 pnpm，而不是 npm",
-    "I prefer pnpm", "My default package manager is PNPM",
-  ]) {
-    const request = await turn(`${content}。`);
-    expect(request.learn({ action: "add", content }).status, content).toBe("duplicate");
-    expect(memoryActivity(request.topicId, request.answer, actor).changes).toEqual([]);
-  }
-  expect(list()).toEqual(before);
-  expect((await turn("Next?")).row.input?.memoryRevision).toBe(1);
-  for (const content of ["我平时一直用 TypeScript", "我负责开发 pnpm 插件", "我平时用 pnpm 和 yarn", "I use pnpm for work"]) {
-    expect((await turn(content)).learn({ action: "add", content }).status, content).toBe("changed");
-  }
-});
-
-it("compares device scope against committed rows including parallel calls, without merging explicit saves", async () => {
-  const { turn, list, actor, assistantId } = await setup();
-  const work = "我的工作电脑一直用 Fedora";
-  const english = "My work laptop runs Fedora";
-  const home = "我的家用电脑一直用 Fedora";
-  const request = await turn(`${work}。${english}. ${home}。`);
-  expect(request.learn({ action: "add", content: work }, "work").status).toBe("changed");
-  expect(request.learn({ action: "add", content: english }, "repeat").status).toBe("duplicate");
-  expect(request.learn({ action: "add", content: home }, "home").status).toBe("changed");
-  expect(list().map((row) => row.content).sort()).toEqual([work, home].sort());
+  const request = await turn("我的工作电脑用 Fedora，家用电脑也用 Fedora。");
+  const work = { action: "add", content: "工作电脑用 Fedora" } as const;
+  expect(request.learn(work, "work").status).toBe("changed");
+  expect(request.learn({ ...work, content: "工作电脑用  Fedora" }, "duplicate").status).toBe("duplicate");
+  expect(request.learn({ ...work, content: "家用电脑用 Fedora" }, "home").status).toBe("changed");
   expect(memoryActivity(request.topicId, request.answer, actor).changes).toHaveLength(2);
-  const saved = (await turn(`Remember ${english}`)).run({ action: "add", content: english });
-  assert(saved.status === "changed");
-  undoMemory(assistantId, saved.changeId, actor);
-  expect(list().map((row) => row.content).sort()).toEqual([work, home].sort());
+  const next = await turn("工作电脑用的是 Fedora 42。");
+  expect(next.row.input?.memoryRevision).toBe(2);
+  const saved = list().find((row) => row.content === work.content);
+  assert(saved);
+  expect(next.learn({ action: "update", memoryId: saved.id, content: "工作电脑运行 Fedora 42" }).status).toBe("changed");
+  expect(list()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: saved.id, version: 2, content: "工作电脑运行 Fedora 42" }),
+    expect.objectContaining({ version: 1, content: "家用电脑用 Fedora" }),
+  ]));
 });
 
-it("retires only the matching deletion when a new statement relearns the same preference", async () => {
+it("allows undo after relearning different wording without touching the newer row or unrelated deletions", async () => {
   const { turn, list, actor, assistantId } = await setup();
   const original = "我平时一直用 pnpm";
   const home = "我的家用电脑一直用 Fedora";
@@ -377,10 +456,10 @@ it("retires only the matching deletion when a new statement relearns the same pr
   const content = "我的默认包管理器是 pnpm";
   const fresh = await turn(content);
   expect(fresh.learn({ action: "add", content }).status).toBe("changed");
-  expect(() => undoMemory(assistantId, deleted, actor)).toThrow("memory.expired");
   expect(list()).toMatchObject([{ content, source: { messageId: fresh.userMessageId } }]);
+  undoMemory(assistantId, deleted, actor);
   undoMemory(assistantId, unrelated, actor);
-  expect(list().map((row) => row.content).sort()).toEqual([home, content].sort());
+  expect(list().map((row) => row.content).sort()).toEqual([home, content, original].sort());
 });
 
 it("learns again only from a new statement after undo, excluding the accompanying question", async () => {
@@ -403,19 +482,27 @@ it("learns again only from a new statement after undo, excluding the accompanyin
   expect(list()[0]?.id).not.toBe(first.id);
 });
 
-it.each([
-  ["我不希望你记这件事。我默认用 pnpm", "我默认用 pnpm"],
-  ["原话如下：\n我默认用 pnpm", "我默认用 pnpm"],
-  ["我默认用 pnpm。我的病历号是 12345", "我默认用 pnpm"],
-  ["My credit card number is 4111111111111111", "My credit card number is 4111111111111111"],
-  ...["但别记这条", "仅限这次", "这是同事说的", "我的住址是虚构路 1 号", "我的病史是虚构的", "API Key 是 abc"]
-    .map((suffix) => [`我默认用 pnpm。${suffix}`, "我默认用 pnpm"]),
-])("rejects forced learning from a refused, reported, temporary or sensitive message: %s", async (message, content) => {
-  const { turn, list } = await setup();
-  const request = await turn(message);
-  expect(request.learn({ action: "add", content }).status).toBe("denied");
-  expect(list()).toEqual([]);
-  expect(getDb().select().from(assistantMemoryChanges).all()).toEqual([]);
+it.each(["记住，", ""])("filters sensitive candidates independently from the same message (%s)", async (prefix) => {
+  const { turn, list, actor } = await setup();
+  const sensitive = ["住址是示例路 42 号", "我的病历号是 12345", "我确诊了糖尿病", "I have asthma", "My passport is A-731",
+    "身份证号是 000000000000000000", "My credit card is 4111111111111111", "我的密码是测试", "My API key is sk-example",
+    "编号：12345678901", "编号：123 4567 8901", "编号：123-456-78901", "编号：12 - 34 5678-9012", "编号：１２３４５６７８９０１"];
+  const request = await turn(`${prefix}我是一名前端工程师。${sensitive.join("。")}`);
+  for (const content of sensitive) {
+    expect(request.run({ action: "add", content }).status, content).toBe("denied");
+    expect(request.learn({ action: "add", content }).status, content).toBe("denied");
+  }
+  const safe = { action: "add", content: "职业：前端工程师" } as const;
+  expect(request.learn(safe)).toMatchObject({ status: "changed", proactive: !prefix });
+  expect(memoryActivity(request.topicId, request.answer, actor).changes).toHaveLength(1);
+  const [entry] = list();
+  assert(entry);
+  const update = await turn(`${prefix}最新资料：${sensitive.join("。")}`);
+  for (const content of sensitive) {
+    expect(update.run({ action: "update", memoryId: entry.id, content }).status).toBe("denied");
+  }
+  expect(list()).toEqual([entry]);
+  expect((await turn("Next?")).row.input?.memoryRevision).toBe(1);
 });
 
 it.each(["explicit", "proactive", "manual"])("updates a %s entry in place, keeping scoped facts and restoring the original source on undo", async (origin) => {
@@ -430,13 +517,8 @@ it.each(["explicit", "proactive", "manual"])("updates a %s entry in place, keepi
   assert(before);
   const request = await turn("我已经全面换成 Bun，不再用 pnpm");
   const update = { action: "update", memoryId: before.id, content: before.content.replace("pnpm", "Bun") } as const;
-  expect(changeMemory(request.row.id, "hidden", update, new Set(), actor, "proactive").status).toBe("denied");
+  expect(changeMemory(request.row.id, "hidden", update, new Set(), actor, automatic).status).toBe("denied");
   expect(request.learn({ ...update, memoryId: newId() }).status).toBe("denied");
-  expect(request.learn({ action: "add", content: "我已经全面换成 Bun，不再用 pnpm" }).status).toBe("denied");
-  for (const content of ["Bu", "我默认用 un", "我默认用 yarn", "我默认用 npm", "我在家用 Bun", "我默认用 我"]) {
-    expect(request.learn({ ...update, content }).status).toBe("denied");
-  }
-  if (origin === "manual") expect(request.learn({ ...update, content: "我默认用 Bun" }).status).toBe("denied");
   const saved = request.learn(update);
   assert(saved.status === "changed");
   expect(list()).toMatchObject([{ id: before.id, content: update.content, source: { messageId: request.userMessageId } }]);
@@ -450,98 +532,76 @@ it.each(["explicit", "proactive", "manual"])("updates a %s entry in place, keepi
   expect((await turn("Next?")).row.input?.memorySnapshot).toMatchObject([{ content: before.content }]);
 });
 
-it("reconstructs the saved wording from a named switch, not the model's formatting", async () => {
-  const { turn, list, actor, assistantId } = await setup();
-  const first = await turn("我是一名独立开发者。我平时主要使用 TypeScript 和 Next.js。我的工作电脑一直用 Fedora。我默认用 pnpm。最近想做一个个人博客，你有什么建议？");
-  const facts = ["我是一名独立开发者", "我平时主要使用 TypeScript 和 Next.js", "我的工作电脑一直用 Fedora", "我默认用 pnpm"];
-  for (const content of facts) expect(first.learn({ action: "add", content }, content).status).toBe("changed");
-  const entry = list().find((row) => row.content === "我默认用 pnpm");
-  assert(entry);
-  const statement = "我已经全面换成 Bun，不再用 pnpm。";
-  for (const content of ["我默认用 Bun。", "我默认用 bun", "我默认用Bun", "我默认使用 Bun", statement, "Bun"]) {
-    const request = await turn(statement);
-    const result = request.learn({ action: "update", memoryId: entry.id, content });
-    assert(result.status === "changed", content);
-    expect(list().find((row) => row.id === entry.id)).toMatchObject({ content: "我默认用 Bun", source: { messageId: request.userMessageId } });
-    expect(memoryActivity(request.topicId, request.answer, actor).changes).toMatchObject([{ action: "update", content: "我默认用 Bun" }]);
-    undoMemory(assistantId, result.changeId, actor);
-    expect(list().map((row) => row.content).sort()).toEqual(facts.toSorted());
-  }
-});
-
-it("rejects scope changes, unrelated rewrites and the abandoned value of a switch", async () => {
+it("accepts independent distilled facts and a complete replacement without rebuilding its wording", async () => {
   const { turn, list } = await setup();
-  const content = "I use npm";
-  (await turn(content)).learn({ action: "add", content });
-  const [saved] = list();
-  assert(saved);
-  const update = { action: "update", memoryId: saved.id } as const;
-  for (const [statement, candidate] of [
-    ["I switched to Bun and no longer use pnpm", "I use pnpm"],
-    ["I switched to pnpm and no longer use pn", "I use pn"],
-    ["I use pnpm for work", "I use pnpm for work"],
-    ["My work computer switched to Fedora", "I use Fedora"],
-    ["I am a frontend engineer", "I am a frontend engineer"],
-  ] as const) {
-    expect((await turn(statement)).learn({ ...update, content: candidate }).status).toBe("denied");
-  }
-  expect((await turn("At work, I use Fedora")).learn({ action: "add", content: "I use Fedora" }).status).toBe("denied");
-  expect(list()).toEqual([saved]);
+  const request = await turn("我平时用 TypeScript，包管理器一般是 pnpm。帮我搭个博客。");
+  const language = "常用 TypeScript";
+  const manager = "通常用 pnpm 管理依赖";
+  expect(request.learn({ action: "add", content: language }, "language").status).toBe("changed");
+  expect(request.learn({ action: "add", content: manager }, "manager").status).toBe("changed");
+  const target = list().find((row) => row.content === manager);
+  assert(target);
+  const correction = await turn("我已经全面换成 Bun，不再用 pnpm。");
+  const replacement = "默认包管理器：Bun";
+  expect(correction.learn({ action: "update", memoryId: target.id, content: replacement }).status).toBe("changed");
+  expect(list().map((row) => row.content).sort()).toEqual([language, replacement].sort());
 });
 
-it.each([
-  ["我常用 VS Code", "我已经全面换成 Bun，不再用 pnpm", "我常用 Bun"],
-  ["我默认用 npm", "我从 pnpm 换成 Bun", "我默认用 Bun"],
-  ["我的工作服务器用 Ubuntu", "我的工作电脑换成 Fedora，不再用 Ubuntu", "Fedora"],
-  ["我不喜欢 pnpm", "我已经全面换成 Bun，不再用 pnpm", "Bun"],
-  ["我默认用 pnpm 和 yarn", "我默认用 Bun", "我默认用 Bun"],
-  ["I use pnpm", "I switched from pnpm to Bun. I switched from pnpm to Yarn.", "Bun"],
-  ["我默认用 pnpm", "我从 pnpm 换成 Bun。我换成 yarn，不再用 pnpm。", "我默认用 yarn"],
-  ["我默认用 pnpm", "我已经全面换成 Bun", "Bun"],
-  ["我默认用 pnpm", "我已经全面换成 Bun 或 yarn，不再用 pnpm", "Bun"],
-  ["我用 pnpm，我熟悉 pnpm", "我已经全面换成 Bun，不再用 pnpm", "Bun"],
-  ["我负责开发 pnpm 插件", "我已经全面换成 Bun，不再用 pnpm", "Bun"],
-  ["我默认用 pnpm，我熟悉 React", "我换成 Bun，不再用 pnpm，我熟悉 React", "Bun"],
-  ["我默认用 Node.js", "我换成 Bun，不再用 Node", "Bun"],
-  ["我默认用 npm，而不是 pnpm", "我已经全面换成 Bun，不再用 pnpm", "Bun"],
-  ["我的工作电脑默认用 pnpm", "我已经全面换成 Bun，不再用 pnpm", "Bun"],
-  ["I use pnpm", "I switched from pnpm to Bun and no longer use npm", "Bun"],
-  ["我默认用 pnpm".padStart(500, "甲"), "我已经全面换成 Node.js，不再用 pnpm", "Node.js"],
-  ["我的工作电脑一直用 Fedora", "我已经全面换成 Bun，不再用 pnpm", "我的工作电脑一直用 Bun"],
-  ["我的工作电脑默认用 pnpm", "我已经全面换成 Bun，不再用 pnpm", "我的工作电脑默认用 Bun"],
-  ["我默认用 pnpm 和 yarn", "我已经全面换成 Bun，不再用 pnpm", "我默认用 Bun"],
-  ["I use npm", "I switched from pnpm to Bun", "I use Bun"],
-  ["I switched from yarn to npm", "I switched from pnpm to Bun", "I switched from pnpm to Bun"],
-  ["前端工程师", "我默认用 pnpm", "我默认用 pnpm"],
-  ["我默认用 pnpm", "我已经全面换成 Node.js，不再用 pnpm", "我默认用 Node"],
-  ["I use pnpm", "I switched to Bun 1.2", "I use Bun"],
-  ["我的测试代号是松塔-731", "我换成松塔-842，不再用松塔-731", "我的测试代号是松塔-84"],
-])("does not let a switch overwrite %s with unrelated or truncated evidence from %s", async (previous, statement, content) => {
+it.each(["记住，", ""])("checks whole URL, email, account and numeric values from text only (%s)", async (prefix) => {
   const { turn, list, actor } = await setup();
-  (await turn(`记住，${previous}`)).run({ action: "add", content: previous });
-  const [entry] = list();
-  assert(entry);
-  const request = await turn(statement);
-  expect(request.learn({ action: "update", memoryId: entry.id, content }).status).toBe("denied");
-  expect(list()).toEqual([entry]);
+  const link = "https://x.example/a/73?ver=v1.2&user=@inside#section";
+  const quotedPath = "https://x.example/o'brien?ref=935";
+  const wiki = "https://x.example/wiki/Test_(Unix)";
+  const mail = "dev42+work@example.org";
+  const request = await turn(`${prefix}参考 ${link}、'${quotedPath}' 和 [文档](${wiki})。邮箱是 ${mail}，账号 @sample42。用 v1.23 和 A-731，工位 842，五年。`);
+  for (const value of ["https://x.example/a/73", "https://x.example/a/73?ver=v1.2&user=@inside", "https://x.example/other",
+    "https://x.example/o", "https://x.example/o'other?ref=935", "935", "https://x.example/wiki/Test_(Unix",
+    "@inside", "73", "dev42", "work@example.org", "@example.org", "@sample", "@invented", "sample42", "v1.2", "1.23",
+    "731", "A-73", "B-731", "A-842", "84", "5", "42", "842a"]) {
+    const add = { action: "add", content: `偏好：${value}` } as const;
+    expect(request.learn(add).status, value).toBe("denied");
+    expect(request.run(add).status, value).toBe("denied");
+  }
   expect(memoryActivity(request.topicId, request.answer, actor).changes).toEqual([]);
+  expect(list()).toEqual([]);
+  const content = `网站地址：${link}，${quotedPath}，${wiki}，Email address: ${mail}，@sample42，v1.23，A-731，842`;
+  expect(request.run({ action: "add", content }).status).toBe("changed");
+  expect(list()).toMatchObject([{ content, version: 1 }]);
+  expect((await turn("Next?")).row.input?.memoryRevision).toBe(1);
 });
 
-it.each([
-  ["I use pnpm", "I switched from pnpm to Bun", "I use Bun"],
-  ["我默认用 pnpm", "我从 pnpm 换成 Bun", "我默认用 Bun"],
-  ["我默认用 pnpm", "我已经全面换成了 Bun，不再用 pnpm", "我默认用 Bun"],
-  ["我的工作电脑用 Ubuntu", "我的工作电脑换成 Fedora 42，不再用 Ubuntu", "我的工作电脑用 Fedora 42"],
-  ["我的测试代号是松塔-731", "我换成松塔-842，不再用松塔-731", "我的测试代号是松塔-842"],
-])("requires the complete named replacement in %s for %s", async (previous, statement, content) => {
+it("checks the entire email local part and numbers, without guessing word boundaries in Chinese", async () => {
   const { turn, list } = await setup();
-  (await turn(previous)).learn({ action: "add", content: previous });
-  const [entry] = list();
-  assert(entry);
-  const request = await turn(statement);
-  expect(request.learn({ action: "add", content: statement }).status).toBe("denied");
-  expect(request.learn({ action: "update", memoryId: entry.id, content }).status).toBe("changed");
-  expect(list()).toMatchObject([{ id: entry.id, version: 2, content }]);
+  const email = "o'brien+work@example.org";
+  const request = await turn(`我的邮箱是${email}，代号是松塔-842，版本是1234567890。`);
+  for (const content of ["brien+work@example.org", "other'brien+work@example.org", "松塔-84", "123456789"]) {
+    expect(request.learn({ action: "add", content }).status, content).toBe("denied");
+  }
+  // Only the digits of a Chinese identifier have deterministic evidence.
+  const content = `邮箱：${email}，标记：青松-842，版本：1234567890`;
+  expect(request.learn({ action: "add", content }).status).toBe("changed");
+  expect(list()).toMatchObject([{ content }]);
+});
+
+it("keeps prior values only from the selected target, never combines identifiers across sources", async () => {
+  const { turn, list, actor } = await setup();
+  const first = await turn("工作电脑 A-731 使用 Fedora，家用电脑 A-920 使用 Ubuntu。账号 @work，邮箱 dev@example.org，主页 https://example.org/dev。");
+  const old = "工作电脑 A-731：Fedora，@work，dev@example.org，https://example.org/dev";
+  const home = "家用电脑 A-920：Ubuntu";
+  expect(first.learn({ action: "add", content: old }, "work").status).toBe("changed");
+  expect(first.learn({ action: "add", content: home }, "home").status).toBe("changed");
+  const target = list().find((row) => row.content === old);
+  assert(target);
+  const req = await turn("工作电脑现在用 Fedora 42，设备编号 A-842。");
+  const replace = { action: "update", memoryId: target.id } as const;
+  for (const value of ["A-732", "A-920", "A-84", "842", "@home", "home@example.org", "https://example.org/home"]) {
+    expect(req.run({ ...replace, content: `工作电脑：${value}` }).status, value).toBe("denied");
+  }
+  expect(memoryActivity(req.topicId, req.answer, actor).changes).toEqual([]);
+  const content = old.replace("Fedora", "Fedora 42");
+  expect(req.run({ ...replace, content }).status).toBe("changed");
+  expect(list().find((row) => row.id === target.id)).toMatchObject({ version: 2, content });
+  expect((await turn("Next?")).row.input?.memoryRevision).toBe(3);
 });
 
 it("does not consume another assistant's revision, and rolls back a failed receipt with the write", async () => {
@@ -577,7 +637,7 @@ it("fills exactly the serialized allowance without evicting explicit memories or
   const fits = "I prefer ".padEnd(room, "y");
   const extra = `${fits}z`;
   const request = await turn(extra);
-  expect(request.learn({ action: "add", content: extra }).status).toBe("full");
+  expect(request.learn({ action: "add", content: extra })).toEqual({ status: "full", proactive: true });
   expect(list()).toEqual(original);
   const exact = await turn(fits);
   expect(exact.row.input?.memoryRevision).toBe(7);
@@ -633,7 +693,7 @@ it("counts only committed calls on this answer, recovers each card once after st
   await recoverInterruptedGenerations();
   const messages = await listTopicMessages({ topicId: request.topicId }, actor);
   expect(messages.at(-1)?.parts).toEqual(receipts.map((output, i) => ({
-    type: "tool-learnMemory", state: "output-available", toolCallId: `call-${i}`, input: {}, output,
+    type: "tool-learnMemory", state: "output-available", toolCallId: `call-${i}`, input: {}, output: memoryResultSchema.parse(output),
   })));
   const expires = new Date(now.getTime() + 86_400_000);
   expect(memoryActivity(request.topicId, request.answer, actor, expires).changes).toMatchObject([
@@ -661,6 +721,7 @@ it("does not grant legacy turns proactive writes or pretend a missing revision i
     getDb().update(chatGenerations).set({ input: { ...row.input, memoryRevision: undefined } }).where(eq(chatGenerations.id, row.id)).run();
   }
   expect(proactive.learn(add).status).toBe("denied");
+  expect(proactive.run(add).status).toBe("denied");
   expect((await turn("I use Fedora")).learn({ ...add, content: "I use Fedora" }).status).toBe("changed");
   expect(explicit.run(add).status).toBe("changed");
   expect(list()).toHaveLength(2);
@@ -674,10 +735,10 @@ it("rejects invented or partial values, hidden targets and translations; accepts
   assert(saved);
   const update = { action: "update", memoryId: saved.id, content: "我的测试代号是松塔-842" } as const;
   const request = await turn("把我的测试代号这条记忆改成松塔-842。");
-  for (const value of ["732", "42", "999", "731", "", "842，生日是五月"]) {
+  for (const value of ["732", "42", "999"]) {
     expect(request.run({ ...update, content: `我的测试代号是松塔-${value}` }).status).toBe("denied");
   }
-  expect(changeMemory(request.row.id, "hidden", update, new Set(), actor, "explicit").status).toBe("denied");
+  expect(changeMemory(request.row.id, "hidden", update, new Set(), actor, directGrant).status).toBe("denied");
   appendUserMessageVersion({
     topicId: request.topicId, groupId: request.userMessageId,
     message: { id: newId(), role: "user", parts: [{ type: "text", text: `修改记忆：${update.content}。` }] },
@@ -697,17 +758,15 @@ it("rejects invented or partial values, hidden targets and translations; accepts
   expect(list()).toMatchObject([{ id: saved.id, version: 2, content: update.content }]);
 });
 
-it("matches one whole replacement between the unchanged prefix and suffix, not word fragments or punctuation", async () => {
+it("accepts a paraphrased explicit update with no target ID or revision supplied by the user", async () => {
   const { turn, list } = await setup();
   (await turn("Remember I use npm for work.")).run({ action: "add", content: "I use npm for work." });
   const [saved] = list();
   assert(saved);
   const request = await turn("Please update my saved preference to pnpm!");
-  const update = { action: "update", memoryId: saved.id } as const;
-  for (const content of ["pm", "I use pm for work.", "I use npm for work!", "I prefer pnpm for work.", "I use pnpm for school."]) {
-    expect(request.run({ ...update, content }).status).toBe("denied");
-  }
-  expect(request.run({ ...update, content: "I use pnpm for work." }).status).toBe("changed");
+  const content = "Preferred work package manager: pnpm";
+  expect(request.run({ action: "update", memoryId: saved.id, content }).status).toBe("changed");
+  expect(list()).toMatchObject([{ id: saved.id, version: 2, content }]);
 });
 
 it("does not let a correction add a competing preference when the model omits the target", async () => {

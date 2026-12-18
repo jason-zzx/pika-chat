@@ -1,6 +1,6 @@
 import "server-only";
 
-import { privateDefinitions, type PrivateToolName } from "@/lib/ai/private-tools";
+import { privateDefinitions, writeCardName, type PrivateToolName } from "@/lib/ai/private-tools";
 import { withReasoningDurations } from "@/lib/ai/reasoning-timer";
 import type { RunWeb } from "@/lib/ai/search/tool";
 import { fileIdFromUrl } from "@/lib/files/media-types";
@@ -52,7 +52,8 @@ export function browserTools(
     if (!name || !tool?.execute) throw new AppError("FORBIDDEN", 403, "generic");
     const input = privateDefinitions[name].inputSchema.parse(call.input);
     const output = await tool.execute(input, { toolCallId: id, abortSignal: signal, messages: [], context: undefined });
-    const type = `tool-${name}` as const;
+    const card = name === "changeMemory" || name === "learnMemory" ? writeCardName(output) : name;
+    const type = `tool-${card}` as const;
     const schema = isKnowledgeTool(name) ? knowledgeResultSchema : memoryResultSchema;
     cards.set(id, {
       type, state: "output-available", toolCallId: id,

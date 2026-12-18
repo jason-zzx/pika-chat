@@ -5,7 +5,7 @@ import { mapChatImages } from "@/lib/ai/chat-image-output";
 import { encodeBytes, generateImageForEndpoint, type GeneratedImage } from "@/lib/ai/image/generate";
 import { generatedImageFilename } from "@/lib/ai/image/params";
 import { createToolCallIds } from "@/lib/ai/memory-stream";
-import { privateDefinitions, toModelOutput } from "@/lib/ai/private-tools";
+import { privateDefinitions } from "@/lib/ai/private-tools";
 import { createLanguageModel } from "@/lib/ai/provider-factory";
 import { hasFetchPage } from "@/lib/ai/search/providers";
 import { webExecutor, webTools, type RunWeb } from "@/lib/ai/search/tool";
@@ -14,7 +14,6 @@ import { deleteChatFile, getFileLimits, uploadChatFile, uploadChatFileDirect } f
 import { isImageGenerationModel } from "@/lib/image-capabilities";
 import { browserUploadErrorSchema, type BrowserAnswer, type BrowserEvent, type BrowserToolCall } from "@/lib/schemas/browser-work";
 import { chatStoredPartSchema, type ChatUIMessage } from "@/lib/schemas/chat";
-import { isKnowledgeTool } from "@/lib/schemas/knowledge";
 import { fetchPageToolOutputSchema, searchWebToolOutputSchema } from "@/lib/schemas/search-provider";
 import { generateAuxiliary, siteJson } from "./auxiliary";
 import type { DirectModel, LocalTurn } from "./selection";
@@ -123,7 +122,6 @@ async function runText(
       execute: (input, { toolCallId }) => privateEnabled
         ? rpc({ kind: "private", name, toolCallId: toolCallIds.resolve(toolCallId), input })
         : { status: "denied" },
-      ...(isKnowledgeTool(name) ? { toModelOutput } : {}),
     };
   }
   if (event.siteSearch) {

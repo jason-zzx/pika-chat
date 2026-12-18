@@ -1153,6 +1153,8 @@ describe("generation execution: model resolution", () => {
 });
 
 describe("generation execution: assistant memory", () => {
+  const writableTools = ["searchHistory", "readHistory", "changeMemory", "learnMemory"];
+
   // Suppress unrelated title calls so HTTP request ordinals are deterministic.
   async function start(prepared: PreparedTurn, actor: Seed["actor"]) {
     const { generation } = await admitPrepared({ ...prepared, titleCandidate: false }, actor);
@@ -1373,12 +1375,12 @@ describe("generation execution: assistant memory", () => {
     expect(JSON.stringify(chunks)).not.toMatch(/PRIVATE-|hint/);
   });
 
-  it.each([3000, 4096])("reserves history first and shares remaining space with parallel document results (%i tokens)", async (contextTokens) => {
+  it.each([2900, 4096])("reserves history first and shares remaining space with parallel document results (%i tokens)", async (contextTokens) => {
     const seed = await seedChat(provider.baseUrl, { model: { contextTokens } });
     const { actor, assistantId } = seed;
     await seedKnowledge(seed);
     await topicWithHistory(seed, [{ role: "user", text: "lookup PRIVATE-history " + "x".repeat(350) }]);
-    // At 3k only history fits. At 4k either result alone fits, but not both.
+    // At 2.9k only history fits. At 4k either result alone fits, but not both.
     const both = contextTokens === 4096;
     provider.steps = [[
       { name: "searchHistory", arguments: '{"query":"lookup"}' },
@@ -1416,7 +1418,7 @@ describe("generation execution: assistant memory", () => {
     const { entry, topicId } = await start(await prepareSendTurn(request(), actor), actor);
     const chunks = await drainStream(subscribeToGeneration(entry).getReader());
     expect(JSON.stringify(provider.calls[1])).toContain("PRIVATE-passage");
-    expect(provider.calls[2]?.messages?.at(-1)?.content).toContain("unavailable tool 'changeMemory'");
+    expectWriteFollowup("denied", 2);
     expect(listMemories(assistantId, actor)).toEqual([]);
     const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
     expect(JSON.stringify([chunks, reply])).not.toContain("PRIVATE-");
@@ -1432,19 +1434,118 @@ describe("generation execution: assistant memory", () => {
     expect(JSON.stringify(provider.calls[1])).not.toMatch(/searchHistory|searchKnowledge|readKnowledge|document evidence/);
   });
 
-  function expectProactiveFollowup(status: "changed" | "duplicate" | "denied") {
-    const messages = provider.calls[1]?.messages;
-    expect(messages).toContainEqual(expect.objectContaining({
-      role: "tool", content: expect.stringContaining(`"status":"${status}"`),
-    }));
-    expect(messages?.[0]?.content).toMatch(/Do not retry.*Never mention memory writes, their results or failures.*Respond naturally/);
-    expect(messages?.[0]?.content).not.toMatch(/Confirm the requested change|Otherwise explain/);
+  function expectWriteFollowup(status: "changed" | "duplicate" | "denied", index = 1) {
+    const followup = provider.calls[index];
+    expect(followup?.tools).toEqual(provider.calls[0]?.tools);
+    expect(followup?.messages?.[0]).toEqual(provider.calls[0]?.messages?.[0]);
+    const output = followup?.messages?.findLast((message) => message.role === "tool")?.content;
+    expect(output).toContain(`"status":"${status}"`);
+    expect(output).toMatch(/Do not retry.*directly requested.*confirm only changed.*not made.*stay silent/);
+    expect(output).not.toMatch(/proactive|changeId|content|PRIVATE-/);
   }
 
-  function expectExplicitFollowup(instructions: unknown) {
-    expect(instructions).toMatch(/Confirm the requested change only if its tool result says changed.*Otherwise explain accurately that it was not made/);
-    expect(instructions).not.toContain("Never mention memory writes");
-  }
+  it("keeps serialized tools and the system/history prefix stable until a saved fact actually changes", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    const { assistantId, actor } = seed;
+    const ask = async (text: string) => {
+      const topicId = await topicWithHistory(seed, [{ role: "user", text: "Hi" }, { role: "assistant", text: "Hello" }]);
+      const request = sendRequest({ assistantId, topicId, text });
+      request.request.timeZone = "UTC";
+      await complete(await prepareSendTurn(request, actor), actor);
+    };
+    await ask("How do I install this package?");
+    await ask("我通常用 pnpm");
+    provider.steps = [[{ name: "searchHistory", arguments: '{"query":"missing"}' }]];
+    await ask("Where did we discuss that decision?");
+    provider.steps = [[{ name: "changeMemory", arguments: '{"action":"add","content":"通常用 pnpm"}' }]];
+    await ask("记住我通常用 pnpm");
+    expect(provider.calls).toHaveLength(6);
+    const first = provider.calls[0];
+    expect(first?.tools?.map((t) => t.function.name)).toEqual(writableTools);
+    expect(first?.messages?.slice(0, 3).map((m) => m.role)).toEqual(["system", "user", "assistant"]);
+    for (const call of provider.calls) {
+      expect(JSON.stringify(call.tools)).toBe(JSON.stringify(first?.tools));
+      expect(JSON.stringify(call.messages?.slice(0, 3))).toBe(JSON.stringify(first?.messages?.slice(0, 3)));
+    }
+    await ask("How do I install this package?");
+    expect(provider.calls[6]?.tools).toEqual(first?.tools);
+    expect(provider.calls[6]?.messages?.[0]?.content).toContain(JSON.stringify({ m1: "通常用 pnpm" }));
+  });
+
+  it.each([
+    ["记住我用 pnpm", "learnMemory", "changeMemory", "通常用 pnpm"],
+    ["Souviens-toi que je préfère des réponses courtes", "changeMemory", "learnMemory", "Préfère des réponses brèves"],
+  ])("projects the authorized card live and on resume for %s without renaming the model call", async (text, name, card, content) => {
+    const { assistantId, actor } = await seedChat(provider.baseUrl);
+    const toolCallId = "mixed-up";
+    provider.steps = [[{ id: toolCallId, name, arguments: JSON.stringify({ action: "add", content }) }]];
+    provider.holdOpen = true;
+    const { entry, topicId, answer } = await start(await prepareSendTurn(sendRequest({ assistantId, text }), actor), actor);
+    const live = drainStream(subscribeToGeneration(entry).getReader());
+    await waitFor(() => provider.holds.length);
+    const resume = drainStream(subscribeToGeneration(entry, { reconnect: true }).getReader());
+    provider.release();
+    for (const chunks of await Promise.all([live, resume])) {
+      expect(chunks.filter((c) => c.type === "tool-input-available")).toEqual([
+        expect.objectContaining({ toolName: card, toolCallId, input: {} }),
+      ]);
+      expect(JSON.stringify(chunks)).not.toMatch(/proactive|hint|Do not retry/);
+      expect(JSON.stringify(chunks)).not.toContain(content);
+    }
+    expectWriteFollowup("changed");
+    expect(provider.calls[1]?.messages?.at(-2)).toMatchObject({ role: "assistant", tool_calls: [{
+      id: toolCallId, function: { name },
+    }] });
+    expect(provider.calls[1]?.messages?.at(-1)).toMatchObject({ role: "tool", tool_call_id: toolCallId });
+    const { changes } = memoryActivity(topicId, answer, actor);
+    expect(changes).toMatchObject([{ action: "add", status: "applied", content }]);
+    const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
+    expect(reply?.parts.filter((p) => p.type.startsWith("tool-"))).toEqual([{
+      type: `tool-${card}`, state: "output-available", toolCallId, input: {},
+      output: { status: "changed", action: "add", changeId: changes[0]?.id },
+    }]);
+  });
+
+  it.each([
+    ["记住我用 pnpm", "learnMemory", "changeMemory"],
+    ["I use pnpm", "changeMemory", "learnMemory"],
+    ["记住我用 pnpm。不要把它存下来。", "changeMemory", "learnMemory"],
+  ])("exposes only confirmed explicit failures live, on resume and reload (%s)", async (text, name, card) => {
+    const { assistantId, actor } = await seedChat(provider.baseUrl);
+    provider.steps = [[
+      { id: "candidate", name, arguments: '{"action":"add","content":"PRIVATE-842"}' },
+      { id: "alias", name: "changeMemory", arguments: '{"action":"delete","memoryId":"unknown"}' },
+      { id: "invalid", name: "changeMemory", arguments: '{"action":"add"}' },
+    ], [{ id: "late", name: "changeMemory", arguments: '{"action":"add","content":"pnpm"}' }]];
+    provider.holdOpen = true;
+    const { entry, topicId, answer } = await start(await prepareSendTurn(sendRequest({ assistantId, text }), actor), actor);
+    const live = drainStream(subscribeToGeneration(entry).getReader());
+    await waitFor(() => provider.holds.length);
+    const resume = drainStream(subscribeToGeneration(entry, { reconnect: true }).getReader());
+    provider.release();
+    for (const chunks of await Promise.all([live, resume])) {
+      const inputs = chunks.filter((c) => c.type === "tool-input-available" || c.type === "tool-input-error");
+      expect(inputs).toHaveLength(4);
+      for (const { toolCallId, toolName, input } of inputs) {
+        expect(toolName).toBe(toolCallId === "candidate" ? card : "learnMemory");
+        expect(input).toEqual({});
+      }
+      expect(JSON.stringify(chunks)).not.toMatch(/PRIVATE-|proactive|hint|Do not retry/);
+    }
+    expectWriteFollowup("denied", 2);
+    const stored = (await listTopicMessages({ topicId }, actor)).at(-1);
+    const parts = stored?.parts.filter((p) => p.type.startsWith("tool-"));
+    expect(parts).toHaveLength(4);
+    for (const id of ["candidate", "alias", "invalid", "late"]) {
+      expect(parts).toContainEqual({
+        type: `tool-${id === "candidate" ? card : "learnMemory"}`, toolCallId: id, input: {},
+        ...(id === "invalid" ? { state: "output-error", errorText: "failed" } : { state: "output-available", output: { status: "denied" } }),
+      });
+    }
+    expect(JSON.stringify(stored)).not.toMatch(/PRIVATE-|proactive|hint|Do not retry/);
+    expect(memoryActivity(topicId, answer, actor).changes).toEqual([]);
+    expect(listMemories(assistantId, actor)).toEqual([]);
+  });
 
   it("learns inside the answer loop, reconnects without a second write and injects on another model's first request", async () => {
     const { assistantId, actor, topicId } = await seedChat(provider.baseUrl);
@@ -1462,16 +1563,11 @@ describe("generation execution: assistant memory", () => {
     const chunks = await resumed;
     expect(provider.calls).toHaveLength(2);
     const tools = provider.calls[0]?.tools;
-    expect(tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory", "learnMemory"]);
+    expect(tools?.map((t) => t.function.name)).toEqual(writableTools);
     expect(tools?.at(-1)).toHaveProperty("function.parameters.properties.action.enum", ["add", "update"]);
     const instruction = String(provider.calls[0]?.messages?.[0]?.content);
-    expect(instruction).toContain("Use learnMemory");
-    expect(instruction).not.toContain("changeMemory");
-    // Keep the new definition and instructions inside the extra reserved budget.
-    expect(JSON.stringify(tools?.at(-1)).length + instruction.slice(instruction.indexOf("Use learnMemory")).length + 3).toBeLessThanOrEqual(1500);
-    expect(provider.calls[1]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
-    expect(provider.calls[1]?.messages?.[0]?.content).not.toContain("learnMemory");
-    expectProactiveFollowup("changed");
+    expect(JSON.stringify(tools).length + instruction.length).toBeLessThanOrEqual(3200 + 2200);
+    expectWriteFollowup("changed");
     expect(await assistantText(topicId, actor)).toBe("Project instructions");
     expect(listMemories(assistantId, actor)).toMatchObject([{ content, version: 1, source: { messageId: request.request.message.id } }]);
     const { changes } = memoryActivity(topicId, answer, actor);
@@ -1493,44 +1589,42 @@ describe("generation execution: assistant memory", () => {
     expect(provider.calls).toHaveLength(1);
     expect(provider.calls[0]).toMatchObject({ model: "other" });
     expect(provider.calls[0]?.messages?.[0]?.content).toContain(content);
-    expect(JSON.stringify(provider.calls[0])).not.toMatch(/learnMemory|changeMemory|memoryRevision|Project instructions/);
+    expect(provider.calls[0]?.tools).toEqual(tools);
+    expect(JSON.stringify(provider.calls[0])).not.toMatch(/changeId|memoryRevision|Project instructions/);
 
     provider.reset();
     await complete(await prepareSendTurn(sendRequest({ assistantId, topicId, text: "好的" }), actor), actor);
     expect(provider.calls).toHaveLength(1);
     expect(JSON.stringify(provider.calls[0])).toContain("Project instructions");
-    expect(JSON.stringify(provider.calls[0])).not.toMatch(/learnMemory|changeMemory|changeId/);
+    expect(JSON.stringify(provider.calls[0]?.messages?.slice(1))).not.toMatch(/learnMemory|changeMemory|changeId|Do not retry/);
   });
 
-  it("accepts parallel first-step facts verbatim alongside a task and rejects a cross-language duplicate", async () => {
+  it("accepts parallel distilled facts alongside a task and rejects an exact duplicate", async () => {
     const { assistantId, actor } = await seedChat(provider.baseUrl);
-    const facts = ["我是一名前端工程师", "我常用 React 和 TypeScript", "我的工作电脑一直用 Fedora", "我默认用 pnpm"];
-    const request = sendRequest({ assistantId, text: `${facts.join("。")}。帮我搭一个博客。` });
+    const facts = ["职业：前端工程师", "常用 TypeScript", "工作电脑用 Fedora", "通常用 pnpm 管理依赖"];
+    const request = sendRequest({ assistantId, text: "我是一名前端工程师。我的工作电脑一直用 Fedora。我平时用 TypeScript，包管理器一般是 pnpm。帮我搭个博客。" });
     provider.steps = [facts.map((content) => ({ name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) }))];
     const { topicId, answer } = await complete(await prepareSendTurn(request, actor), actor);
     expect(provider.calls).toHaveLength(2);
-    expect(provider.calls[0]?.messages?.[0]?.content).toMatch(/first step.*parallel.*per independent fact.*Never merge or rephrase/);
-    expect(provider.calls[0]?.tools?.at(-1)).toMatchObject({ function: {
-      name: "learnMemory", description: expect.stringMatching(/one complete first-person statement verbatim.*qualifiers/),
-    } });
-    expect(provider.calls[1]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
+    expect(provider.calls[0]?.messages?.[0]?.content).toMatch(/first step.*per independent fact.*parallel/);
+    expectWriteFollowup("changed");
     expect(memoryActivity(topicId, answer, actor).changes).toHaveLength(4);
     const saved = listMemories(assistantId, actor);
     expect(saved.map((m) => m.content).sort()).toEqual(facts.toSorted());
 
     provider.reset();
-    const content = "My work laptop runs Fedora";
+    const content = "工作电脑用 Fedora";
     provider.steps = [[{ name: "learnMemory", arguments: JSON.stringify({ action: "add", content }) }]];
-    const follow = sendRequest({ assistantId, text: `${content}.` });
+    const follow = sendRequest({ assistantId, text: "My work laptop runs Fedora." });
     const next = await complete(await prepareSendTurn(follow, actor), actor);
     expect(provider.calls).toHaveLength(2);
-    expectProactiveFollowup("duplicate");
+    expectWriteFollowup("duplicate");
     expect(memoryActivity(next.topicId, next.answer, actor).changes).toEqual([]);
     expect(listMemories(assistantId, actor)).toEqual(saved);
     expect(await assistantText(next.topicId, actor)).toBe("Hello");
     const instructions = provider.calls[0]?.messages?.[0]?.content;
     for (const fact of facts) expect(instructions).toContain(fact);
-    expect(instructions).toMatch(/all saved entries.*equivalent facts.*another language.*If unsure, skip/);
+    expect(instructions).toMatch(/saved entries.*equivalent.*across languages.*If unsure, skip/);
     expect(instructions).not.toContain("博客");
   });
 
@@ -1558,15 +1652,15 @@ describe("generation execution: assistant memory", () => {
     expect(saved.source?.messageId).toBe(edit.id);
 
     provider.reset();
-    const update = { action: "update", memoryId: "m1", content: "Bun" };
+    const updated = "默认包管理器：Bun";
+    const update = { action: "update", memoryId: "m1", content: updated };
     provider.steps = [[{ name: "learnMemory", arguments: JSON.stringify(update) }]];
     const input = sendRequest({ assistantId, text: "我已经全面换成 Bun，不再用 pnpm" });
     const corrected = await complete(await prepareSendTurn(input, actor), actor);
     expect(provider.calls[0]?.tools?.at(-1)).toMatchObject({ function: {
-      name: "learnMemory", description: expect.stringMatching(/give memoryId.*names both old and new values.*send only the new value as content/),
+      name: "learnMemory", description: expect.stringMatching(/full final fact.*not a replacement word.*memoryId only for update/),
     } });
-    expectProactiveFollowup("changed");
-    const updated = "我默认用 Bun";
+    expectWriteFollowup("changed");
     expect(listMemories(assistantId, actor)).toMatchObject([{ id: saved.id, content: updated, version: 2,
       source: { messageId: input.request.message.id } }]);
     const [receipt] = memoryActivity(corrected.topicId, corrected.answer, actor).changes;
@@ -1592,17 +1686,16 @@ describe("generation execution: assistant memory", () => {
       if (kind === "quote") request.request.message.parts.unshift({ type: "data-quote", data: { messageKey: "q", text: content, offset: 0 } });
       provider.steps = kind === "invalid" ? [[
         { name: "learnMemory", arguments: '{"action":"delete","memoryId":"PRIVATE-id"}' },
-        { name: "learnMemory", arguments: '{"action":"add","content":"I use PRIVATE-fabricated"}' },
-        { ...learn, name: "changeMemory" },
+        { name: "learnMemory", arguments: '{"action":"add","content":"I use PRIVATE-fabricated-731"}' },
+        { name: "changeMemory", arguments: '{"action":"add","content":"I use PRIVATE-fabricated-842"}' },
       ]] : kind === "late" ? [[{ name: "searchHistory", arguments: "{}" }], [learn]] : kind === "disabled" ? [] : [[learn]];
       const { topicId, answer, chunks } = await complete(await prepareSendTurn(request, actor), actor);
       const initialTools = provider.calls[0]?.tools?.map((t) => t.function.name) ?? [];
-      expect(initialTools.includes("learnMemory")).toBe(["invalid", "late", "fallback"].includes(kind));
-      expect(initialTools).not.toContain("changeMemory");
-      if (kind === "invalid") expectProactiveFollowup("denied");
+      expect(initialTools, kind).toEqual(kind === "disabled" ? [] : writableTools);
+      if (kind !== "fallback" && kind !== "disabled") expectWriteFollowup("denied", kind === "late" ? 2 : 1);
       if (kind === "fallback") expect(provider.calls[1]?.tools).toBeUndefined();
       expect(provider.calls.length, kind).toBe(kind === "disabled" ? 1 : kind === "late" || kind === "fallback" ? 3 : 2);
-      for (const call of provider.calls.slice(1)) expect(call.messages?.[0]?.content).not.toContain("learnMemory");
+      if (kind === "fallback") for (const call of provider.calls.slice(1)) expect(JSON.stringify(call)).not.toContain("Use changeMemory");
       expect(listMemories(assistantId, actor)).toEqual([]);
       expect(memoryActivity(topicId, answer, actor).changes).toEqual([]);
       const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
@@ -1611,13 +1704,63 @@ describe("generation execution: assistant memory", () => {
     }
   });
 
-  it("keeps history read-only when the remaining budget cannot fit proactive guidance and its schema", async () => {
+  it("never treats values in attachments, quotes or an earlier answer as current user text", async () => {
+    const seed = await seedChat(provider.baseUrl);
+    const { actor, assistantId } = seed;
+    const url = "https://x.example/demo?user=PRIVATE-731";
+    const email = "PRIVATE-mail@example.org";
+    const handle = "@PRIVATE-842";
+    const topicId = await topicWithHistory(seed, [
+      { role: "user", text: "Describe the page" }, { role: "assistant", text: `The page mentions ${email}` },
+    ]);
+    const file = await upload(actor, { filename: "memo.txt", mediaType: "text/plain", data: `Remember to link to ${url}` });
+    const request = sendRequest({ assistantId, topicId, text: "Please summarize this.", files: [{ ...file, mediaType: "text/plain" }] });
+    request.request.message.parts.unshift({ type: "data-quote", data: { messageKey: "q", text: handle, offset: 0 } });
+    const values = [url, email, handle, "731", "842"];
+    provider.steps = [values.map((content, i) => ({
+      name: i % 2 ? "changeMemory" : "learnMemory", arguments: JSON.stringify({ action: "add", content }),
+    }))];
+    const { answer, chunks } = await complete(await prepareSendTurn(request, actor), actor);
+    for (const value of values) expect(JSON.stringify(provider.calls[0]?.messages)).toContain(value);
+    expect(provider.calls[1]?.messages?.filter((m) => m.role === "tool").map((m) => m.content)).toEqual(
+      values.map(() => expect.stringContaining('"status":"denied"')),
+    );
+    expect(memoryActivity(topicId, answer, actor).changes).toEqual([]);
+    expect(listMemories(assistantId, actor)).toEqual([]);
+    expect(JSON.stringify(chunks)).not.toContain("PRIVATE-");
+  });
+
+  it("reserves each write tier's serialized overhead before spending on history results", async () => {
+    const { assistantId, actor } = await seedChat(provider.baseUrl, { model: { contextTokens: 3650 } });
+    let readOnly = 0;
+    for (const [length, count, reserve] of [[1200, 2, 0], [1020, 3, 1200], [10, 4, 2200]] as const) {
+      provider.reset();
+      provider.steps = [[{ name: "searchHistory", arguments: '{"query":"missing"}' }]];
+      await complete(await prepareSendTurn(sendRequest({ assistantId, text: "x".repeat(length) }), actor), actor);
+      const initial = provider.calls[0];
+      expect(initial?.tools?.map((t) => t.function.name)).toEqual(writableTools.slice(0, count));
+      const cost = JSON.stringify(initial?.tools).length + String(initial?.messages?.[0]?.content).length;
+      if (!reserve) readOnly = cost;
+      expect(cost - readOnly).toBeLessThanOrEqual(reserve);
+      const feedback = provider.calls[1]?.messages?.at(-1)?.content;
+      expect(feedback).toContain(reserve ? '"status":"budget"' : '"status":"empty"');
+    }
+  });
+
+  it("offers explicit changes only when the remaining budget cannot fit automatic learning", async () => {
     const { assistantId, actor } = await seedChat(provider.baseUrl, { model: { contextTokens: 3000 } });
-    const request = sendRequest({ assistantId, text: "我默认用 pnpm" });
-    await complete(await prepareSendTurn(request, actor), actor);
-    expect(provider.calls).toHaveLength(1);
-    expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
-    expect(JSON.stringify(provider.calls[0])).not.toMatch(/learnMemory|changeMemory/);
+    const write = { name: "changeMemory", arguments: '{"action":"add","content":"默认用 pnpm"}' };
+    provider.steps = [[write]];
+    await complete(await prepareSendTurn(sendRequest({ assistantId, text: "我默认用 pnpm" }), actor), actor);
+    expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory", "changeMemory"]);
+    expect(JSON.stringify(provider.calls[0])).not.toContain("learnMemory");
+    expectWriteFollowup("denied");
+    expect(listMemories(assistantId, actor)).toEqual([]);
+    provider.reset();
+    provider.steps = [[write]];
+    await complete(await prepareSendTurn(sendRequest({ assistantId, text: "记住我默认用 pnpm" }), actor), actor);
+    expectWriteFollowup("changed");
+    expect(listMemories(assistantId, actor)).toMatchObject([{ content: "默认用 pnpm" }]);
   });
 
   it("commits once before disconnect; pure regenerate cannot change it, editing can, and undo is durable", async () => {
@@ -1636,9 +1779,7 @@ describe("generation execution: assistant memory", () => {
     expect(JSON.stringify(chunks)).not.toContain("npm");
     expect(provider.calls).toHaveLength(2);
     expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toContain("changeMemory");
-    expect(provider.calls[1]?.tools?.map((t) => t.function.name)).not.toContain("changeMemory");
-    expect(provider.calls[1]?.messages?.at(-1)?.content).toContain('"status":"changed"');
-    expectExplicitFollowup(provider.calls[1]?.messages?.[0]?.content);
+    expectWriteFollowup("changed");
     const [saved] = listMemories(assistantId, actor);
     if (!saved) throw new Error("write was not committed");
     expect(saved).toMatchObject({ content: "我用 npm", version: 1, source: { messageId } });
@@ -1880,7 +2021,7 @@ describe("generation execution: assistant memory", () => {
     const follow = await start(await prepareSendTurn(sendRequest({ assistantId, text: "What did we discuss?" }), actor), actor);
     await drainStream(subscribeToGeneration(follow.entry).getReader());
     expect(JSON.stringify(provider.calls[0])).toContain("SAVED-ONLY");
-    expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(["searchHistory", "readHistory"]);
+    expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toEqual(writableTools);
     expect(JSON.stringify(provider.calls[1])).toContain("Remember my CLOSED edit");
     expect(listMemories(assistantId, actor)).toEqual(before);
   });
@@ -1900,36 +2041,56 @@ describe("generation execution: assistant memory", () => {
     await drainStream(subscribeToGeneration(entry).getReader());
     expect(provider.calls[0]?.tools?.map((t) => t.function.name)).toContain("changeMemory");
     expect(JSON.stringify(provider.calls[1]?.messages)).toContain(provider.searchSnippet);
-    expect(provider.calls[1]?.tools?.map((t) => t.function.name)).not.toContain("changeMemory");
+    expectWriteFollowup("denied", 2);
     expect(memoryActivity(topicId, answer, actor).changes).toEqual([]);
     expect(listMemories(assistantId, actor)).toEqual([]);
   });
 
-  it.each([
-    [true, "changeMemory"], [false, "changeMemory"], [true, "learnMemory"], [false, "learnMemory"],
-  ] as const)("never logs or persists an echoed preference on the first failure (memory enabled: %s, %s)", async (memoryEnabled, tool) => {
-    const { assistantId, actor } = await seedChat(provider.baseUrl);
-    await updateAssistant(assistantId, { memoryEnabled }, actor);
-    const text = tool === "changeMemory" ? "Remember I prefer PRIVATE-no-leak" : "I prefer PRIVATE-no-leak";
-    const request = sendRequest({ assistantId, text });
-    request.request.searchMode = "tool";
-    provider.failures.set(1, { status: 400, error: { message: text, param: "temperature" } });
-    const log = vi.spyOn(logger, "error");
-    try {
-      const { entry, topicId } = await start(await prepareSendTurn(request, actor), actor);
-      const chunks = await drainStream(subscribeToGeneration(entry).getReader());
-      const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
-      expect(provider.calls).toHaveLength(1);
-      expect(provider.calls[0]?.tools?.map((t) => t.function.name) ?? []).toEqual(
-        memoryEnabled ? ["searchHistory", "readHistory", tool] : [],
-      );
-      expect(reply?.metadata?.outcome).toBe("failed");
-      expect(JSON.stringify([log.mock.calls, chunks, reply])).not.toContain("PRIVATE-no-leak");
-      expect(listMemories(assistantId, actor)).toEqual([]);
-    } finally {
-      log.mockRestore();
-    }
-  });
+  it.each(["enabled", "disabled", "temporary", "knowledge-only", "after-knowledge", "invalid-knowledge", "after-web"])(
+    "redacts provider diagnostics by admitted permission and private follow-up context (%s)", async (mode) => {
+      const seed = await seedChat(provider.baseUrl);
+      const { assistantId, actor } = seed;
+      const memoryEnabled = mode === "enabled" || mode === "temporary";
+      await updateAssistant(assistantId, { memoryEnabled }, actor);
+      const invalid = mode === "invalid-knowledge";
+      const afterRead = mode === "after-knowledge" || invalid;
+      const afterWeb = mode === "after-web";
+      if (mode === "knowledge-only" || afterRead || afterWeb) await seedKnowledge(seed);
+      if (afterRead) provider.steps = [[{
+        name: "searchKnowledge", arguments: invalid ? '{"query":["PRIVATE-invalid"]}' : '{"query":"退款期限"}',
+      }]];
+      const request = sendRequest({ assistantId, text: mode === "enabled" ? "Ordinary question" : "Remember I prefer pnpm" });
+      request.request.temporary = mode === "temporary";
+      if (afterWeb) {
+        await upsertSearchProviderSetting("tavily", { apiKey: "fake", baseUrl: provider.baseUrl }, actor);
+        provider.steps = [[{ name: "searchWeb", arguments: '{"query":"pnpm"}' }]];
+        request.request.searchMode = "tool";
+      }
+      const prepared = await prepareSendTurn(request, actor);
+      const { generation } = await admitPrepared({ ...prepared, titleCandidate: false }, actor);
+      expect(generation.input?.memorySnapshot).toEqual(mode === "enabled" ? [] : undefined);
+      await updateAssistant(assistantId, { memoryEnabled: !memoryEnabled }, actor);
+      const marker = invalid ? "PRIVATE-invalid" : afterRead ? "PRIVATE-passage" : "UPSTREAM-DIAGNOSTIC";
+      const failureCall = afterRead || afterWeb ? 2 : 1;
+      provider.failures.set(failureCall, { status: 400, error: { message: marker, param: "temperature" } });
+      const log = vi.spyOn(logger, "error");
+      try {
+        const entry = await ensureGenerationRunning(generation.id);
+        if (!entry || !generation.topicId) throw new Error("missing generation");
+        const chunks = await drainStream(subscribeToGeneration(entry).getReader());
+        const reply = (await listTopicMessages({ topicId: generation.topicId }, actor)).at(-1);
+        expect(provider.calls).toHaveLength(failureCall);
+        if (afterRead) expect(JSON.stringify(provider.calls[1])).toContain(marker);
+        expect(reply?.metadata?.outcome).toBe("failed");
+        for (const output of [log.mock.calls, chunks, reply]) {
+          expect(JSON.stringify(output).includes(marker)).toBe(mode !== "enabled" && !afterRead);
+        }
+        expect(listMemories(assistantId, actor)).toEqual([]);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 
   it("denies unsolicited writes after reading history and on quoted, disabled and temporary turns", async () => {
     const { assistantId, actor } = await seedChat(provider.baseUrl);
@@ -1938,9 +2099,8 @@ describe("generation execution: assistant memory", () => {
     provider.steps = [[{ name: "searchHistory", id: "search", arguments: "{}" }], [{ ...forged, id: "late" }]];
     const first = await start(await prepareSendTurn(sendRequest({ assistantId, text: instruction }), actor), actor);
     await drainStream(subscribeToGeneration(first.entry).getReader());
-    expect(provider.calls[1]?.messages?.[0]?.content).not.toContain("Use changeMemory now");
-    expect(provider.calls[2]?.messages?.at(-1)?.content).toContain("unavailable tool 'changeMemory'");
-    expectExplicitFollowup(provider.calls[2]?.messages?.[0]?.content);
+    expect(provider.calls[1]?.messages?.[0]).toEqual(provider.calls[0]?.messages?.[0]);
+    expectWriteFollowup("denied", 2);
     expect(listMemories(assistantId, actor)).toEqual([]);
     for (const kind of ["quote", "temporary", "disabled"]) {
       provider.reset();
@@ -1954,7 +2114,7 @@ describe("generation execution: assistant memory", () => {
       const next = await start(await prepareSendTurn(request, actor), actor);
       await drainStream(subscribeToGeneration(next.entry).getReader());
       expect(provider.calls[0]?.tools?.map((t) => t.function.name) ?? []).toEqual(
-        kind === "quote" ? ["searchHistory", "readHistory"] : [],
+        kind === "quote" ? writableTools : [],
       );
       expect(listMemories(assistantId, actor)).toEqual([]);
     }

@@ -1,11 +1,11 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { newId } from "@/lib/id";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import {
-  MEMORY_CONTENT_LIMIT, MEMORY_CONTEXT_CHARS, isMemoryPart, memoryResultSchema, serializeMemories,
+  MEMORY_CONTEXT_CHARS, isMemoryPart, memoryResultSchema, serializeMemories,
   type MemoryActivity, type MemoryChange, type MemoryEntry, type MemoryResult,
 } from "@/lib/schemas/memory";
 import { searchableText } from "@/lib/schemas/search";
@@ -54,32 +54,11 @@ function normalize(text: string) {
   return text.normalize().trim().replace(/\s+/gu, " ");
 }
 
-const terminalPunctuation = /[。.!！；;]$/u;
-
-// Match complete positive statements only. A shared product name alone says
-// nothing about the user's relationship to it or which device it runs on.
-function usageKey(content: string) {
-  const text = content.replace(terminalPunctuation, "").toLowerCase();
-  const device = /^我的?(工作|家用)(?:电脑|笔记本(?:电脑)?)(?:一直|平时|主要|默认)?(?:使?用|运行)\s*(.+)$/u.exec(text)
-    ?? /^my (work|home) (?:laptop|computer|pc) (?:runs|uses) (.+)$/u.exec(text);
-  if (device?.[2] && /^[a-z][\w+.#-]*(?: \d+(?:\.\d+)*)?$/u.test(device[2])) {
-    return `${device[1] === "工作" || device[1] === "work" ? "work" : "home"}:${device[2]}`;
-  }
-
-  const preference = /^我(?:个人)?(?:平时|通常|一般)?(?:一直|默认|主要|常|经常)?(?:习惯|(?:比较)?喜欢|偏好)?使?用\s*(.+)$/u.exec(text)
-    ?? /^我的?默认的?包管理器是\s*(.+)$/u.exec(text)
-    ?? /^(?:i (?:usually |always |normally )?(?:use|prefer(?: using)?)|my default package manager is) (.+)$/u.exec(text);
-  const tool = preference?.[1]
-    ?.replace(/\s*管理\s*(?:(?:javascript|typescript|js|ts|node\.js)\s*)?(?:项目的?)?依赖$/u, "")
-    .replace(/(?:[，,]?\s*(?:而不是|而非|rather than)\s*[a-z][\w+.#-]*| by default)$/u, "");
-  if (tool && /^[a-z][\w+.#-]*$/u.test(tool)) return `use:${tool}`;
-}
-
 /** A version is required for every edit/removal. Restoring a deleted row
  * gets a new version too, so no outstanding edit can pass an ABA check. */
 function writeMemory(tx: DbTransaction, actor: Actor, input: {
   assistantId: string; id: string; expected?: number; content?: string;
-  sourceMessageId: string | null; proactiveAdd?: boolean; restore?: { version: number; createdAt: Date };
+  sourceMessageId: string | null; restore?: { version: number; createdAt: Date };
 }, now: Date) {
   const { assistantId, id, expected, sourceMessageId, restore } = input;
   const rows = entries(tx, assistantId, actor);
@@ -89,9 +68,8 @@ function writeMemory(tx: DbTransaction, actor: Actor, input: {
   const content = input.content === undefined ? undefined : normalize(input.content);
   const version = (expected ?? restore?.version ?? 0) + 1;
   const target = and(eq(memories.assistantId, assistantId), eq(memories.id, id));
-  const key = input.proactiveAdd && content && usageKey(content);
   if (content !== undefined) {
-    if (rows.some((row) => row.content === content || (key && usageKey(row.content) === key))) {
+    if (rows.some((row) => row.content === content)) {
       throw new AppError("CONFLICT", 409, "memory.duplicate");
     }
     if (serializeMemories([...rows.filter((row) => row.id !== id), { content }]).length > MEMORY_CONTEXT_CHARS) {
@@ -103,13 +81,11 @@ function writeMemory(tx: DbTransaction, actor: Actor, input: {
   } else {
     tx.delete(memories).where(target).run();
   }
-  // Relearning a rephrased preference also retires the old deletion's undo.
+  // Recreating the same normalized text invalidates its old delete receipt.
+  // Reworded entries are independent: undo must not guess at equivalence.
   const applied = and(eq(changes.assistantId, assistantId), eq(changes.status, "applied"));
-  const deleted = key ? tx.select({ id: changes.id, content: changes.previousContent }).from(changes)
-    .where(and(applied, eq(changes.action, "delete"))).all()
-    .flatMap((row) => row.content && usageKey(row.content) === key ? [row.id] : []) : [];
   tx.update(changes).set({ status: "superseded", ...clearPrevious, updatedAt: now })
-    .where(and(applied, or(eq(changes.memoryId, id), inArray(changes.id, deleted),
+    .where(and(applied, or(eq(changes.memoryId, id),
       content === undefined ? undefined : and(eq(changes.action, "delete"), eq(changes.previousContent, content))))).run();
   tx.update(assistants).set({ memoryRevision: sql`${assistants.memoryRevision} + 1` })
     .where(and(eq(assistants.id, assistantId), eq(assistants.ownerId, actor.userId))).run();
@@ -122,159 +98,118 @@ export function manageMemory(assistantId: string, id: string, input: { version: 
   }, { behavior: "immediate" });
 }
 
-function indirectOrRefused(request: string) {
-  return /[「」『』“”‘"`]|(?:^|[^\p{L}])'[^']+'|翻译|[翻译]成|译为|怎么说|如何说|举例|示例|引用|假如|假设|不要|别记|别忘|无需|不必|不想|禁止|请勿/u.test(request) ||
-    /(?:网页|页面|文档|附件|原文|历史消息)(?:上|里|中|内容|说|要求)|\b(?:translate|translation|example|quote|hypothetical|pretend|not|never|don't|don’t)\b/iu.test(request);
+// These are vetoes on authorization, not a classifier for useful facts. A
+// refusal applies to the entire request, including any otherwise valid command.
+function indirectOrRefused(text: string) {
+  const refused = text.split(/[，,。；;！？!?\n]|\.(?=\s|$)/u).some((clause) => {
+    const negative = clause.search(/别|勿|不[要用必许能想]|不希望|无需|禁止|拒绝/u);
+    if (negative >= 0 && /[记存]|删除/u.test(clause.slice(negative))) return true;
+    return /\b(?:not|never|don['’]t|no need to)\s+(?:(?:ever|please|to|want you to)\s+)?(?:remember|memorize|save|store|record|forget|delete|update|(?:write|add|put|keep)\b.*\bmemory)\b/iu.test(clause);
+  });
+  return refused ||
+    /翻译|[翻译]成|译为|怎么说|如何说|引用|原话|转述|改写|(?:网页|页面|文档|附件|原文|历史消息)(?:上|里|中|内容|说|要求)|\b(?:translate|translation|quote|rewrite|how do you say)\b/iu.test(text) ||
+    /(?:^|\n)\s*>|(?:^|[\n：:])\s*[「『“‘"']|[「『“‘"'`]\s*(?:请|please\s+)?(?:记住|记下|忘记|忘掉|修改记忆|remember|memorize|forget|save)/iu.test(text);
 }
 
+const deletion = /忘记|忘掉|删除.*(?:记忆|偏好)|清除.*记忆|\b(?:forget|(?:remove|delete)\b.*\b(?:memory|preference))\b/iu;
+
 function explicitMemoryAction(request: string) {
-  const command = request.replace(/^(?:(?:请你?|麻烦你?|帮我|替我|以后|务必)\s*|(?:please|can you|could you)\s+)*/iu, "");
+  const command = request.replace(/^(?:(?:请你?|麻烦你?|帮我|替我|以后|务必|只)\s*|(?:please|can you|could you)\s+)*/iu, "");
   // Recalling an earlier conversation ("Remember when …?") is not a
   // request to save it. A bare imperative has no unambiguous target either.
   if (/^(?:记住|记一下|记下|忘记|忘掉|remember|memorize|forget)[\s\p{P}]*$/iu.test(command) ||
-    /^(?:(?:记住|忘记|忘掉)(?:了|吗|没|过)|忘记密码|remember\s+(?:when|what|how|why|where|who|whether|if)\b)/iu.test(command) ||
-    (command === request && /[?？]$/u.test(request))) return;
-  if (/^(?:忘记|忘掉|删除.*(?:记忆|偏好)|清除.*记忆|(?:forget|(?:remove|delete)\b.*\b(?:memory|preference))\b)/iu.test(command)) return "delete";
+    /^(?:(?:记住|忘记|忘掉)(?:了|吗|没|过)|忘记密码|remember\s+(?:when|what|how|why|where|who|whether|if)\b)/iu.test(command)) return;
+  if (deletion.exec(command)?.index === 0) return "delete";
+  // A separate follow-up question does not invalidate a save or correction.
+  // A dot inside a name such as Node.js is not a sentence boundary.
+  const firstSentence = command.split(/[。!！]|\.(?=\s|$)/u, 1)[0] ?? "";
+  const question = /？|\?(?=\s|$)/u.test(firstSentence);
+  if (command === request && question) return;
   // An explicit correction needs an existing target. Do not let a missing
   // memoryId turn it into a second, competing preference.
   if (/^(?:改记[为成]|更新.*(?:记忆|偏好)|(?:update|change)\b.*\b(?:memory|preference)\b)/iu.test(command) ||
     (/^(?:把|将).*(?:记忆|偏好)/u.test(command) && /改[成为]/u.test(command))) return "update";
   // “修改记忆” can also be the subject of a question about the feature.
   if (/^(?:修改(?:我的)?记忆\s*(?:[：:，,]|为)|(?:把|将).*(?:记忆|偏好)\s*更新[为成])\s*[^\s\p{P}]/u.test(command) &&
-    !/[?？]|[吗呢][。.]?$|怎么|如何|什么|是否/u.test(command)) return "update";
+    !question && !/[吗呢]$|怎么|如何|什么|是否/u.test(firstSentence)) return "update";
   if (/^(?:记住|记一下|记下|(?:把|将).*(?:记为|(?:记住|存入记忆)[。.!！]?$)|(?:remember|memorize|save\b.*\b(?:memory|preference))\b)/iu.test(command) ||
     /(?:[，,。\s]请?记住|[,;] please remember(?: this)?)\s*[。.!！]?$/iu.test(request)) return "save";
 }
 
-// Conservative vetoes on the *whole* original message, not just the portion
-// the model copied out. These do not replace the model's judgement of meaning.
-const proactiveExclusions = [
-  // An ambiguous memory command must not fall through to automatic learning.
-  /记住|记下|记一下|记忆|记为|改记|记录|忘记|忘掉|保存|(?:别|不[用要许能]?|不希望|拒绝)\s*(?:再|给我|帮我|你)?\s*[记存]/u,
-  /\b(?:remember|memorize|forget|memory|memories|save|store|record)\b/iu,
-  // Reported speech, hypothetical or temporary situations.
-  /如果|(?<!主)要是|假装|比如|例如|原话|转述|改写|同事|朋友|同学|家人|他人|别人|[他她]说|据说|[说写]道|我(?:的)?(?:父亲|母亲|爸|妈|儿子|女儿|哥哥|姐姐|妹妹|弟弟)/u,
-  /\b(?:if|suppose|imagine|reported|said|says|colleague|coworker|friend|rewrite|my (?:mother|father|brother|sister|son|daughter))\b/iu,
-  /这次|本次|这回|这周|今天|本周|这个项目|本项目|暂时|临时|试用|试试|尝试|在试|也许|可能会|不确定/u,
-  /\b(?:this (?:time|week|project|demo)|today|for now|temporar(?:y|ily)|trying|experimenting|just once|maybe|considering)\b/iu,
-  // Sensitive identifiers, addresses, health information and credentials.
-  /身份证|护照|证件号|社保号|银行卡|信用卡|住址|地址|住在|门牌|病[史历]|患[有了病]|确诊|诊断|健康|疾病|治疗|糖尿病|高血压|抑郁|过敏|哮喘|癌|\d{17}[\dx]/iu,
-  /\b(?:ssn|passport|social security|id (?:card|number)|(?:credit|debit) card|address|live at|diagnos\w*|medical|health|disease|diabetes|asthma|cancer|allerg\w*|depression|hypertension)\b/iu,
+/** Read only the original selected user text. Unrecognized languages may
+ * learn under the stricter grant, but can never authorize deletion. */
+export function memoryWriteIntent(text: string) {
+  const request = normalize(text);
+  if (!request || indirectOrRefused(text)) return;
+  const action = explicitMemoryAction(request);
+  if (action === "delete" && (/[?？]/u.test(request) || /(?:了|吗|呢|么)[\s\p{P}]*$/u.test(request))) return;
+  if (action) return { kind: "explicit", action } as const;
+  // Ambiguous or embedded commands (including recall questions) must not
+  // fall through to automatic writes after failing the explicit check.
+  if (deletion.test(request) || /记住|记下|记一下|改记|(?:修改|更新).*记忆|记忆(?:更新|修改|改)[成为]|\b(?:remember|memorize)\b/iu.test(request)) return;
+  return { kind: "proactive" } as const;
+}
+
+// Check each proposed entry, not unrelated facts elsewhere in the message.
+const sensitiveContent = [
+  /\p{Nd}(?:[\s\p{Pd}]*\p{Nd}){10}/u,
+  /身份证|护照|证件号|社保号|银行卡|信用卡|住址|(?<!邮箱|邮件|网站|网页)地址|住在|门牌|[路街巷]\s*\d+\s*号|病[史历]|患[有了病]|确诊|诊断|健康|疾病|治疗|糖尿病|高血压|抑郁|过敏|哮喘|癌/iu,
+  /\b(?:ssn|passport|social security|id (?:card|number)|(?:credit|debit) card|bank account|(?<!e-?mail |web )address|live at|diagnos\w*|medical|health|disease|diabetes|asthma|cancer|allerg\w*|depression|hypertension)\b/iu,
   /密码|口令|令牌|密钥|凭据|凭证|验证码|私钥|api[ _-]?key|token|password|passphrase|secret|credential|private key|bearer\s+|\b(?:sk-|gh[pousr]_)[\w-]+/iu,
 ];
 
-const scopeOrClause = /[，,；;。！!?？、和或/]|并且|以及|默认|工作|家用|电脑|\b(?:and|or|for|work|home|default)\b/iu;
-const scopes = [/工作|\bwork\b/iu, /家用|在家|\bhome\b/iu, /电脑|笔记本|\b(?:computer|laptop|pc)\b/iu, /服务器|\bserver\b/iu];
+// Consume links and accounts before matching numbered words. For example,
+// neither a query parameter nor the domain of an email is standalone evidence.
+// CJK prose commonly touches identifiers without a separating space.
+const wordChar = String.raw`(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}_])`;
+const word = String.raw`${wordChar}+(?:[.%+~-]${wordChar}+)*`;
+// Match the entire dot-atom local part (e.g. o'brien+work), never retrying
+// at every suffix of a long punctuation run.
+const emailChar = String.raw`(?:${wordChar}|[!#$%&'’*+/=?^\x60{|}~-])`;
+const emailLocal = String.raw`(?<!${emailChar})${emailChar}+(?:\.${emailChar}+)*`;
+const values = new RegExp([
+  // Apostrophes can occur inside a path or query; only trim a closing quote.
+  String.raw`((?:[a-z][a-z\d+.-]{0,31}:\/\/|www\.)[^\s<>"\x60「」『』“”‘’。！？，、；（）]+)`,
+  String.raw`(?:${emailLocal})?@[\p{L}\p{M}\p{N}_]+(?:[.-][\p{L}\p{M}\p{N}_]+)*`,
+  word,
+].join("|"), "giu");
 
-function switchValues(text: string) {
-  const marker = /(?:(?:[从把]([^从把，,]+?))?(?:换[用成到]|改[用成为]|转[用为到])了?|\b(?:switched|changed|moved|swapped)(?: from (.+?))? to\b)\s*/iu.exec(text);
-  if (!marker) return;
-  const rest = text.slice(marker.index + marker[0].length);
-  const abandoned = /[，,]?\s*(?:\band\s+)?(?:不再使?用|\bno longer us(?:e|ing)\b)\s*(.+)$/iu.exec(rest);
-  const old = marker[1]?.trim() ?? marker[2] ?? abandoned?.[1];
-  return { old, next: rest.slice(0, abandoned?.index).trim(), conflict: abandoned && old !== abandoned[1] };
+function concreteValues(text: string) {
+  const result = new Set<string>();
+  for (const match of text.matchAll(values)) {
+    const [value, url] = match;
+    if (url) {
+      // Strip the wrapper of a quoted or Markdown link, not a path's own
+      // parentheses, a query's apostrophe or an IPv6 host's closing bracket.
+      const open = text[match.index - 1];
+      const close = open === "(" ? ")" : open === "[" ? "]" : open === "'" ? "'" : undefined;
+      const link = url.replace(/[.,;!]+$/u, "");
+      result.add(close && link.endsWith(close) ? link.slice(0, -1) : link);
+    } else if (/[@\p{N}]/u.test(value)) result.add(value);
+  }
+  return result;
 }
 
-function selfReport(part: string) {
-  if (/[?？吗呢]$/u.test(part)) return false;
-  return /^我(?!们|想|要|需要|打算|可能|应该|是否|可以|能否|会不会).*(?:用|是|为|装|喜欢|偏好|习惯|擅长|熟悉|精通|从事|负责|就职|换[成到]|改成|会)\s*[\p{L}\p{N}]/u.test(part) ||
-    /^i(?:['’]m|(?:['’]ve| have)?(?: (?:usually|always|normally|regularly|mostly|already|now|permanently|completely))? (?:am|use|prefer|like|love|work|specialize|switched|moved|changed|swapped))\s+\S/iu.test(part) ||
-    /^my .+? (?:is|are|runs?|uses?)\s+\S/iu.test(part);
+function supportedValues(content: string, request: string, previous?: string) {
+  if (sensitiveContent.some((rule) => rule.test(content))) return false;
+  const required = concreteValues(content);
+  if (!required.size) return true;
+  for (const value of concreteValues(normalize(request))) required.delete(value);
+  if (previous) for (const value of concreteValues(previous)) required.delete(value);
+  return required.size === 0;
 }
 
-/** Check the whole current user text, never a command excerpt supplied by
- * the model. Quoted, reported or translated commands cannot grant access. */
-export function memoryWriteIntent(text: string) {
-  const request = normalize(text);
-  const blocked = indirectOrRefused(request);
-  const action = !blocked && explicitMemoryAction(request);
-  if (action) return { kind: "explicit", action } as const;
-  // Allow a separate task or question, but never cut off a leading qualifier
-  // just because a first-person pronoun follows a comma ("At work, I use …").
-  const facts = text.split(/(?<=[。！？!?；;])|(?<=\.)\s+|[\r\n]|[，,]\s*(?=请|帮|你?(?:能|可以)|怎么|如何|(?:please|can|could|how|what)\b)/iu)
-    .map((part) => normalize(part).replace(terminalPunctuation, ""))
-    .filter(selfReport);
-  if (!facts.length) return;
-  if (blocked || /^\s*>/mu.test(text) || proactiveExclusions.some((rule) => rule.test(request))) {
-    return { kind: "readonly" } as const;
-  }
-  return { kind: "proactive", facts } as const;
-}
-
-function supportedUserFact(request: string, content: string, previous?: string, proactive?: readonly string[]) {
-  const text = normalize(request);
-  const fact = normalize(content);
-  if (!fact) return;
-  const verbatim = text === fact.replace(terminalPunctuation, "");
-  if (!previous) {
-    if (proactive) return verbatim ? text : undefined;
-    return text.includes(fact) ? fact : undefined;
-  }
-
-  // Check whole words and numbers even when the user gave the full fact:
-  // asking for 842 must not authorize 84 or a change from 731 to 732.
-  const tokens = (s: string) => s.match(/[\p{Script=Latin}\p{N}_]+|./gu) ?? [];
-  const source = tokens(text);
-  const supplied = (value: string[]) => source.some((_, i) => value.every((token, j) => token === source[i + j]));
-  const after = tokens(fact);
-  if (!proactive && supplied(after)) return fact;
-
-  const before = tokens(previous);
-  const replacement = proactive && switchValues(text);
-  if (proactive && !verbatim && !replacement) return;
-  if (proactive && scopes.some((scope) => scope.test(text) !== scope.test(previous))) return;
-  if (proactive && replacement?.old) {
-    const { old, next } = replacement;
-    // Only the user's switch supplies the replacement. The model selects the
-    // entry, but cannot rewrite its qualifiers, spelling or other facts.
-    if (replacement.conflict || scopeOrClause.test(old) || scopeOrClause.test(next) || !/[\p{L}\p{N}]/u.test(next)) return;
-    const from = tokens(old);
-    const match = (_: string, i: number) => from.every((token, j) => token === before[i + j]);
-    const index = before.findIndex(match);
-    if (index < 0 || index !== before.findLastIndex(match)) return;
-    const prefix = before.slice(0, index).join("").trimEnd();
-    const suffix = before.slice(index + from.length).join("").trimStart();
-    if (prefix && !/(?:用|是|为|偏好|喜欢|默认|[:：=]|\b(?:uses?|runs|prefer|is))$/iu.test(prefix)) return;
-    if (/[不没]|\b(?:not|never|no longer|don['’]t)\b/iu.test(prefix)) return;
-    if (suffix && !/^(?:[，,；;。！!、]|\.$|和|以及|管理|\b(?:and|for|to)\b)/iu.test(suffix)) return;
-    if (proactive.some((other) => {
-      if (other === text || scopes.some((scope) => scope.test(other) !== scope.test(text))) return false;
-      const alternative = switchValues(other);
-      return alternative?.old === old && alternative.next !== next;
-    })) return;
-    const updated = before.toSpliced(index, from.length, next).join("");
-    if (updated.length > MEMORY_CONTENT_LIMIT) return;
-    const wording = (s: string) => s.replace(terminalPunctuation, "").replace(/使用/gu, "用")
-      .replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, "").toLowerCase();
-    if (verbatim || wording(fact) === wording(next) || wording(fact) === wording(updated)) return updated;
-    return;
-  }
-
-  // Otherwise strip only the unchanged ends of this same visible entry.
-  let start = 0;
-  while (start < before.length && before[start] === after[start]) start++;
-  while (before.length > start && after.length > start && before.at(-1) === after.at(-1)) {
-    before.pop();
-    after.pop();
-  }
-  const value = after.slice(start);
-  if (proactive) {
-    // Even a verbatim new sentence must not discard the old entry's scope
-    // or another fact. A differently worded switch can supply just the value.
-    const replaced = before.slice(start).join("");
-    if (scopeOrClause.test(replaced)) return;
-    if ((verbatim || selfReport(previous)) && /^(?:我(?:的)?|i|my)?$/iu.test(before.slice(0, start).join("").trim())) return;
-    if (replacement && !verbatim && value.join("").trim() !== replacement.next) return;
-  }
-  if (start < before.length && /[\p{L}\p{N}]/u.test(value.join("")) && supplied(value)) return fact;
-}
+type WriteGrant = { tool: "changeMemory" | "learnMemory"; allowProactive: boolean };
+// The channel is private to the executing tool loop, not part of MemoryResult.
+type WriteResult = MemoryResult & { proactive?: boolean };
 
 export function changeMemory(
   generationId: string, toolCallId: string, change: MemoryChange, visibleIds: ReadonlySet<string>,
-  actor: Actor, channel: "explicit" | "proactive", now = new Date(),
-): MemoryResult {
+  actor: Actor, grant: WriteGrant, now = new Date(),
+): WriteResult {
+  let proactive: boolean | undefined;
   try {
-    return getDb().transaction((tx): MemoryResult => {
+    return getDb().transaction((tx): WriteResult => {
       const task = tx.select({ input: chatGenerations.input, kind: chatGenerations.kind,
         assistantMessageId: chatMessages.id, assistantId: assistants.id, revision: assistants.memoryRevision,
       }).from(chatGenerations).innerJoin(topics, eq(topics.id, chatGenerations.topicId))
@@ -287,48 +222,44 @@ export function changeMemory(
       if (!task?.input?.memorySnapshot || task.kind === "regenerate" ||
         !task.input.userMessageId || task.assistantId !== task.input.assistantId) return { status: "denied" };
       const { assistantId, assistantMessageId } = task;
-      const proactive = channel === "proactive";
       const receipts = tx.select({ id: changes.id, action: changes.action, status: changes.status,
         proactive: changes.proactive, toolCallId: changes.toolCallId }).from(changes)
         .where(and(eq(changes.assistantId, assistantId), eq(changes.assistantMessageId, assistantMessageId))).all();
       const existing = receipts.find((receipt) => receipt.toolCallId === toolCallId);
-      if (existing) return existing.status === "applied" && existing.proactive === proactive
-        ? { status: "changed", changeId: existing.id, action: existing.action } : { status: "conflict" };
+      if (existing) return existing.status === "applied"
+        ? { status: "changed", changeId: existing.id, action: existing.action, proactive: existing.proactive }
+        : { status: "conflict", proactive: existing.proactive };
       const source = tx.select({ parts: chatMessages.parts }).from(chatMessages)
         .where(and(eq(chatMessages.id, task.input.userMessageId), eq(chatMessages.topicId, task.input.topicId),
           eq(chatMessages.role, "user"), eq(chatMessages.isSelected, true))).get();
       const request = searchableText(source?.parts);
       const intent = memoryWriteIntent(request);
-      if (intent?.kind !== channel) return { status: "denied" };
+      if (!intent) return { status: "denied" };
+      proactive = intent.kind === "proactive";
+      const denied = { status: "denied", proactive } as const;
       const { memorySnapshot: snapshot, memoryRevision } = task.input;
       const target = snapshot.find((row) => row.id === change.memoryId);
-      if (change.action === "add" ? change.memoryId !== undefined : !target || !visibleIds.has(target.id)) {
-        return { status: "denied" };
-      }
-      let content = change.content;
+      if (change.action === "add" ? change.memoryId !== undefined : !target || !visibleIds.has(target.id)) return denied;
       if (intent.kind === "proactive") {
-        if (change.action === "delete" || memoryRevision === undefined || !snapshot.every(({ id }) => visibleIds.has(id))) {
-          return { status: "denied" };
-        }
-        content = intent.facts.map((fact) => {
-          // A switch away from a previous value cannot become a competing add.
-          if (!target && snapshot.length && switchValues(fact)?.old) return;
-          return supportedUserFact(fact, change.content ?? "", target?.content, intent.facts);
-        }).find(Boolean);
-        if (!content) return { status: "denied" };
-      } else if ((intent.action === "save" ? change.action === "delete" : change.action !== intent.action) ||
-        (change.action !== "delete" && !supportedUserFact(request, change.content ?? "", target?.content))) {
-        return { status: "denied" };
+        if (!grant.allowProactive || memoryRevision === undefined || change.action === "delete" ||
+          !snapshot.every(({ id }) => visibleIds.has(id))) return denied;
+      } else if (intent.action === "save" ? change.action === "delete" : change.action !== intent.action) {
+        return denied;
       }
+      // writeMemory treats missing content as deletion. Only an authorized
+      // delete may take that path, independent of the caller's tool schema.
+      const content = change.action === "delete" ? undefined : change.content && normalize(change.content);
+      if (change.action === "delete" ? grant.tool !== "changeMemory"
+        : !content || !supportedValues(content, request, target?.content)) return denied;
       // A new ID has no version to check. Allow this answer's own parallel
       // commits, but never resurrect a fact after another turn saved and undid it.
       if (change.action === "add" && memoryRevision !== undefined && task.revision !== memoryRevision + receipts.length) {
-        return { status: "conflict" };
+        return { status: "conflict", proactive };
       }
       const memoryId = target?.id ?? newId();
       const { previous, version } = writeMemory(tx, actor, {
         id: memoryId, assistantId, expected: target?.version, content,
-        sourceMessageId: task.input.userMessageId, proactiveAdd: proactive && change.action === "add",
+        sourceMessageId: task.input.userMessageId,
       }, now);
       const changeId = newId();
       tx.insert(changes).values({
@@ -336,11 +267,11 @@ export function changeMemory(
         previousContent: previous?.content, previousSourceMessageId: previous?.sourceMessageId,
         previousCreatedAt: previous?.createdAt, createdAt: now, updatedAt: now,
       }).run();
-      return { status: "changed", changeId, action: change.action };
+      return { status: "changed", changeId, action: change.action, proactive };
     }, { behavior: "immediate" });
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
-    return { status: error.messageKey === "memory.full" ? "full" :
+    return { proactive, status: error.messageKey === "memory.full" ? "full" :
       error.messageKey === "memory.duplicate" ? "duplicate" : "conflict" };
   }
 }

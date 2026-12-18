@@ -21,7 +21,7 @@ import { getGuestUsage, utcDayString } from "@/server/services/demo-usage.servic
 import { recoverInterruptedGenerations } from "@/server/services/generation.service";
 import { knowledgeSources } from "@/server/services/knowledge-search.service";
 import { addKnowledge } from "@/server/services/knowledge.service";
-import { memoryActivity } from "@/server/services/memory.service";
+import { listMemories, memoryActivity } from "@/server/services/memory.service";
 import { appendUserMessage, listTopicMessages } from "@/server/services/message.service";
 import { resolveOperatorId } from "@/server/services/operator.service";
 import { upsertSearchProviderSetting } from "@/server/services/search-provider.service";
@@ -110,14 +110,14 @@ async function seedGuest() {
 }
 
 type Guest = Awaited<ReturnType<typeof seedGuest>>;
-async function prepare(seed: Guest, direct: boolean, search = false, attachments: { url: string; mediaType: string }[] = []) {
+async function prepare(seed: Guest, direct: boolean, search = false, attachments: { url: string; mediaType: string }[] = [], text = "find something") {
   const selected = direct ? directModel : siteModel;
   const { local, body } = await prepareGuestTurn({
     assistantId: seed.assistantId, topicId: seed.topicId,
     providerConfigId: selected.configId, modelId: selected.modelId, searchMode: search ? "tool" : "off",
     message: { id: newId(), role: "user", parts: [
       ...attachments.map(({ url, mediaType }) => ({ type: "file", url, mediaType })),
-      { type: "text", text: "find something" },
+      { type: "text", text },
     ] },
   }, selected, vi.fn());
   expect(JSON.stringify(body)).not.toMatch(privateData);
@@ -127,8 +127,8 @@ async function prepare(seed: Guest, direct: boolean, search = false, attachments
   return { prepared: { ...prepared, titleCandidate: false }, local };
 }
 
-async function start(seed: Guest, direct: boolean, search = false, attachments?: { url: string; mediaType: string }[]) {
-  const { prepared, local } = await prepare(seed, direct, search, attachments);
+async function start(seed: Guest, direct: boolean, search = false, attachments?: { url: string; mediaType: string }[], text?: string) {
+  const { prepared, local } = await prepare(seed, direct, search, attachments, text);
   const { generation } = await admitPrepared(prepared, seed.actor);
   const entry = await ensureGenerationRunning(generation.id);
   if (!entry || !generation.assistantMessageId) throw new Error("missing generation");
@@ -137,10 +137,12 @@ async function start(seed: Guest, direct: boolean, search = false, attachments?:
   const frames = drainStream(wire.getReader());
   const stream = local ? withBrowserWork(source, local) : source;
   let preview = "";
+  const cards: string[] = [];
   const done = stream.pipeTo(new WritableStream({ write(chunk) {
     if (chunk.type === "text-delta") preview += chunk.delta;
+    if (chunk.type === "tool-input-available" || chunk.type === "tool-input-error") cards.push(chunk.toolName);
   } }));
-  return { entry, controller, done, frames, generation, messageId: generation.assistantMessageId, preview: () => preview };
+  return { entry, controller, done, frames, cards, generation, messageId: generation.assistantMessageId, preview: () => preview };
 }
 
 function localSearch() {
@@ -347,6 +349,72 @@ describe("demo browser execution", () => {
       { input: { query: "first" } }, { input: { query: "second" } },
     ]);
     expect(JSON.stringify([reply, rpc])).not.toMatch(privateData);
+  });
+
+  it.each([
+    ["记住我用 pnpm", "learnMemory", "changeMemory", "通常用 pnpm"],
+    ["Souviens-toi que je préfère des réponses courtes", "changeMemory", "learnMemory", "Préfère des réponses brèves"],
+  ])("uses the server-authorized card for %s and locks subsequent direct writes", async (text, name, card, content) => {
+    const seed = await seedGuest();
+    const write = { id: "write", name, arguments: JSON.stringify({ action: "add", content }) };
+    provider.steps = [[write], [{ ...write, arguments: '{"action":"add","content":"late"}' }]];
+    const turn = await start(seed, true, false, [], text);
+    await turn.done;
+    expect(turn.cards).toEqual([card, "learnMemory"]);
+    expect(provider.calls).toHaveLength(3);
+    for (const [i, status] of ["changed", "denied"].entries()) {
+      const follow = provider.calls[i + 1];
+      expect(follow?.tools).toEqual(provider.calls[0]?.tools);
+      expect(follow?.messages?.[0]).toEqual(provider.calls[0]?.messages?.[0]);
+      const output = follow?.messages?.at(-1);
+      expect(output).toMatchObject({ role: "tool", tool_call_id: "write", content: expect.stringContaining(`"status":"${status}"`) });
+      expect(output?.content).toContain("Do not retry");
+      expect(output?.content).not.toMatch(/proactive|changeId/);
+    }
+    expect(rpc).toMatchObject([
+      { kind: "private", name, toolCallId: "write" }, { kind: "endFirstStep" },
+      { kind: "private", name }, { kind: "answer" },
+    ]);
+    const { assistantId, actor, topicId } = seed;
+    expect(listMemories(assistantId, actor)).toMatchObject([{ content, version: 1 }]);
+    const { changes } = memoryActivity(topicId, turn.messageId, actor);
+    expect(changes).toMatchObject([{ status: "applied", content }]);
+    const reply = (await listTopicMessages({ topicId }, actor)).at(-1);
+    const parts = reply?.parts.filter((p) => p.type.startsWith("tool-"));
+    expect(parts).toMatchObject([
+      { type: `tool-${card}`, toolCallId: "write", input: {}, output: { status: "changed", changeId: changes[0]?.id } },
+      { type: "tool-learnMemory", input: {}, output: { status: "denied" } },
+    ]);
+    expect(JSON.stringify(parts)).not.toMatch(/proactive|hint|Do not retry/);
+    expect(JSON.stringify(parts)).not.toContain(content);
+  });
+
+  it.each([
+    ["记住我用 pnpm", "learnMemory", "changeMemory"],
+    ["I use pnpm", "changeMemory", "learnMemory"],
+    ["Don't write this to memory", "changeMemory", "learnMemory"],
+  ])("uses the server channel for rejected direct calls, not the model's choice (%s)", async (text, name, card) => {
+    const seed = await seedGuest();
+    provider.steps = [[
+      { id: "candidate", name, arguments: '{"action":"add","content":"PRIVATE-842"}' },
+      { id: "alias", name: "changeMemory", arguments: '{"action":"delete","memoryId":"unknown"}' },
+      { id: "invalid", name: "changeMemory", arguments: '{"action":"add"}' },
+    ]];
+    const turn = await start(seed, true, false, [], text);
+    await turn.done;
+    expect(turn.cards.toSorted()).toEqual([card, "learnMemory", "learnMemory"].toSorted());
+    const reply = (await listTopicMessages({ topicId: seed.topicId }, seed.actor)).at(-1);
+    // The invalid SDK input has no RPC and cannot manufacture a stored card.
+    const parts = reply?.parts.filter((p) => p.type.startsWith("tool-"));
+    expect(parts).toHaveLength(2);
+    for (const [toolCallId, channel] of [["candidate", card], ["alias", "learnMemory"]]) {
+      expect(parts).toContainEqual({ type: `tool-${channel}`, toolCallId, state: "output-available", input: {}, output: { status: "denied" } });
+    }
+    expect(JSON.stringify(parts)).not.toMatch(/PRIVATE-|proactive|hint/);
+    expect(listMemories(seed.assistantId, seed.actor)).toEqual([]);
+    const outputs = provider.calls[1]?.messages?.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(outputs?.filter((value) => String(value).includes("Do not retry"))).toHaveLength(2);
+    expect(JSON.stringify(outputs)).not.toMatch(/proactive|changeId/);
   });
 
   it("resolves private sources mid-stream and saves visible text on local stop", async () => {

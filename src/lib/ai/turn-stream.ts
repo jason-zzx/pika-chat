@@ -39,7 +39,6 @@ function extractOpenAICompatibleCacheRead(raw: unknown): number | undefined {
 
 export type TurnPrompt = {
   instructions: string;
-  afterFirstStep: string;
   fallback: string;
   privateTools: boolean;
 };
@@ -69,12 +68,13 @@ export async function turnStream(options: {
   disablePrivate: () => void;
   describeError: (error: unknown) => string;
   onProviderError?: (error: unknown) => void;
+  onPrivateContext?: () => void;
   onContextSent?: () => void;
   onEnd?: UIMessageStreamOnEndCallback<ChatUIMessage>;
   images: (signal: AbortSignal) => TransformStream<Chunk, Chunk>;
 }) {
   const { assistantMessageId, tools, prompt } = options;
-  const { instructions, fallback, afterFirstStep } = prompt;
+  const { instructions, fallback } = prompt;
   const openaiCompatible = options.apiFormat === "openai-compatible";
   // Anthropic caches nothing without an explicit breakpoint. A block-level
   // mark on the last message, re-applied every tool step, caches the tools +
@@ -103,10 +103,17 @@ export async function turnStream(options: {
       prepareStep: async ({ stepNumber, messages }: { stepNumber: number; messages: ModelMessage[] }) => {
         options.toolCallIds?.beginStep(stepNumber);
         if (stepNumber === 1) await options.endFirstStep();
-        const activeTools = privateEnabled
-          ? Object.keys(tools).filter((name) => !stepNumber || (name !== "changeMemory" && name !== "learnMemory"))
-          : webNames;
-        const current = !privateEnabled ? fallback : !stepNumber ? instructions : afterFirstStep;
+        // The SDK forwards invalid arguments and validation errors even if
+        // execute never ran. Protect diagnostics once they enter the prompt.
+        const last = messages.at(-1);
+        if (stepNumber && last?.role === "tool" && last.content.some((part) =>
+          part.type === "tool-result" && (isMemoryTool(part.toolName) || isKnowledgeTool(part.toolName)))) {
+          options.onPrivateContext?.();
+        }
+        // Keep the cacheable definitions stable. endFirstStep locks execution
+        // independently of what the provider still sees or tries to call.
+        const activeTools = privateEnabled ? Object.keys(tools) : webNames;
+        const current = privateEnabled ? instructions : fallback;
         return {
           activeTools, instructions: current, messages: markCacheBreakpoint(messages),
           ...step.prepareStep({ stepNumber, instructions: current }),
