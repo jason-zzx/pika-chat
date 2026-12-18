@@ -47,7 +47,21 @@ export function useThemeSync(preference: ThemePreference) {
     }
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const sync = () => persistTheme({ mode: "system", preset });
+    const syncOnResume = () => {
+      if (
+        document.visibilityState === "visible" &&
+        media.matches !== document.documentElement.classList.contains("dark")
+      ) {
+        sync();
+      }
+    };
     media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
+    document.addEventListener("visibilitychange", syncOnResume);
+    window.addEventListener("pageshow", syncOnResume);
+    return () => {
+      media.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", syncOnResume);
+      window.removeEventListener("pageshow", syncOnResume);
+    };
   }, [mode, preset]);
 }
