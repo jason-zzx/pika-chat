@@ -2098,7 +2098,7 @@ export default function ChatView({
         }}
       >
         <Share2Icon aria-hidden="true" className="size-4 text-icon" />
-        <span>{tShare("enter")}</span>
+        <span className="sr-only md:not-sr-only">{tShare("enter")}</span>
       </Button>
     ) : null;
 
