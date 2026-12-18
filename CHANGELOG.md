@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-18
+
+### Feats
+
+- **Smarter Memory Learning**: Assistants now condense what you share into short, standalone memories in your own language, keeping unrelated facts separate and updating only the entry that changed. Lasting preferences can be picked up however and in whatever language you phrase them, while sensitive details and links, emails, or numbers that don't appear in your own message are still never saved. Chats with memory enabled also make more consistent use of prompt caching.
+- **Memory Usage Indicator**: **Manage memories** now shows how much of the assistant's memory space is in use and prompts you to shorten or delete entries when it is full. Memories also take up less space, so each assistant can keep more of them.
+
+### Fixes
+
+- **System Theme Sync**: When following the system theme, the app now switches to the correct light or dark mode as soon as you return to it after the system appearance changed in the background.
+- **Mobile Share Button**: The chat header's share button now shows only its icon on mobile to save space.
+
 ## [1.2.0] - 2026-12-17
 
 ### Highlights
