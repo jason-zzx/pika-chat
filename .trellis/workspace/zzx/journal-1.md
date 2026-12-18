@@ -1856,3 +1856,27 @@ Ran a second full-project bug review (six parallel area reviews, every finding r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 71: Assistant memory: compact aliases and model distillation
+<!-- trellis-session: v=2 fp=56886bd5998f7863 -->
+
+**Date**: 2026-12-18
+**Task**: Assistant memory: compact aliases and model distillation
+**Branch**: `feat/memory-distillation`
+
+### Summary
+
+Reviewed the assistant memory system for prompt, category and injection improvements. Shipped R5 (compact m1/m2 alias injection, 4,000-char cap measured on the alias form, usage display in MemoryManager) and the memory-distillation task: model-led fact distillation with server-side write authorization (explicit vs proactive by original text regardless of tool name, delete only on direct non-question requests, sensitive-content and concrete-value checks on each candidate), stable system prompt and tool definitions across phrasing and steps for prompt caching, failure cards only for server-confirmed explicit requests, and error-body redaction limited to memory/retrieval context. Two ponytail-review passes applied; the unknown-alias pre-check was kept because tests pin it as a silent pre-authorization failure. Full suite 2,351 passed before the final simplifications; targeted 267 passed after. Branch feat/memory-distillation is not yet merged or pushed.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c048ae4` | feat(memory): inject compact memory aliases and show usage in the manager |
+| `65a9cad` | feat(memory): let the model distill memories under server-side authorization |
+| `f3711e5` | docs(trellis): document memory distillation contracts and evaluation |
+
+### Status
+
+[OK] **Completed**
