@@ -1,0 +1,10 @@
+{"file":".trellis/tasks/12-18-assistant-skills-mcp/research/tool-runtime.md","reason":"按真实 SDK 行为核对动态发现和强制回答"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"服务端验证命令与测试约束"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"前端检查与交互验证"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"检查不重复派发、重连与中断"}
+{"file":".trellis/spec/backend/chat-message-versions.md","reason":"区分编辑、重生成和版本切换"}
+{"file":".trellis/spec/backend/chat-share.md","reason":"私有工具信息的分享与导出边界"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"记忆授权、知识库回归及隐私"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"临时话题不改变助手授权"}
+{"file":".trellis/spec/backend/demo-mode.md","reason":"访客的模型密钥不进入服务端"}
+{"file":".trellis/spec/frontend/chat-scroll-behavior.md","reason":"流式卡片及触屏展开后的滚动回归"}

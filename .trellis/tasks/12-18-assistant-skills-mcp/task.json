@@ -1,0 +1,30 @@
+{
+  "id": "assistant-skills-mcp",
+  "name": "assistant-skills-mcp",
+  "title": "助手按需加载 Skills 与远程 MCP 工具",
+  "description": "让助手按任务加载自建或导入的技能、动态发现并调用已启用的远程 MCP 工具，保留普通聊天体验。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zzx",
+  "assignee": "zzx",
+  "createdAt": "2026-12-18",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-18-extension-tools",
+    "12-18-assistant-skills",
+    "12-18-mcp-client"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/12-18-assistant-skills-mcp/research/tool-runtime.md", "reason": "已安装 SDK 的动态发现、分页、重试语义和代码入口"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "准入、冻结上下文、请求收据、断线恢复"}
+{"file": ".trellis/spec/backend/chat-search-tools.md", "reason": "工具循环、步数和引用约束"}
+{"file": ".trellis/spec/backend/assistant-memory.md", "reason": "工具权限、上下文预算及私有消息投影"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "访客与浏览器直连边界"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "按索引按需读取 component-guidelines.md 的弹层、移动端与触屏交互约束"}
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "本人可见的参数和结果预览不得随分享、导出传播"}

@@ -1,0 +1,10 @@
+{"file":".trellis/tasks/12-18-assistant-skills-mcp/research/tool-runtime.md","reason":"已安装 SDK 的动态发现、分页、重试语义和代码入口"}
+{"file":".trellis/spec/backend/chat-generation-lifecycle.md","reason":"准入、冻结上下文、请求收据、断线恢复"}
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"工具循环、步数和引用约束"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"工具权限、上下文预算及私有消息投影"}
+{"file":".trellis/spec/backend/provider-configs.md","reason":"个人配置与凭证加密模式"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"SQLite 迁移与归属关系"}
+{"file":".trellis/spec/backend/demo-mode.md","reason":"访客与浏览器直连边界"}
+{"file":".trellis/spec/frontend/index.md","reason":"按索引按需读取 component-guidelines.md 的弹层、移动端与触屏交互约束"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"用户及助手作用域和请求缓存"}
+{"file":".trellis/spec/frontend/i18n.md","reason":"设置和聊天的中英文文案"}
