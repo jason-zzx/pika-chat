@@ -1903,3 +1903,29 @@ Reviewed the assistant memory system for prompt, category and injection improvem
 ### Status
 
 [OK] **Completed**
+
+
+## Session 73: 助手 Skills：在线编辑、本轮选择、ZIP 导入与按需读取资料
+<!-- trellis-session: v=2 fp=b10c9ea2d3a71d17 -->
+
+**Date**: 2026-12-19
+**Task**: 助手 Skills：在线编辑、本轮选择、ZIP 导入与按需读取资料
+**Branch**: `main`
+
+### Summary
+
+完成 Skills 2A、2B：支持在线管理、按助手绑定、本轮指定、Agent Skills ZIP 预览与事务导入。资料仅限本轮已加载技能的清单，读取时复查绑定，私有卡片不进入回放、分享或导出。全量 2,465 项测试、类型检查、Lint、桌面与触屏模拟通过；gpt-6.1-terra 周报验证仅按需读取模板。已同步规范与联调样例，GitHub 分页、详情及邮件工具授权留待 MCP 联调。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `208e751` | feat(chat): add assistant skills with on-demand loading and per-turn selection |
+| `b0f9c07` | docs(trellis): document assistant skills contracts and 2A acceptance results |
+| `0ac9ae9` | feat(skills): add ZIP import and on-demand resource loading |
+| `1d4c0d8` | docs(trellis): record Skills 2B design and acceptance results |
+| `9a78791` | docs(spec): document skill archive import and resource access contracts |
+
+### Status
+
+[OK] **Completed**
