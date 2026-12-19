@@ -1880,3 +1880,26 @@ Reviewed the assistant memory system for prompt, category and injection improvem
 ### Status
 
 [OK] **Completed**
+
+
+## Session 72: Skills 与远程 MCP 规划及扩展工具基础
+<!-- trellis-session: v=2 fp=99118413dfb39511 -->
+
+**Date**: 2026-12-19
+**Task**: Skills 与远程 MCP 规划及扩展工具基础
+**Branch**: `main`
+
+### Summary
+
+完成 Skills 与远程 MCP 父子任务规划，交付共享工具循环、动态发现预算、兼容回退和私有卡片投影。预扣失败不强制回答，保留 Claude 思考签名，每步只保留最后一个消息缓存断点；明确执行器结构化错误契约。全量 2,383 项测试、类型检查和 lint 通过。Skills 与 MCP 客户端仍处于规划阶段。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5860e49` | docs(trellis): plan assistant skills and remote MCP support |
+| `1cae1cd` | feat(chat): add shared extension tool loop and private tool cards |
+
+### Status
+
+[OK] **Completed**
