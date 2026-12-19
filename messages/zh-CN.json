@@ -338,6 +338,25 @@
       "loading": "正在加载…",
       "retry": "重试"
     },
+    "Extension": {
+      "loadSkill": "加载技能",
+      "readSkillResource": "读取技能资料",
+      "searchMcpTools": "查找 MCP 工具",
+      "mcpCall": "MCP 工具",
+      "running": "进行中",
+      "interrupted": "已中断",
+      "success": "成功",
+      "failed": "失败",
+      "unknown": "结果未知",
+      "not-executed": "未执行",
+      "budget": "上下文空间不足",
+      "matches": "找到 {count} 个匹配工具",
+      "duration": "耗时：{ms} 毫秒",
+      "arguments": "实际发送的参数",
+      "result": "结果",
+      "truncated": "预览已截断",
+      "verify": "请先到外部服务核对结果再决定是否重试。停止回复不会撤销已执行的操作。"
+    },
     "Memory": {
       "memory": "记忆",
       "memoryHint": "主动记住并沿用长期偏好和信息，按需查找与此助手的历史对话。",
@@ -1097,6 +1116,7 @@
       "requestClockAhead": "该请求的时间戳晚于服务器时间（服务器时间 {serverTime}）",
       "invalidRequestId": "请求 ID 无效",
       "topicBusy": "该对话仍在生成回复",
+      "extensionTooLarge": "剩余上下文无法容纳所选内容或工具定义，请缩短对话或使用上下文窗口更大的模型。",
       "contextPending": "回复正在准备中，请稍后再试",
       "messageGenerating": "该版本仍在生成中，请先停止生成",
       "contextChanged": "对话内容在回复开始前发生了变化，请重试",

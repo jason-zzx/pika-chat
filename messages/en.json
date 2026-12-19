@@ -338,6 +338,25 @@
       "loading": "Loading…",
       "retry": "Retry"
     },
+    "Extension": {
+      "loadSkill": "Load skill",
+      "readSkillResource": "Read skill resource",
+      "searchMcpTools": "Find MCP tools",
+      "mcpCall": "MCP tool",
+      "running": "In progress",
+      "interrupted": "Interrupted",
+      "success": "Succeeded",
+      "failed": "Failed",
+      "unknown": "Outcome unknown",
+      "not-executed": "Not executed",
+      "budget": "Not enough context space",
+      "matches": "{count, plural, one {# matching tool} other {# matching tools}}",
+      "duration": "Duration: {ms} ms",
+      "arguments": "Arguments sent",
+      "result": "Result",
+      "truncated": "Preview truncated",
+      "verify": "Check the external service before trying again. Stopping a reply does not undo an action."
+    },
     "Memory": {
       "memory": "Memory",
       "memoryHint": "Automatically remember and use lasting preferences and facts, and look up past chats with this assistant.",
@@ -1097,6 +1116,7 @@
       "requestClockAhead": "This request's timestamp is ahead of the server (server time {serverTime})",
       "invalidRequestId": "Invalid request id",
       "topicBusy": "This conversation is still generating a reply",
+      "extensionTooLarge": "The selected content or tool definitions do not fit in the remaining context. Shorten the conversation or use a model with a larger context window.",
       "contextPending": "The reply is still being prepared; try again in a moment",
       "messageGenerating": "This version is still being generated; stop it first",
       "contextChanged": "This conversation changed while the reply was starting; try again",

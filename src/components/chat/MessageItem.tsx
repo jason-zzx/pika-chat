@@ -27,6 +27,7 @@ import type {
   ChatRequestPart,
   ChatUIMessage,
 } from "@/lib/schemas/chat";
+import { isExtensionPart, type ExtensionPart } from "@/lib/schemas/extension-tools";
 import { isKnowledgePart } from "@/lib/schemas/knowledge";
 import { isMemoryPart, memoryResultSchema } from "@/lib/schemas/memory";
 import {
@@ -54,6 +55,7 @@ const HIGHLIGHT_CLASS = {
 } as const;
 const SKIP_OFFSCREEN_CLASS =
   "[content-visibility:auto] [contain-intrinsic-block-size:auto_400px]";
+import ExtensionToolCall from "./ExtensionToolCall";
 import FetchToolCall, { type FetchPageToolPart } from "./FetchToolCall";
 import KnowledgeToolCall from "./KnowledgeToolCall";
 import MemoryToolCall from "./MemoryToolCall";
@@ -86,6 +88,7 @@ type ContentBlock =
     }
   | { kind: "text"; key: string; text: string }
   | { kind: "files"; key: string; parts: ChatFilePart[] }
+  | { kind: "extension"; key: string; part: ExtensionPart }
   | { kind: "memory"; key: string; part: ToolUIPart }
   | { kind: "knowledge"; key: string; parts: ToolUIPart[] }
   | { kind: "tool-searchWeb"; key: string; part: SearchWebToolPart }
@@ -354,6 +357,8 @@ function buildContentBlocks(parts: ChatUIMessage["parts"]): ContentBlock[] {
       } else {
         blocks.push({ kind: "files", key: `files-${index}`, parts: [part] });
       }
+    } else if (isExtensionPart(part)) {
+      blocks.push({ kind: "extension", key: part.toolCallId, part });
     } else if (isKnowledgePart(part)) {
       const last = blocks.at(-1);
       if (last?.kind === "knowledge") {
@@ -602,7 +607,7 @@ function MessageItem({
     streaming &&
     (lastBlock === undefined ||
       (lastBlock.kind === "knowledge" && lastBlock.parts.every(toolPartFinished)) ||
-      ((lastBlock.kind === "memory" || lastBlock.kind === "tool-searchWeb" ||
+      ((lastBlock.kind === "extension" || lastBlock.kind === "memory" || lastBlock.kind === "tool-searchWeb" ||
         lastBlock.kind === "tool-fetchPage") &&
         toolPartFinished(lastBlock.part)));
   const finishReason = metadata?.finishReason;
@@ -860,6 +865,15 @@ function MessageItem({
               key={`${message.id}:${block.key}`}
               messageId={message.id}
               parts={block.parts}
+              streaming={streaming}
+            />
+          );
+        }
+        if (block.kind === "extension") {
+          return hideActions ? null : (
+            <ExtensionToolCall
+              key={`${message.id}:${block.key}`}
+              part={block.part}
               streaming={streaming}
             />
           );

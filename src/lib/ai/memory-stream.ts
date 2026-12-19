@@ -3,9 +3,14 @@ import { z } from "zod";
 
 import { newId } from "@/lib/id";
 import { privateSearchInputSchema, type ChatDataParts, type ChatMetadata } from "@/lib/schemas/chat";
+import {
+  fixedExtensionTools, loadSkillCardSchema, mcpCallCardSchema,
+  readSkillResourceCardSchema, type ExtensionName, type McpCallInput,
+} from "@/lib/schemas/extension-tools";
 import { isKnowledgeTool, knowledgeResultSchema } from "@/lib/schemas/knowledge";
 import { isMemoryTool, memoryResultSchema } from "@/lib/schemas/memory";
 import { writeCardName } from "./private-tools";
+import { isWebTool } from "./search/tool";
 
 const rejection = z.object({ error: z.object({
   param: z.string().nullish(), code: z.union([z.string(), z.number()]).nullish(),
@@ -41,7 +46,7 @@ export function withMemoryFallback(
           return await doStream();
         } catch (error) {
           if (params.abortSignal?.aborted || !rejectsTools(error)) throw error;
-          const tools = params.tools?.filter((tool) => !isMemoryTool(tool.name) && !isKnowledgeTool(tool.name));
+          const tools = params.tools?.filter((tool) => isWebTool(tool.name));
           if (!tools || tools.length === params.tools?.length) throw error;
           onFallback();
           try {
@@ -92,10 +97,47 @@ export function createToolCallIds() {
   };
 }
 
+type ExtensionCall = { name: ExtensionName; input?: McpCallInput };
+
+// The SDK's toolSearch result is a list of definitions. Nothing about the
+// matches except their count belongs in a transcript.
+const matches = z.object({ tools: z.array(z.unknown()) });
+function extensionOutput(name: ExtensionName, raw: unknown) {
+  if (name === "searchMcpTools") {
+    const result = matches.safeParse(raw).data;
+    return result && { status: "success", count: result.tools.length };
+  }
+  const schema = name === "mcpCall" ? mcpCallCardSchema
+    : name === "loadSkill" ? loadSkillCardSchema : readSkillResourceCardSchema;
+  return schema.safeParse(raw).data;
+}
+
+function projectExtension(call: ExtensionCall, toolCallId: string, chunk: Chunk): Chunk | undefined {
+  const toolName = call.name;
+  const input = call.input ?? {};
+  const { type } = chunk;
+  switch (type) {
+    case "tool-input-start": return { type, toolName, toolCallId };
+    case "tool-input-available": return { type, toolName, toolCallId, input };
+    case "tool-input-error": return { type, toolName, toolCallId, input, errorText: "not-executed" };
+    case "tool-output-error": return { type, toolCallId, errorText: "failed" };
+    case "tool-output-available": {
+      if (chunk.preliminary) return;
+      const output = extensionOutput(toolName, chunk.output);
+      return output ? { type, toolCallId, output } : { type: "tool-output-error", toolCallId, errorText: "failed" };
+    }
+  }
+}
+
 /** Keep raw inputs and results in this SDK loop. Only completed search
  * queries and projected results may reach the live/replay accumulator. */
-export function projectMemoryStream(ids = createToolCallIds()) {
-  const calls = new Map<string, { step: number; id: string; private: boolean; knowledge: boolean; write?: boolean }>();
+export function projectMemoryStream(
+  registered: readonly string[], aliases?: ReadonlyMap<string, McpCallInput>, ids = createToolCallIds(),
+) {
+  const calls = new Map<string, {
+    step: number; id: string; private: boolean; knowledge: boolean; write?: boolean;
+    extension?: ExtensionCall; hidden: boolean;
+  }>();
   let step = -1;
   return new TransformStream<Chunk, Chunk>({
     transform(chunk, controller) {
@@ -106,10 +148,22 @@ export function projectMemoryStream(ids = createToolCallIds()) {
       }
       let call = calls.get(chunk.toolCallId);
       if ("toolName" in chunk && call?.step !== step) {
-        call = { step, id: ids.resolve(chunk.toolCallId, step), private: isMemoryTool(chunk.toolName), knowledge: isKnowledgeTool(chunk.toolName) };
+        const name = chunk.toolName;
+        const input = aliases?.get(name);
+        const fixed = fixedExtensionTools.find((tool) => tool === name);
+        call = {
+          step, id: ids.resolve(chunk.toolCallId, step), private: isMemoryTool(name), knowledge: isKnowledgeTool(name),
+          extension: input ? { name: "mcpCall", input } : fixed ? { name: fixed } : undefined,
+          hidden: !chunk.providerExecuted && !registered.includes(name),
+        };
         calls.set(chunk.toolCallId, call);
       }
-      if (!call) return;
+      if (!call || call.hidden) return;
+      if (call.extension) {
+        const projected = projectExtension(call.extension, call.id, chunk);
+        if (projected) controller.enqueue(projected);
+        return;
+      }
       if ("toolName" in chunk && isMemoryTool(chunk.toolName)) call.private = true;
       if ("toolName" in chunk && isKnowledgeTool(chunk.toolName)) call.knowledge = true;
       const toolCallId = call.id;

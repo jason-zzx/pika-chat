@@ -4,8 +4,7 @@ import { createHash } from "node:crypto";
 
 import { hasFetchPage } from "@/lib/ai/search/providers";
 import { webTools, type RunWeb } from "@/lib/ai/search/tool";
-import { isKnowledgePart } from "@/lib/schemas/knowledge";
-import { isMemoryPart } from "@/lib/schemas/memory";
+import { isPrivateToolPart } from "@/lib/schemas/chat";
 import { pairOrNull } from "@/lib/schemas/model-preferences";
 import { browserTools, finishBrowserAnswer } from "./browser-turn";
 import type { BrowserChannel } from "./browser-channel";
@@ -792,9 +791,10 @@ async function runTextTurn(
     caps,
   );
   const assistantMessageId = row.assistantMessageId;
-  const plan = planChatTools({
+  const plan = await planChatTools({
     actor, generationId: row.id, kind: row.kind, input, userMessage,
-    contextTokens, routed, historySummary, searchTools, onToolsChanged: hooks.onToolsChanged,
+    contextTokens, routed, historySummary, searchTools, temporary: context.topic.temporary,
+    onToolsChanged: hooks.onToolsChanged,
   });
   if (!resolvedModel) {
     const channel = browser();
@@ -804,7 +804,7 @@ async function runTextTurn(
       kind: "text", tools: access.names, siteSearch: siteCapability, prompt: plan.prompt,
       temperature: input.temperature, topP: input.topP,
       messages: routed.map(({ id, role, parts }) => ({
-        id, role, parts: parts.filter((part) => !isKnowledgePart(part) && !isMemoryPart(part)),
+        id, role, parts: parts.filter((part) => !isPrivateToolPart(part)),
       })),
     }, access.execute);
     await finishBrowserAnswer(answer, actor, hooks, {

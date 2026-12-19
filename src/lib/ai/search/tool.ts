@@ -1,4 +1,4 @@
-import { stepCountIs, tool, type Instructions, type ToolSet } from "ai";
+import { tool, type Instructions, type ToolSet } from "ai";
 
 import {
   fetchPageToolInputSchema,
@@ -13,13 +13,10 @@ import {
   createSearchAdapter,
 } from "@/lib/ai/search/providers";
 
-/**
- * Step budget for turns with the search tool: up to TOOL_TURN_STEP_LIMIT
- * steps, with the final allowed step forced to `toolChoice: "none"` so the
- * turn always ends with a text answer instead of dangling on tool results
- * (a model that spends every step searching otherwise never answers).
- */
 export const TOOL_TURN_STEP_LIMIT = 5;
+const EXTENSION_TURN_STEP_LIMIT = 10;
+
+export const isWebTool = (name: string) => name === "searchWeb" || name === "fetchPage";
 
 /**
  * Appended to the forced final step's instructions (R9 prevention): weak
@@ -62,47 +59,42 @@ export type SourceNumbering = ReturnType<typeof createSourceNumbering>;
 
 function appendForcedStepDirective(
   instructions: Instructions | undefined,
+  limited = false,
 ): Instructions {
+  const content = limited
+    ? `${FORCED_STEP_DIRECTIVE} The context budget was reached. Some calls, matches or results may be omitted. Explain incomplete work and unconfirmed outcomes.`
+    : FORCED_STEP_DIRECTIVE;
   if (instructions === undefined) {
-    return FORCED_STEP_DIRECTIVE;
+    return content;
   }
   if (typeof instructions === "string") {
-    return `${instructions}\n\n${FORCED_STEP_DIRECTIVE}`;
+    return `${instructions}\n\n${content}`;
   }
-  const directive = {
-    role: "system" as const,
-    content: FORCED_STEP_DIRECTIVE,
-  };
+  const directive = { role: "system" as const, content };
   return Array.isArray(instructions)
     ? [...instructions, directive]
     : [instructions, directive];
 }
 
-/**
- * Step budget for turns with the search tool: up to TOOL_TURN_STEP_LIMIT
- * steps, with the final allowed step forced to answer — `toolChoice:
- * "none"`, no tool definitions (`activeTools: []`), and an explicit
- * answer-now instruction — so the turn always ends with a text answer
- * instead of dangling on tool results (R7) or leaking tool-call markup
- * as text (R9).
- */
-export function toolTurnStepSettings() {
+/** The last step is always for answering. A compatibility fallback can
+ * restore the ordinary limit, and a short context can end the loop earlier. */
+export function toolTurnStepSettings(extended: () => boolean = () => false) {
+  let forced = false;
   return {
-    stopWhen: stepCountIs(TOOL_TURN_STEP_LIMIT),
-    prepareStep: ({
-      stepNumber,
-      instructions,
-    }: {
+    stopWhen: () => forced,
+    prepareStep: ({ stepNumber, instructions, forceAnswer }: {
       stepNumber: number;
       instructions?: Instructions;
-    }) =>
-      stepNumber === TOOL_TURN_STEP_LIMIT - 1
-        ? {
-            toolChoice: "none" as const,
-            activeTools: [],
-            instructions: appendForcedStepDirective(instructions),
-          }
-        : {},
+      forceAnswer?: boolean;
+    }) => {
+      const limit = extended() ? EXTENSION_TURN_STEP_LIMIT : TOOL_TURN_STEP_LIMIT;
+      forced = forceAnswer === true || stepNumber >= limit - 1;
+      return forced ? {
+        toolChoice: "none" as const,
+        activeTools: [],
+        instructions: appendForcedStepDirective(instructions, forceAnswer),
+      } : {};
+    },
   };
 }
 

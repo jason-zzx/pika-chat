@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { privateDefinitions, type PrivateToolName } from "@/lib/ai/private-tools";
+import { isExtensionPart } from "./extension-tools";
 import {
   chatFilePartSchema, chatMessageOutcomeSchema, chatMetadataSchema, chatStoredPartSchema,
   chatUIMessageSchema, type ChatUIMessage,
@@ -54,7 +55,7 @@ export const browserReplySchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("answer"),
     outcome: chatMessageOutcomeSchema,
     uploadError: browserUploadErrorSchema.optional(),
-    parts: z.array(chatStoredPartSchema.refine((part) => !part.type.startsWith("data-"))),
+    parts: z.array(chatStoredPartSchema.refine((part) => !part.type.startsWith("data-") && !isExtensionPart(part))),
     metadata: chatMetadataSchema.pick({ usage: true, reasoningMs: true, reasoningDurations: true, finishReason: true }),
   }).refine((answer) => !answer.uploadError || answer.outcome === "failed"),
   z.strictObject({ kind: z.literal("compression"), summary: z.string() }),

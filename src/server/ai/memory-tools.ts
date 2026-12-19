@@ -1,8 +1,12 @@
 import "server-only";
 
-import { tool, type ToolExecutionOptions, type ToolSet } from "ai";
+import {
+  tool, type dynamicTool, type toolSearch, type Tool, type ToolExecuteFunction, type ToolExecutionOptions, type ToolSet,
+} from "ai";
 
+import { isWebTool } from "@/lib/ai/search/tool";
 import { newId } from "@/lib/id";
+import type { McpCallInput } from "@/lib/schemas/extension-tools";
 import { type KnowledgeAnchor } from "@/lib/schemas/knowledge";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { memoryAlias, type MemoryChange } from "@/lib/schemas/memory";
@@ -12,6 +16,7 @@ import type { GenerationRow } from "@/server/services/generation.service";
 import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
 import { changeMemory } from "@/server/services/memory.service";
 import { buildChatInstructions } from "./instructions";
+import { extensionBudget, type ToolBudget } from "./tool-budget";
 import { privateDefinitions } from "@/lib/ai/private-tools";
 import type { Actor } from "@/server/auth/actor";
 import { readHistory, searchHistory, type HistoryScope } from "@/server/services/history-search.service";
@@ -105,7 +110,30 @@ const KNOWLEDGE_OVERHEAD_CHARS = 2200;
 const EXPLICIT_OVERHEAD_CHARS = 1200;
 const BOTH_WRITES_OVERHEAD_CHARS = 2200;
 
-export function planChatTools(options: {
+type ExtensionOutput = { model: unknown };
+type ExtensionExecute<Input> = ToolExecuteFunction<Input, ExtensionOutput, Record<string, unknown>>;
+// Each SDK tool owns its input schema. Require an executor and constrain its
+// result without requiring different skill tools to accept the same input.
+type SkillTool = Tool & { execute: ExtensionExecute<never> };
+
+/** Only server-authorized tools for this turn. dynamicTool erases the result
+ * type, so keep its typed executor and display names alongside the definition.
+ * Executors must turn remote failures into safe model results: thrown errors
+ * bypass toModelOutput and the SDK sends their messages to the model. */
+export type TurnExtensions = {
+  skills?: { loadSkill?: SkillTool; readSkillResource?: SkillTool };
+  mcp?: {
+    search: ReturnType<typeof toolSearch>;
+    tools: ReadonlyMap<string, McpCallInput & {
+      definition: ReturnType<typeof dynamicTool>;
+      execute: ExtensionExecute<unknown>;
+    }>;
+  };
+  text?: string;
+  guidance?: string;
+};
+
+export async function planChatTools(options: {
   actor: Actor;
   generationId: string;
   input: ChatGenerationInput;
@@ -115,11 +143,14 @@ export function planChatTools(options: {
   contextTokens: number;
   historySummary: string | null;
   searchTools: ToolSet | null;
+  temporary?: boolean;
+  extensions?: (budget: ToolBudget) => TurnExtensions;
   onToolsChanged?: (enabled: boolean) => void;
 }) {
-  const { actor, input, searchTools, userMessage, onToolsChanged } = options;
+  const { actor, input, userMessage, onToolsChanged } = options;
+  const web = Object.entries(options.searchTools ?? {}).filter(([name]) => isWebTool(name));
   const base = {
-    systemPrompt: input.systemPrompt, searchEnabled: searchTools !== null,
+    systemPrompt: input.systemPrompt, searchEnabled: web.length > 0,
     timeZone: input.timeZone, historySummary: options.historySummary, now: new Date(),
   };
   let available = (options.contextTokens * HISTORY_COMPRESSION_RATIO - estimateMessagesTokens(options.routed)) * 2
@@ -142,23 +173,68 @@ export function planChatTools(options: {
   const allowProactive = writable && input.memoryRevision !== undefined &&
     memories.length === input.memorySnapshot?.length && available > BOTH_WRITES_OVERHEAD_CHARS;
   if (writable) available -= allowProactive ? BOTH_WRITES_OVERHEAD_CHARS : EXPLICIT_OVERHEAD_CHARS;
+  const balance = options.extensions && !options.temporary && !actor.isGuest && !input.browser?.chat && !input.image
+    ? extensionBudget(available) : undefined;
+  const extensions = balance && options.extensions?.(balance);
+  const { loadSkill, readSkillResource } = extensions?.skills ?? {};
+  const extended = !!(loadSkill || readSkillResource || extensions?.mcp);
+  const budget = extended || extensions?.text ? balance : undefined;
   // Synchronous debits from one balance, including simultaneous calls.
-  const spend: Spend = (output) => {
+  const spend: Spend = budget ? budget.spend : (output) => {
     const cost = JSON.stringify(output).length;
     if (cost > available) return false;
     available -= cost;
     return true;
   };
   const privateTools = historyTools || knowledgeTools;
+  const regular = { ...base, memories, historyTools, knowledgeTools,
+    writable: allowProactive ? "both" : writable ? "explicit" : false } as const;
   const instructions = buildChatInstructions({
-    ...base, memories, historyTools, knowledgeTools,
-    writable: allowProactive ? "both" : writable ? "explicit" : false,
+    ...regular, extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
+    extensionTools: extended ? "available" : undefined,
   });
-  const fallback = buildChatInstructions({ ...base, memories, writable: false });
-  let privateEnabled = privateTools;
+  const fallback = buildChatInstructions({
+    ...base, memories, writable: false, extensionText: extensions?.text,
+    extensionTools: extended ? "unavailable" : undefined,
+  });
+  let privateEnabled = privateTools || extended;
   let firstStep = true;
-  const toolsEnabled = () => privateEnabled || searchTools !== null;
-  const tools: ToolSet = { ...searchTools };
+  const tools: ToolSet = Object.fromEntries(web);
+  const mcpAliases = new Map<string, McpCallInput>();
+  function register(name: string, definition: Tool, execute: ExtensionExecute<unknown>) {
+    tools[name] = {
+      ...definition,
+      // A provider can still emit an undeclared call on the compatibility
+      // attempt, whose SDK bindings were prepared before doStream rejected.
+      execute: (input, context) => privateEnabled && !context.abortSignal?.aborted
+        ? execute(input, context) : { status: "not-executed", model: { status: "not-executed" } },
+      toModelOutput: ({ output }: { output: ExtensionOutput }) => ({ type: "text" as const, value: JSON.stringify(output.model) }),
+    };
+  }
+  if (loadSkill) register("loadSkill", loadSkill, loadSkill.execute);
+  if (readSkillResource) register("readSkillResource", readSkillResource, readSkillResource.execute);
+  if (extensions?.mcp) {
+    tools.searchMcpTools = extensions.mcp.search;
+    for (const [alias, { serviceName, toolName, definition, execute }] of extensions.mcp.tools) {
+      mcpAliases.set(alias, { serviceName, toolName });
+      register(alias, { ...definition, deferLoading: true }, execute);
+    }
+  }
+  if (budget) {
+    await budget.includeInitial(instructions.length - buildChatInstructions(regular).length, tools);
+    for (const [name, definition] of web) {
+      const execute = definition.execute;
+      if (!execute) continue;
+      tools[name] = {
+        ...definition,
+        execute: async (input, context) => {
+          const output = await execute(input, context);
+          budget.reserveWeb(context.toolCallId, output);
+          return output;
+        },
+      };
+    }
+  }
   if (historyTools) {
     Object.assign(tools, buildHistoryTools({
       topicId: input.topicId, assistantId: input.assistantId,
@@ -184,17 +260,20 @@ export function planChatTools(options: {
     tools.changeMemory = tool({ ...privateDefinitions.changeMemory, execute: execute("changeMemory") });
     if (allowProactive) tools.learnMemory = tool({ ...privateDefinitions.learnMemory, execute: execute("learnMemory") });
   }
-  onToolsChanged?.(toolsEnabled());
+  onToolsChanged?.(privateEnabled || web.length > 0);
   // Even an empty admitted snapshot grants memory access. Merely offering
   // knowledge tools does not make an otherwise web-only request private.
-  let privateContext = input.memorySnapshot !== undefined;
+  let privateContext = input.memorySnapshot !== undefined || extended || !!extensions?.text;
   return {
     tools,
+    extension: budget ? {
+      hasTools: extended, aliases: mcpAliases, prepare: budget.prepare,
+    } : undefined,
     prompt: { instructions, fallback, privateTools },
     endFirstStep: () => { firstStep = false; },
     disablePrivate: () => {
       privateEnabled = false;
-      onToolsChanged?.(toolsEnabled());
+      onToolsChanged?.(web.length > 0);
     },
     onPrivateContext: () => { privateContext = true; },
     hasPrivateContext: () => privateContext,

@@ -65,6 +65,10 @@ export function buildChatInstructions(input: {
   memories?: MemoryEntry[];
   historyTools?: boolean;
   knowledgeTools?: boolean;
+  /** Explicit text survives compatibility fallback; tool catalogs do not. */
+  extensionText?: string;
+  extensionGuidance?: string;
+  extensionTools?: "available" | "unavailable";
   writable?: false | "explicit" | "both";
   timeZone?: string;
   /** Rolling summary of the compressed early history; replaces those
@@ -121,6 +125,13 @@ export function buildChatInstructions(input: {
     );
   } else if (input.writable === false) {
     sections.push("You cannot change saved preferences in this turn. Do not claim to remember, update or forget anything for future conversations.");
+  }
+  if (input.extensionText) sections.push(input.extensionText);
+  if (input.extensionTools === "available") {
+    if (input.extensionGuidance) sections.push(input.extensionGuidance);
+    sections.push("Only report actions and reads confirmed by this turn's results. If results are missing, truncated or over budget, explain what is incomplete and what remains unconfirmed. Never repeat an action to recover missing output.");
+  } else if (input.extensionTools === "unavailable") {
+    sections.push("Extension tools are unavailable. Do not claim to have read additional resources or performed any external actions.");
   }
   if (searchEnabled) {
     sections.push(SEARCH_QUERY_GUIDANCE, CITATION_DIRECTIVE);
