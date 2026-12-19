@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 
 import { openSqlite } from "./client";
 
-it.each([10, 11, 13, 15])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
+it.each([10, 11, 13, 15, 16])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
   const sqlite = openSqlite(":memory:");
   const config = { migrationsFolder: "./src/server/db/migrations" };
   const existing = readMigrationFiles(config).slice(0, count);
@@ -31,10 +31,15 @@ it.each([10, 11, 13, 15])("upgrades a populated database with %i migrations with
     insert into assistant_knowledge_documents(id,assistant_id,file_id,coverage) values ('d','a','f','complete');
     insert into assistant_knowledge_chunks(id,document_id,ordinal,start,body,locations) values (8,'d',0,0,'hello','[]');
   `);
+  if (count === 16) sqlite.exec(`
+    insert into skills(id,owner_id,name,description,body) values ('s','u','Weekly','Reports','Draft');
+    insert into assistant_skills(owner_id,assistant_id,skill_id) values ('u','a','s');
+  `);
   migrate(drizzle(sqlite), config);
   expect(sqlite.pragma("foreign_key_check")).toEqual([]);
   expect(sqlite.pragma("quick_check", { simple: true })).toBe("ok");
-  expect(sqlite.prepare("select count(*) from assistant_skills").pluck().get()).toBe(0);
+  expect(sqlite.prepare("select count(*) from assistant_skills").pluck().get()).toBe(count === 16 ? 1 : 0);
+  expect(sqlite.prepare("select count(*) from skill_resources").pluck().get()).toBe(0);
   expect(sqlite.prepare("select knowledge_enabled from assistants").pluck().get()).toBe(1);
   expect(sqlite.prepare("select memory_revision from assistants").pluck().get()).toBe(0);
   expect(sqlite.prepare("select rowid from knowledge_search where knowledge_search match 'hello'").pluck().all()).toEqual(count === 13 ? [8] : []);

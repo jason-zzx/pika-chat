@@ -1,6 +1,6 @@
 "use client";
 
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { FileArchiveIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -21,14 +21,19 @@ export default function SkillsScreen() {
   const tErrors = useTranslations("Errors");
   const list = useSkills();
   const remove = useSkillChange();
-  const [editor, setEditor] = useState<{ id?: string } | null>(null);
+  const [editor, setEditor] = useState<{ id?: string; importing?: boolean } | null>(null);
   const [deleting, setDeleting] = useState<SkillSummary | null>(null);
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Button className="self-start" onClick={() => setEditor({})}>
-        <PlusIcon aria-hidden="true" />{t("create")}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setEditor({})}>
+          <PlusIcon aria-hidden="true" />{t("create")}
+        </Button>
+        <Button variant="outline" onClick={() => setEditor({ importing: true })}>
+          <FileArchiveIcon aria-hidden="true" />{t("importZip")}
+        </Button>
+      </div>
       <SettingsCard className="divide-y">
         {list.isError ? (
           <div className="flex items-center justify-between gap-2 p-4">
@@ -52,7 +57,7 @@ export default function SkillsScreen() {
           </div>
         )) : <p className="p-5 text-sm text-muted-foreground">{t(list.isPending ? "loading" : "empty")}</p>}
       </SettingsCard>
-      {editor && <SkillEditor id={editor.id} onClose={() => setEditor(null)} />}
+      {editor && <SkillEditor id={editor.id} importing={editor.importing} onClose={() => setEditor(null)} />}
       <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
