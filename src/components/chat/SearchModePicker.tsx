@@ -19,6 +19,7 @@ import type { SearchMode } from "@/lib/schemas/search-provider";
 import { cn } from "@/lib/utils";
 import { useComposerStore } from "@/stores/composer-store";
 
+import SkillPicker, { type SkillMenu } from "./SkillPicker";
 import ComposerPickerContent from "./ComposerPickerContent";
 
 type SearchModeOptionKey =
@@ -74,12 +75,14 @@ type SearchModePickerProps = {
   disabled?: boolean;
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
+  skills?: SkillMenu;
 };
 
 export default function SearchModePicker({
   disabled = false,
   memory,
   knowledge,
+  skills,
 }: SearchModePickerProps) {
   const knowledgeId = useId();
   const tKnowledge = useTranslations("Chat.Knowledge");
@@ -146,6 +149,9 @@ export default function SearchModePicker({
             <Switch id={id} aria-label={label} checked={checked} disabled={disabled || !onChange} onCheckedChange={onChange} />
           </label>
         ))}
+        {skills && !disabled && (
+          <SkillPicker key={skills.assistantId} menu={skills} onClose={() => setOpen(false)} />
+        )}
         <p className="px-2.5 pt-1.5 text-sm font-medium text-muted-foreground md:px-2 md:text-xs">
           {tMemory("web")}
         </p>

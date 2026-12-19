@@ -3,12 +3,12 @@
 import { BotIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { useAssistantTree } from "@/components/assistant/use-assistants";
 import {
   Select,
   SelectItem,
   SelectValue,
 } from "@/components/ui/select";
+import { useAssistantTree } from "@/hooks/use-assistant-tree";
 
 import ComposerPickerContent from "./ComposerPickerContent";
 import ComposerSelectTrigger from "./ComposerSelectTrigger";

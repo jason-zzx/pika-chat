@@ -159,7 +159,7 @@ describe("message_file_refs triggers and query plans", () => {
   });
 
   it("reclaims attachments and cascades refs on topic and assistant deletion", async () => {
-    const { actor } = await seedActor();
+    const { actor, primaryAssistantId } = await seedActor();
     const secondary = await createAssistant({ name: "Secondary", icon: "📁" }, actor);
     const sharedFile = await uploadFile(
       { filename: "shared.png", mediaType: "image/png", data: Buffer.from("shared") },
@@ -180,7 +180,7 @@ describe("message_file_refs triggers and query plans", () => {
     const t1 = await createTopicForChat({ assistantId: secondary.id }, actor, "T1");
     const t2 = await createTopicForChat({ assistantId: secondary.id }, actor, "T2");
     const primaryTopic = await createTopicForChat(
-      { assistantId: (await db.select().from(assistants).where(eq(assistants.ownerId, actor.userId)))[0]!.id },
+      { assistantId: primaryAssistantId },
       actor,
       "Keep",
     );

@@ -43,6 +43,7 @@ import {
 import { requireModelForActor } from "@/server/ai/require-model";
 import { isAbortError } from "@/lib/ai/search/chain";
 import { siteWebExecutor } from "@/server/ai/search/tool";
+import { skillExtensions } from "@/server/ai/skill-tools";
 import { createStreamFailureTracker } from "@/server/ai/stream-failure";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
@@ -108,6 +109,7 @@ export function sendRequestHash(request: ChatRequest): string {
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort ?? null,
+    skillId: request.skillId,
     searchMode: request.searchMode ?? "off",
     ...(request.temporaryKnowledge ? { temporaryKnowledge: true } : {}),
     image: request.image ?? null,
@@ -131,6 +133,7 @@ export function regenerateRequestHash(input: {
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort ?? null,
+    skillId: request.skillId,
     searchMode: request.searchMode ?? "off",
     ...(request.temporaryKnowledge ? { temporaryKnowledge: true } : {}),
     image: request.image ?? null,
@@ -298,6 +301,7 @@ export async function prepareSendTurn(
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
+    skillId: request.skillId,
     searchMode: request.searchMode,
     temporaryKnowledge: request.temporaryKnowledge,
     isImage,
@@ -471,6 +475,7 @@ export async function prepareRegenerateTurn(
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
+    skillId: request.skillId,
     searchMode: request.searchMode,
     temporaryKnowledge: request.temporaryKnowledge,
     isImage,
@@ -794,6 +799,7 @@ async function runTextTurn(
   const plan = await planChatTools({
     actor, generationId: row.id, kind: row.kind, input, userMessage,
     contextTokens, routed, historySummary, searchTools, temporary: context.topic.temporary,
+    extensions: input.skillIds?.length ? (budget) => skillExtensions(input, actor, budget) : undefined,
     onToolsChanged: hooks.onToolsChanged,
   });
   if (!resolvedModel) {

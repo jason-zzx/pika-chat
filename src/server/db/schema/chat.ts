@@ -88,6 +88,9 @@ export type ChatGenerationInput = {
   historyMessageIds: string[];
   /** Grants are independent. Missing means disabled, including legacy queued turns. */
   knowledgeEnabled?: boolean;
+  /** Nothing is implicitly granted to legacy tasks; explicit choice is turn-local. */
+  skillIds?: string[];
+  skillId?: string;
   memorySnapshot?: MemoryEntry[];
   /** Absent on legacy turns, which retain explicit writes only. */
   memoryRevision?: number;

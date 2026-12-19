@@ -11,6 +11,8 @@ import {
   translateMessage,
 } from "@/lib/api/chat";
 import { AccountUserIdContext } from "@/hooks/use-account-user";
+import { IsGuestProvider } from "@/hooks/use-is-guest";
+import { generationKeys } from "@/lib/api/generation";
 import { listPendingGenerationRequests } from "@/lib/pending-generation-requests";
 import { defaultModelMetadata } from "@/lib/schemas/provider";
 import { generationSummary } from "@/test-utils/generation-summary";
@@ -30,6 +32,7 @@ import {
 
 import ChatView from "./ChatView";
 import type { AssistantToolToggle } from "./SearchModePicker";
+import type { SkillMenu } from "./SkillPicker";
 import { acquireChat, noteSendStarted, resetChatPool } from "./chat-pool";
 
 const nav = vi.hoisted(() => ({
@@ -62,6 +65,7 @@ const composerProps = vi.hoisted(() => ({
         draftKey?: string;
         knowledge?: AssistantToolToggle;
         memory?: AssistantToolToggle;
+        skills?: SkillMenu;
         showAssistantPicker?: boolean;
         canSend?: boolean;
         inFlight?: boolean;
@@ -116,9 +120,11 @@ vi.mock("@/components/layout/InsetHeader", () => ({
 }));
 
 vi.mock("@/components/assistant/use-assistants", () => ({
-  assistantKeys: { tree: () => ["assistant", "tree"] as const },
-  useAssistantTree: () => ({ data: { assistants: [] }, isPending: false }),
   useSetAssistantDefaultModel: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+vi.mock("@/hooks/use-assistant-tree", () => ({
+  useAssistantTree: () => ({ data: { assistants: [] }, isPending: false }),
 }));
 
 const availableModelsMock = vi.hoisted(() => ({
@@ -1149,7 +1155,8 @@ describe("ChatView edit-and-regenerate", () => {
           resolveRegen = resolve;
         }),
     );
-    renderChatView({ assistantId: "a1", topicId: "t1" });
+    renderChatView({ assistantId: "a1", topicId: "t1" }, { userId: "member" });
+    act(() => composerProps.latest?.skills?.onSelect({ id: "y", name: "Weekly" }));
     await openEditorAndSubmit("edited question");
 
     // Immediate feedback (R6): the new version is in place and the answer
@@ -1174,6 +1181,9 @@ describe("ChatView edit-and-regenerate", () => {
         parts: [{ type: "text", text: "edited question" }],
       },
     });
+    expect(call?.[2].skillId).toBe("y");
+    expect(call?.[2].edit).not.toHaveProperty("skillId");
+    expect(composerProps.latest?.skills?.selected?.id).toBe("y");
     const editId = call?.[2].edit?.id;
     expect(editId).toBeDefined();
     expect(editId).not.toBe("u1");
@@ -1203,6 +1213,7 @@ describe("ChatView edit-and-regenerate", () => {
       resolveRegen?.(streamResponse("srv-a2", "new answer"));
     });
 
+    expect(composerProps.latest?.skills?.selected).toBeUndefined();
     // After the teardown reseed both groups show their newest version with
     // the version switcher (AC3/AC5).
     await waitFor(() => {
@@ -1225,13 +1236,15 @@ describe("ChatView edit-and-regenerate", () => {
     vi.mocked(regenerateTopicMessage).mockRejectedValue({
       error: { code: "VALIDATION_FAILED", messageKey: "model.notAvailable" },
     });
-    renderChatView({ assistantId: "a1", topicId: "t1" });
+    renderChatView({ assistantId: "a1", topicId: "t1" }, { userId: "member" });
+    act(() => composerProps.latest?.skills?.onSelect({ id: "y", name: "Weekly" }));
     await openEditorAndSubmit("edited question");
 
     // The pre-edit version and its answer come back; the placeholder and the
     // optimistic version are gone, and the error is the localized envelope
     // message, not raw JSON.
     await screen.findByText("Selected model is not available");
+    expect(composerProps.latest?.skills?.selected?.id).toBe("y");
     expect(screen.getByText("question")).toBeInTheDocument();
     expect(screen.getByText("answer")).toBeInTheDocument();
     expect(screen.queryByText("edited question")).toBeNull();
@@ -1643,8 +1656,9 @@ describe("ChatView regenerate image params", () => {
       },
     });
 
-    renderChatView({ assistantId: "a1", topicId: "t1" });
+    renderChatView({ assistantId: "a1", topicId: "t1" }, { userId: "member" });
     await triggerRegenerate();
+    expect(composerProps.latest?.skills).toBeUndefined();
 
     // The stale quality tier is dropped by imageRequestParams; the rest
     // rides along.
@@ -1969,6 +1983,84 @@ describe("ChatView server-owned generation (B3/B4/B5 client)", () => {
     expect(listPendingGenerationRequests("account-a")).toEqual([]);
   });
 
+  it("takes a skill once per accepted action, never from a previous send or a rejected regeneration", async () => {
+    stubGenerationDiscovery(() => []);
+    renderChatView({ assistantId: "a1", topicId: "t1" }, { userId: "account-a" });
+    await screen.findByRole("article", { name: "Assistant" });
+    act(() => composerProps.latest?.skills?.onSelect({ id: "x", name: "Weekly" }));
+    act(() => typeDraft("/weekly"));
+    act(() => composerProps.latest?.onSend?.());
+    expect(captured.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ parts: [{ type: "text", text: "/weekly" }] }),
+      { body: expect.objectContaining({ skillId: "x" }) },
+    );
+    expect(composerProps.latest?.skills?.selected?.id).toBe("x");
+    act(() => captured.onData?.({ type: "data-topic", data: { topicId: "t1", streamId: "gen-9" } }));
+    expect(composerProps.latest?.skills?.selected).toBeUndefined();
+    const regenerate = async () => {
+      const answer = await screen.findByRole("article", { name: "Assistant" });
+      fireEvent.click(within(answer).getByRole("button", { name: "More actions" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Regenerate" }));
+    };
+    const response = () => new Response("", { headers: { "x-pika-stream-id": "gen-10" } });
+    vi.mocked(regenerateTopicMessage)
+      .mockResolvedValueOnce(response())
+      .mockRejectedValueOnce({ error: { code: "NOT_FOUND", messageKey: "skill.unavailable" } })
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(response());
+    await regenerate();
+    await waitFor(() => expect(regenerateTopicMessage).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(regenerateTopicMessage).mock.calls[0]?.[2]).not.toHaveProperty("skillId");
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(false));
+    act(() => composerProps.latest?.skills?.onSelect({ id: "y", name: "Review" }));
+    await regenerate();
+    await screen.findByText(/selected skill was removed/);
+    expect(composerProps.latest?.skills?.selected?.id).toBe("y");
+    await regenerate();
+    await screen.findByText("Unable to regenerate the response");
+    expect(composerProps.latest?.skills?.selected?.id).toBe("y");
+    await regenerate();
+    await waitFor(() => expect(regenerateTopicMessage).toHaveBeenCalledTimes(4));
+    for (const [, , body] of vi.mocked(regenerateTopicMessage).mock.calls.slice(1)) {
+      expect(body.skillId).toBe("y");
+      expect(body).not.toHaveProperty("edit");
+    }
+    await waitFor(() => expect(composerProps.latest?.skills?.selected).toBeUndefined());
+  });
+
+  it("does not consume another selection on a late confirmation or reconnect, and forgets it on assistant/account changes", async () => {
+    let active: unknown[] = [];
+    stubGenerationDiscovery(() => active);
+    const view = renderChatView({ assistantId: "a1", topicId: "t1" }, { userId: "account-a" });
+    await screen.findByRole("article", { name: "Assistant" });
+    const choose = (id: string) => act(() => composerProps.latest?.skills?.onSelect({ id, name: id }));
+    choose("x");
+    act(() => composerProps.latest?.onSend?.());
+    choose("y");
+    act(() => captured.onData?.({ type: "data-topic", data: { topicId: "t1", streamId: "gen-9" } }));
+    expect(composerProps.latest?.skills?.selected?.id).toBe("y");
+    active = [generationSummary()];
+    await act(async () => { await view.client.invalidateQueries({ queryKey: generationKeys.active("account-a") }); });
+    await waitFor(() => expect(captured.resumeStream).toHaveBeenCalled());
+    expect(captured.sendMessage).toHaveBeenCalledTimes(1);
+    expect(composerProps.latest?.skills?.selected?.id).toBe("y");
+    const rerender = (account: string, assistantId: string) => view.rerender(wrapWithIntl(
+      <QueryClientProvider client={view.client}>
+        <AccountUserIdContext.Provider value={account}>
+          <ChatView assistantId={assistantId} topicId="t1" />
+        </AccountUserIdContext.Provider>
+      </QueryClientProvider>,
+    ));
+    rerender("account-a", "a2");
+    expect(composerProps.latest?.skills?.selected).toBeUndefined();
+    rerender("account-a", "a1");
+    expect(composerProps.latest?.skills?.selected).toBeUndefined();
+    choose("z");
+    expect(composerProps.latest?.skills?.selected?.id).toBe("z");
+    rerender("account-b", "a1");
+    expect(composerProps.latest?.skills?.selected).toBeUndefined();
+  });
+
   it("keeps the composer busy and Stop available while the server lists an active turn", async () => {
     stubGenerationDiscovery(() => [generationSummary()]);
 
@@ -2220,8 +2312,22 @@ describe("ChatView temporary chat", () => {
     });
   });
 
+  it("does not offer skills to signed-in demo guests", () => {
+    renderWithIntl(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountUserIdContext.Provider value="guest">
+          <IsGuestProvider value>
+            <ChatView assistantId="a1" />
+          </IsGuestProvider>
+        </AccountUserIdContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(composerProps.latest?.skills).toBeUndefined();
+  });
+
   it("toggles temporary mode on a draft, shows the banner/header, and clears unpersisted drafts on unmount", () => {
-    const view = renderChatView({ assistantId: "a1" });
+    const view = renderChatView({ assistantId: "a1" }, { userId: "member" });
+    expect(composerProps.latest?.skills?.assistantId).toBe("a1");
 
     const toggle = screen.getByRole("button", { name: "Temporary" });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -2230,6 +2336,7 @@ describe("ChatView temporary chat", () => {
 
     fireEvent.click(toggle);
 
+    expect(composerProps.latest?.skills).toBeUndefined();
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.getByRole("heading", { name: "Temporary chat" }),

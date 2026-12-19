@@ -33,6 +33,8 @@ const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
     entry === schema.knowledgeChunks ||
     entry === schema.assistantMemories ||
     entry === schema.assistantMemoryChanges ||
+    entry === schema.skills ||
+    entry === schema.assistantSkills ||
     entry === schema.shares ||
     entry === schema.shareFileRefs ||
     entry === schema.postgresImport

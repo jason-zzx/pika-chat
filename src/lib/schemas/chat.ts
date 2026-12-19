@@ -12,6 +12,7 @@ import {
   searchModeSchema,
   searchWebToolOutputSchema,
 } from "@/lib/schemas/search-provider";
+import { skillIdSchema } from "@/lib/schemas/skill";
 import { TRANSLATE_TARGET_LANGUAGE_CODES } from "@/lib/translate/languages";
 
 export const chatMessageOutcomeSchema = z.enum([
@@ -196,6 +197,7 @@ export const chatRequestSchema = z.object({
   reasoningEffort: z.string().trim().min(1).optional(),
   searchMode: searchModeSchema.optional(),
   temporaryKnowledge: z.boolean().optional(),
+  skillId: skillIdSchema.optional(),
   image: imageGenerationParamsSchema.optional(),
   // Browser IANA zone; the server falls back to its own zone when unset.
   timeZone: z.string().trim().min(1).max(64).optional(),
@@ -212,6 +214,7 @@ export const regenerateMessageRequestSchema = z.object({
   reasoningEffort: z.string().trim().min(1).optional(),
   searchMode: searchModeSchema.optional(),
   temporaryKnowledge: z.boolean().optional(),
+  skillId: skillIdSchema.optional(),
   image: imageGenerationParamsSchema.optional(),
   timeZone: z.string().trim().min(1).max(64).optional(),
   // Edit-and-regenerate: the new user-message version to persist before

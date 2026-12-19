@@ -463,6 +463,25 @@ it("reserves parallel results synchronously, retains incomplete status, and neve
   expect(results?.[1]?.content).toContain('"truncated":true');
 });
 
+it("leaves Web results and both prompts unchanged when an automatic skill catalog does not fit", async () => {
+  const snippet = "W".repeat(3_500);
+  const contextTokens = 1_500;
+  const ordinary = await run({ contextTokens, web: web(snippet), extensions: false });
+  provider.reset();
+  provider.steps = [[call("searchWeb", { query: "public" })]];
+  const { plan } = await run({ contextTokens, web: web(snippet), extensions: () => ({
+    skills: {
+      catalog: [{ name: "Weekly", description: "x".repeat(1_000) }],
+      loadSkill: tool({ inputSchema: z.object({}), execute: () => ({ model: {} }) }),
+    },
+  }) });
+  expect(plan.prompt).toEqual(ordinary.plan.prompt);
+  expect(plan.extension).toBeUndefined();
+  expect(plan.hasPrivateContext()).toBe(false);
+  expect(names(0)).toEqual(["searchWeb"]);
+  expect(provider.calls[1]?.messages?.at(-1)?.content).toContain(snippet);
+});
+
 it("reserves parallel Web and extension results on the same balance without losing both results", async () => {
   provider.steps = [[call("searchWeb", { query: "public" }), call("loadSkill")]];
   const snippet = "W".repeat(3500);

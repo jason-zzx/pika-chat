@@ -5,7 +5,6 @@ import { CopyPlusIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { assistantKeys, useAssistantTree } from "@/components/assistant/use-assistants";
 import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
+import { useAssistantTree } from "@/hooks/use-assistant-tree";
+import { assistantKeys } from "@/lib/api/assistant-keys";
 import { apiErrorMessage } from "@/lib/api/error-message";
 import { forkShare } from "@/lib/api/share";
 

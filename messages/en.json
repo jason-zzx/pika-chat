@@ -18,6 +18,7 @@
       "files": "Files",
       "providers": "Providers",
       "search": "Search",
+      "skills": "Skills",
       "users": "Users",
       "models": "Default models",
       "about": "About",
@@ -300,6 +301,18 @@
         "noProviders": "No search providers configured.",
         "addProvider": "Add one in settings"
       }
+    },
+    "Skills": {
+      "title": "Skills",
+      "automatic": "Auto",
+      "autoLabel": "Choose automatically this turn",
+      "hint": "Switch skills on for this assistant. Select an enabled skill by name to use it for the next send, edit or regeneration only.",
+      "enable": "Enable {name} for this assistant",
+      "choose": "Use {name} this turn",
+      "selected": "This turn: {name}",
+      "cancel": "Clear {name} and use auto",
+      "empty": "No skills yet. Create one in settings.",
+      "manage": "Manage skills"
     },
     "Knowledge": {
       "title": "Knowledge base",
@@ -643,6 +656,30 @@
       "guestDescription": "Search settings and keys stay in this browser. Once configured, your search services replace site search and don’t count toward your demo quota.",
       "title": "Search",
       "description": "Connect web search providers the model can call, and order the fallback chain."
+    },
+    "Skills": {
+      "title": "Skills",
+      "description": "Save methods and templates once. In the chat tools menu, enable them separately for each assistant or pick one for a single turn.",
+      "create": "New skill",
+      "edit": "Edit skill",
+      "editNamed": "Edit {name}",
+      "deleteNamed": "Delete {name}",
+      "createHint": "Describe when to use this skill and how to do the task. Skills cannot grant tool permissions.",
+      "editHint": "Changes apply to all assistants using this skill the next time they load it.",
+      "deleteTitle": "Delete {name}?",
+      "deleteHint": "All assistants will lose access. Existing replies will not change.",
+      "delete": "Delete",
+      "save": "Save",
+      "saving": "Saving…",
+      "name": "Name",
+      "scenario": "When to use",
+      "body": "Instructions (Markdown)",
+      "scenarioExample": "For example, when drafting a weekly report from work notes.",
+      "bodyExample": "Organize the report by completed work, risks and next steps.",
+      "enableFor": "Enable for {name}",
+      "empty": "No skills yet. Create one to reuse your own method or template.",
+      "loading": "Loading…",
+      "retry": "Retry"
     },
     "Users": {
       "title": "Users"
@@ -1108,6 +1145,12 @@
     "stream": {
       "notFound": "Stream not found"
     },
+    "skill": {
+      "notFound": "Skill not found.",
+      "duplicate": "You already have a skill with this name.",
+      "unavailable": "The selected skill was removed or is not enabled for this assistant. Enable it or clear the selection.",
+      "unsupported": "Skills are only available in regular text chats for signed-in members."
+    },
     "generation": {
       "notFound": "Generation not found",
       "targetDeleted": "This conversation was deleted",
@@ -1138,6 +1181,10 @@
       "uploadFailed": "Upload failed. Please try again."
     },
     "actions": {
+      "loadSkills": "Could not load skills.",
+      "saveSkill": "Could not save this skill.",
+      "deleteSkill": "Could not delete this skill.",
+      "bindSkill": "Could not save the skills for this assistant.",
       "loadKnowledge": "Could not load documents.",
       "saveKnowledgeSetting": "Could not save your knowledge base setting.",
       "addKnowledge": "Could not confirm the document was added. Check the list before trying again.",

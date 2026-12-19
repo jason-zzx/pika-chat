@@ -33,6 +33,21 @@ it("charges a discovered definition once and reconciles each net addition instea
   expect(budget.remaining).toBe(after - 2 * JSON.stringify(delta).length);
 });
 
+it("charges the initial instructions and definitions together or not at all", async () => {
+  const budget = extensionBudget(4_000);
+  const before = budget.remaining;
+  const tools = { searchHistory: privateDefinitions.searchHistory };
+  expect(await budget.includeInitial(100, {
+    ...tools, readHistory: { ...privateDefinitions.readHistory, description: "x".repeat(before) },
+  })).toBe(false);
+  expect(budget.remaining).toBe(before);
+  expect(await budget.includeInitial(100, tools)).toBe(true);
+  const after = budget.remaining;
+  expect(after).toBeLessThan(before - 100);
+  expect(budget.reserveDefinition("searchHistory", {})).toBe(true);
+  expect(budget.remaining).toBe(after);
+});
+
 it("declines oversized reservations without spending the balance or blocking smaller calls", () => {
   const budget = extensionBudget(2000);
   budget.prepare([]);

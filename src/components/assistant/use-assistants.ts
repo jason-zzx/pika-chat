@@ -8,8 +8,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 
-import { useIsGuest } from "@/hooks/use-is-guest";
-import { bindAssistantModel, localAssistantTree } from "@/lib/demo/store";
+import { bindAssistantModel } from "@/lib/demo/store";
 import type { ModelPair } from "@/lib/schemas/model-preferences";
 import { useAccountUserId } from "@/hooks/use-account-user";
 import { assistantKeys } from "@/lib/api/assistant-keys";
@@ -18,7 +17,6 @@ import { topicKeys } from "@/components/chat/use-chat-history";
 import {
   createAssistant,
   deleteAssistant,
-  listAssistantTree,
   updateAssistant,
 } from "@/lib/api/assistant";
 import {
@@ -57,15 +55,6 @@ export function useFavoriteTopics(assistantId: string) {
   return useQuery({
     queryKey: assistantKeys.favoriteTopics(assistantId),
     queryFn: () => listFavoriteTopics(assistantId),
-  });
-}
-
-export function useAssistantTree() {
-  const userId = useAccountUserId();
-  const guest = useIsGuest();
-  return useQuery({
-    queryKey: assistantKeys.tree(userId),
-    queryFn: guest ? async () => localAssistantTree(await listAssistantTree()) : listAssistantTree,
   });
 }
 

@@ -6,11 +6,13 @@ import {
 
 import { isWebTool } from "@/lib/ai/search/tool";
 import { newId } from "@/lib/id";
+import type { Skill } from "@/lib/schemas/skill";
 import type { McpCallInput } from "@/lib/schemas/extension-tools";
 import { type KnowledgeAnchor } from "@/lib/schemas/knowledge";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { memoryAlias, type MemoryChange } from "@/lib/schemas/memory";
 import type { ChatGenerationInput } from "@/server/db/schema";
+import { AppError } from "@/server/errors";
 import { estimateMessagesTokens, HISTORY_COMPRESSION_RATIO } from "@/server/services/compression.service";
 import type { GenerationRow } from "@/server/services/generation.service";
 import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
@@ -121,7 +123,12 @@ type SkillTool = Tool & { execute: ExtensionExecute<never> };
  * Executors must turn remote failures into safe model results: thrown errors
  * bypass toModelOutput and the SDK sends their messages to the model. */
 export type TurnExtensions = {
-  skills?: { loadSkill?: SkillTool; readSkillResource?: SkillTool };
+  skills?: {
+    loaded?: Pick<Skill, "name" | "body">;
+    catalog?: Pick<Skill, "name" | "description">[];
+    loadSkill?: SkillTool;
+    readSkillResource?: SkillTool;
+  };
   mcp?: {
     search: ReturnType<typeof toolSearch>;
     tools: ReadonlyMap<string, McpCallInput & {
@@ -170,34 +177,18 @@ export async function planChatTools(options: {
     userMessage?.role === "user" && userMessage.id === input.userMessageId;
   // Even a changeMemory call needs this stronger grant if the original text
   // does not independently authorize an explicit change.
-  const allowProactive = writable && input.memoryRevision !== undefined &&
+  const allowProactive = writable && !input.skillId && input.memoryRevision !== undefined &&
     memories.length === input.memorySnapshot?.length && available > BOTH_WRITES_OVERHEAD_CHARS;
   if (writable) available -= allowProactive ? BOTH_WRITES_OVERHEAD_CHARS : EXPLICIT_OVERHEAD_CHARS;
   const balance = options.extensions && !options.temporary && !actor.isGuest && !input.browser?.chat && !input.image
     ? extensionBudget(available) : undefined;
   const extensions = balance && options.extensions?.(balance);
-  const { loadSkill, readSkillResource } = extensions?.skills ?? {};
-  const extended = !!(loadSkill || readSkillResource || extensions?.mcp);
-  const budget = extended || extensions?.text ? balance : undefined;
-  // Synchronous debits from one balance, including simultaneous calls.
-  const spend: Spend = budget ? budget.spend : (output) => {
-    const cost = JSON.stringify(output).length;
-    if (cost > available) return false;
-    available -= cost;
-    return true;
-  };
+  const { loadSkill, readSkillResource, loaded, catalog } = extensions?.skills ?? {};
+  let extended = !!(loadSkill || readSkillResource || extensions?.mcp);
+  let budget = extended || loaded || extensions?.text ? balance : undefined;
   const privateTools = historyTools || knowledgeTools;
   const regular = { ...base, memories, historyTools, knowledgeTools,
     writable: allowProactive ? "both" : writable ? "explicit" : false } as const;
-  const instructions = buildChatInstructions({
-    ...regular, extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
-    extensionTools: extended ? "available" : undefined,
-  });
-  const fallback = buildChatInstructions({
-    ...base, memories, writable: false, extensionText: extensions?.text,
-    extensionTools: extended ? "unavailable" : undefined,
-  });
-  let privateEnabled = privateTools || extended;
   let firstStep = true;
   const tools: ToolSet = Object.fromEntries(web);
   const mcpAliases = new Map<string, McpCallInput>();
@@ -220,8 +211,37 @@ export async function planChatTools(options: {
       register(alias, { ...definition, deferLoading: true }, execute);
     }
   }
+  let instructions = buildChatInstructions(regular);
   if (budget) {
-    await budget.includeInitial(instructions.length - buildChatInstructions(regular).length, tools);
+    const initial = buildChatInstructions({
+      ...regular, loadedSkill: loaded, skillCatalog: catalog, extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
+      extensionTools: extended ? "available" : undefined,
+    });
+    if (await budget.includeInitial(initial.length - instructions.length, tools)) {
+      instructions = initial;
+    } else if (catalog?.length) {
+      // The automatic catalog is optional. Keep the ordinary prompt,
+      // step limit and result allowance, including for any Web tools.
+      delete tools.loadSkill;
+      extended = false;
+      budget = undefined;
+    } else {
+      throw new AppError("VALIDATION_FAILED", 400, "generation.extensionTooLarge");
+    }
+  }
+  const fallback = buildChatInstructions({
+    ...base, memories, writable: false, loadedSkill: loaded, extensionText: extensions?.text,
+    extensionTools: extended || loaded ? "unavailable" : undefined,
+  });
+  let privateEnabled = privateTools || extended;
+  // Synchronous debits from one balance, including simultaneous calls.
+  const spend: Spend = budget ? budget.spend : (output) => {
+    const cost = JSON.stringify(output).length;
+    if (cost > available) return false;
+    available -= cost;
+    return true;
+  };
+  if (budget) {
     for (const [name, definition] of web) {
       const execute = definition.execute;
       if (!execute) continue;
@@ -263,11 +283,11 @@ export async function planChatTools(options: {
   onToolsChanged?.(privateEnabled || web.length > 0);
   // Even an empty admitted snapshot grants memory access. Merely offering
   // knowledge tools does not make an otherwise web-only request private.
-  let privateContext = input.memorySnapshot !== undefined || extended || !!extensions?.text;
+  let privateContext = input.memorySnapshot !== undefined || !!budget;
   return {
     tools,
     extension: budget ? {
-      hasTools: extended, aliases: mcpAliases, prepare: budget.prepare,
+      hasTools: extended, loadedSkill: loaded?.name, aliases: mcpAliases, prepare: budget.prepare,
     } : undefined,
     prompt: { instructions, fallback, privateTools },
     endFirstStep: () => { firstStep = false; },
