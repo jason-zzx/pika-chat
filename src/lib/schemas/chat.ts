@@ -1,8 +1,12 @@
 import type { UIMessage } from "ai";
 import { z } from "zod";
 
-import { knowledgePartTypes, knowledgeResultSchema, knowledgeSearchSchema } from "@/lib/schemas/knowledge";
-import { historySearchSchema, memoryPartTypes, memoryResultSchema } from "@/lib/schemas/memory";
+import {
+  extensionErrorSchema, isExtensionPart, loadSkillCardSchema, mcpCallCardSchema,
+  mcpCallInputSchema, readSkillResourceCardSchema, searchMcpToolsCardSchema,
+} from "@/lib/schemas/extension-tools";
+import { isKnowledgePart, knowledgePartTypes, knowledgeResultSchema, knowledgeSearchSchema } from "@/lib/schemas/knowledge";
+import { historySearchSchema, isMemoryPart, memoryPartTypes, memoryResultSchema } from "@/lib/schemas/memory";
 import {
   fetchPageToolOutputSchema,
   searchModeSchema,
@@ -232,7 +236,11 @@ export const translateMessageResponseSchema = z.object({
   translation: z.string(),
 });
 
-// Persisted shape of a tool invocation (searchWeb / fetchPage). Mirrors the
+export function isPrivateToolPart(part: ChatUIMessage["parts"][number]) {
+  return isMemoryPart(part) || isKnowledgePart(part) || isExtensionPart(part);
+}
+
+// Persisted shape of a tool invocation. Mirrors the
 // AI SDK's static ToolUIPart states minus approval variants (the tools never
 // request approval); discriminated by `state` so the inferred type stays
 // assignable to the SDK's per-state part union. `input` is partial because
@@ -249,7 +257,7 @@ export function privateSearchInputSchema(type: string) {
   if (type === "tool-searchKnowledge") return knowledgeCardInput;
 }
 
-/** Shared state-discriminated tool-part builder for a one-input-field tool. */
+/** Shared state-discriminated tool-part builder. */
 function toolPartSchema<
   TType extends string,
   TInput extends z.ZodType,
@@ -260,6 +268,7 @@ function toolPartSchema<
   inputSchema: TInput,
   outputSchema: TOutput,
   streamingInput?: TStreaming,
+  errorSchema: z.ZodType<string> = z.string(),
 ) {
   return z.discriminatedUnion("state", [
     z.object({
@@ -286,7 +295,7 @@ function toolPartSchema<
       toolCallId: z.string(),
       state: z.literal("output-error"),
       input: inputSchema,
-      errorText: z.string(),
+      errorText: errorSchema,
     }),
   ]);
 }
@@ -322,6 +331,10 @@ export const chatStoredPartSchema = z.union([
   }),
   chatToolSearchWebPartSchema,
   chatToolFetchPagePartSchema,
+  toolPartSchema("tool-loadSkill", emptyInput, loadSkillCardSchema, emptyInput, extensionErrorSchema),
+  toolPartSchema("tool-readSkillResource", emptyInput, readSkillResourceCardSchema, emptyInput, extensionErrorSchema),
+  toolPartSchema("tool-searchMcpTools", emptyInput, searchMcpToolsCardSchema, emptyInput, extensionErrorSchema),
+  toolPartSchema("tool-mcpCall", mcpCallInputSchema, mcpCallCardSchema, emptyInput, extensionErrorSchema),
   ...knowledgePartTypes.map((type) => toolPartSchema(type, privateSearchInputSchema(type) ?? emptyInput, knowledgeResultSchema, emptyInput)),
   ...memoryPartTypes.map((type) => toolPartSchema(type, privateSearchInputSchema(type) ?? emptyInput, memoryResultSchema, emptyInput)),
 ]);

@@ -20,7 +20,7 @@ type Part = ChatUIMessage["parts"][number];
 /** Executions share the turn's grants, hit maps and budget. The browser only
  * supplies a function input; it cannot choose the assistant or the source. */
 export function browserTools(
-  plan: ReturnType<typeof planChatTools>, signal: AbortSignal,
+  plan: Awaited<ReturnType<typeof planChatTools>>, signal: AbortSignal,
   cards: Map<string, Part>, siteSearch?: RunWeb,
 ) {
   const seen = new Set<string>();

@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { newId } from "@/lib/id";
 import type { ChatDataParts, ChatMetadata, ChatUIMessage } from "@/lib/schemas/chat";
+import type { McpCallInput } from "@/lib/schemas/extension-tools";
 import { isMemoryTool } from "@/lib/schemas/memory";
 import { isKnowledgeTool } from "@/lib/schemas/knowledge";
 import type { ProviderApiFormat } from "@/lib/provider-format";
@@ -16,7 +17,7 @@ import { replayModelMessages } from "./model-messages";
 import { nativeReasoningLevel } from "./reasoning-effort";
 import { createReasoningTimer } from "./reasoning-timer";
 import { stripToolCallMarkupTransform } from "./search/markup-sanitizer";
-import { toolTurnStepSettings } from "./search/tool";
+import { isWebTool, toolTurnStepSettings } from "./search/tool";
 
 const openaiRawUsageCacheSchema = z.object({
   prompt_tokens_details: z
@@ -63,6 +64,11 @@ export async function turnStream(options: {
   signal: AbortSignal;
   prompt: TurnPrompt;
   tools: ToolSet;
+  extension?: {
+    hasTools: boolean;
+    aliases: ReadonlyMap<string, McpCallInput>;
+    prepare: (messages: ModelMessage[]) => { messages: ModelMessage[]; forceAnswer: boolean };
+  };
   toolCallIds?: ReturnType<typeof createToolCallIds>;
   endFirstStep: () => void | Promise<void>;
   disablePrivate: () => void;
@@ -80,21 +86,31 @@ export async function turnStream(options: {
   // mark on the last message, re-applied every tool step, caches the tools +
   // system + history prefix; unlike the top-level `cache_control` it also
   // passes through Anthropic-format relays.
-  const markCacheBreakpoint = (messages: ModelMessage[]) =>
-    options.apiFormat === "claude"
-      ? messages.map((message, index) => index === messages.length - 1
-        ? { ...message, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } }
-        : message)
-      : messages;
-  const modelMessages = markCacheBreakpoint(await replayModelMessages(options.messages));
-  const webNames = Object.keys(tools).filter((name) => !isMemoryTool(name) && !isKnowledgeTool(name));
-  let privateEnabled = prompt.privateTools;
+  function markCacheBreakpoint(messages: ModelMessage[]): ModelMessage[] {
+    if (options.apiFormat !== "claude") return messages;
+    return messages.map((message, index) => {
+      const last = index === messages.length - 1;
+      const { providerOptions } = message;
+      // prepareStep carries the previous mark forward. Move it without
+      // replacing unrelated options or touching signed thinking parts.
+      if (!last && providerOptions?.anthropic?.cacheControl === undefined) return message;
+      const anthropic = { ...providerOptions?.anthropic };
+      if (last) anthropic.cacheControl = { type: "ephemeral" };
+      else delete anthropic.cacheControl;
+      return { ...message, providerOptions: { ...providerOptions, anthropic } };
+    });
+  }
+  const modelMessages = await replayModelMessages(options.messages);
+  const names = Object.keys(tools);
+  const webNames = names.filter(isWebTool);
+  const extended = options.extension?.hasTools === true;
+  let privateEnabled = prompt.privateTools || extended;
   const toolsEnabled = () => privateEnabled || webNames.length > 0;
   const model = privateEnabled ? withMemoryFallback(options.model, fallback, () => {
     privateEnabled = false;
     options.disablePrivate();
   }) : options.model;
-  const step = toolTurnStepSettings();
+  const step = toolTurnStepSettings(() => privateEnabled && extended);
   const settings = {
     model, instructions,
     ...(toolsEnabled() ? {
@@ -112,11 +128,16 @@ export async function turnStream(options: {
         }
         // Keep the cacheable definitions stable. endFirstStep locks execution
         // independently of what the provider still sees or tries to call.
-        const activeTools = privateEnabled ? Object.keys(tools) : webNames;
+        // Include deferred candidates here: the SDK filters this set BEFORE
+        // binding toolSearch. Only discovered definitions reach the provider.
         const current = privateEnabled ? instructions : fallback;
+        // Explicit text still occupies context on a Web-only compatibility
+        // attempt, even though its tools and extra steps have been disabled.
+        const prepared = options.extension?.prepare(messages);
         return {
-          activeTools, instructions: current, messages: markCacheBreakpoint(messages),
-          ...step.prepareStep({ stepNumber, instructions: current }),
+          activeTools: privateEnabled ? names : webNames, instructions: current,
+          messages: markCacheBreakpoint(prepared?.messages ?? messages),
+          ...step.prepareStep({ stepNumber, instructions: current, forceAnswer: prepared?.forceAnswer }),
         };
       },
     } : {}),
@@ -145,7 +166,7 @@ export async function turnStream(options: {
 
   const result = streamText({
     ...settings,
-    messages: modelMessages,
+    messages: toolsEnabled() ? modelMessages : markCacheBreakpoint(modelMessages),
     abortSignal: turnSignal,
     includeRawChunks: rawImages,
     // One retry, not the SDK default of two: the backoff doubles otherwise.
@@ -241,8 +262,8 @@ export async function turnStream(options: {
           generateMessageId: () => assistantMessageId,
           sendStart: true,
           sendReasoning: true,
-          // Tool input/execute errors carry the text the model received and
-          // the model may recover; only real stream errors fail the turn.
+          // On the server describeError marks the entire turn failed. Leave
+          // recoverable tool errors to the private card projection instead.
           redactToolErrors: options.onEnd !== undefined,
           onError: (error: unknown) => options.describeError(error),
           messageMetadata: ({ part }) => {
@@ -272,7 +293,7 @@ export async function turnStream(options: {
                 : {}),
             };
           },
-        }).pipeThrough(projectMemoryStream(options.toolCallIds)).pipeThrough(
+        }).pipeThrough(projectMemoryStream(names, options.extension?.aliases, options.toolCallIds)).pipeThrough(
           options.images(turnSignal),
         ),
       );

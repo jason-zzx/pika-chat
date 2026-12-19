@@ -4,9 +4,7 @@ import { createHash } from "node:crypto";
 import { generateText } from "ai";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
-import { isKnowledgePart } from "@/lib/schemas/knowledge";
-import { isMemoryPart } from "@/lib/schemas/memory";
-import type { ChatUIMessage } from "@/lib/schemas/chat";
+import { isPrivateToolPart, type ChatUIMessage } from "@/lib/schemas/chat";
 import type { ChatModelHandle } from "@/server/ai/chat-model";
 import { assertGuest, type Actor } from "@/server/auth/actor";
 import { getDb, type DbExecutor } from "@/server/db/client";
@@ -40,7 +38,7 @@ export function estimateMessagesTokens(messages: ChatUIMessage[]): number {
   let total = 0;
   for (const message of messages) {
     for (const part of message.parts) {
-      if (isMemoryPart(part) || isKnowledgePart(part)) continue;
+      if (isPrivateToolPart(part)) continue;
       if (part.type === "text" || part.type === "reasoning") {
         total += Math.ceil(part.text.length / CHARS_PER_TOKEN);
       } else if (part.type === "file") {

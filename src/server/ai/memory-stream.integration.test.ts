@@ -43,7 +43,7 @@ async function run(options: { builtin?: boolean; web?: boolean; signal?: AbortSi
     maxRetries: 1, onError: () => {}, abortSignal: options.signal,
   });
   const chunks = await drainStream(toUIMessageStream<ToolSet, ChatUIMessage>({ stream: result.stream })
-    .pipeThrough(projectMemoryStream()).getReader());
+    .pipeThrough(projectMemoryStream(Object.keys(tools))).getReader());
   return { chunks, fallback };
 }
 
@@ -139,7 +139,7 @@ it("strips dates, invalid inputs and non-search arguments even when steps recycl
     ["searchKnowledge", { query: `${knowledge}x` }, {}],
     ["searchKnowledge", { query: "   " }, {}],
   ] as const;
-  const stream = projectMemoryStream();
+  const stream = projectMemoryStream(cases.map(([name]) => name));
   const result = drainStream(stream.readable.getReader());
   const writer = stream.writable.getWriter();
   const toolCallId = "reused";
@@ -168,10 +168,10 @@ it("strips dates, invalid inputs and non-search arguments even when steps recycl
 });
 
 it("never exposes unconfirmed write failures, even before execution or when the tool throws", async () => {
-  const stream = projectMemoryStream();
+  const toolName = "changeMemory";
+  const stream = projectMemoryStream([toolName]);
   const result = drainStream(stream.readable.getReader());
   const writer = stream.writable.getWriter();
-  const toolName = "changeMemory";
   await writer.write({ type: "start-step" });
   for (const toolCallId of ["invalid", "threw", "early"]) {
     await writer.write({ type: "tool-input-start", toolCallId, toolName });

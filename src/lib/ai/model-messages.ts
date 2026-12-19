@@ -1,8 +1,6 @@
 import { convertToModelMessages, type ModelMessage } from "ai";
 
-import { isKnowledgePart } from "@/lib/schemas/knowledge";
-import { isMemoryPart } from "@/lib/schemas/memory";
-import type { ChatUIMessage } from "@/lib/schemas/chat";
+import { isPrivateToolPart, type ChatUIMessage } from "@/lib/schemas/chat";
 
 /**
  * Replays persisted UI messages into model messages for a new turn.
@@ -22,7 +20,7 @@ export function replayModelMessages(
 ): Promise<ModelMessage[]> {
   // Private tool calls are meaningful only in their original SDK loop.
   const history = messages.map((message) => message.role === "assistant"
-    ? { ...message, parts: message.parts.filter((part) => !isMemoryPart(part) && !isKnowledgePart(part)) }
+    ? { ...message, parts: message.parts.filter((part) => !isPrivateToolPart(part)) }
     : message);
   return convertToModelMessages<ChatUIMessage>(history, {
     ignoreIncompleteToolCalls: true,

@@ -62,9 +62,10 @@ parts → UI — change them together.
 - **`searchMode` absent = `off`** — old clients keep working. `tool`
   registers `tools: { searchWeb, fetchPage? }` (`fetchPage` only when a
   fetch-capable provider is configured — the model cannot call what is not
-  registered) plus `toolTurnStepSettings()`
-  (`src/server/ai/search/tool.ts`): `stopWhen: stepCountIs(5)` with
-  `prepareStep` acting on the final allowed step, so a
+  registered) plus `toolTurnStepSettings(() => extended)`
+  (`src/lib/ai/search/tool.ts`). `stopWhen` and `prepareStep` share a limit
+  of 5 steps, or 10 while extension tools are registered. `prepareStep`
+  forces an answer on the final allowed step, so a
   model that spends every step searching still ends the turn with a text
   answer instead of dangling on tool results. The forced step does three
   things (all required — `toolChoice: "none"` alone makes weak models leak
@@ -79,6 +80,28 @@ parts → UI — change them together.
   `toolsEnabled()` / `onToolsChanged` for live and persisted markup stripping,
   including after a compatibility fallback. Regenerate inherits the composer's
   current web mode; old versions keep their own persisted parts.
+- **Extension budget** (`src/server/ai/tool-budget.ts`): `reserveDefinition`
+  charges each accepted name once. A failed reservation or `spend` returns
+  `false` without consuming the balance or forcing an answer. Stop discovery
+  at the first unaffordable match; earlier matches remain callable next step.
+  A `budget` result can be followed by a narrower query. `prepare(messages)`
+  replaces provisional result charges with the actual step cost. Force an
+  early answer only if that step exceeded the allowance before trimming or
+  the settled balance is `<= STATUS_CHARS`. Replace oversized results only;
+  never drop signed thinking, arguments, call/result pairs or short receipts.
+- **Executor failures**: executors must not throw to the SDK. Convert remote
+  failures to safe structured results inside the executor. A thrown error
+  bypasses `toModelOutput` and the SDK sends its text to the model. Keep
+  SDK input validation feedback available for correction.
+- **Server tool errors**: keep `redactToolErrors: false` in server `turnStream`
+  (no `onEnd`). Routing recoverable tool errors through `failure.describe`
+  would mark the whole generation failed. `projectMemoryStream` allowlists
+  private card fields; never log raw diagnostics or include them in cards.
+- **Claude caching**: SDK `prepareStep` messages carry forward. Move the
+  message-level `providerOptions.anthropic.cacheControl` breakpoint to the
+  last message on every request, preserving other options and part-level
+  thinking signatures. Appending marks exhausts Anthropic's four-breakpoint
+  limit and causes the newest marks to be ignored.
 - **Leaked tool-call markup is stripped** (`src/server/ai/search/markup-sanitizer.ts`):
   `stripToolCallMarkup(text)` removes complete/unterminated `<tool_call>`
   blocks and stray `<function=…>`/`<parameter=…>` fragments. It runs live via
@@ -249,7 +272,7 @@ parts → UI — change them together.
   parts are dropped per-item on load (`uiPartsFromJson`), never failing the
   message.
 - Bad: forcing a search per turn (search is model-decided function calling);
-  throwing from the tool on total failure (truncates the stream); falling
+  throwing on total failure (exposes error text to the model); falling
   back on empty results (a valid "nothing found" answer).
 
 ### 6. Tests Required
@@ -261,6 +284,12 @@ parts → UI — change them together.
   error strings exclude upstream bodies.
 - Chain: fallback order, empty-results-not-fallback, all-fail error carries
   attemptedProviders.
+- `tool-budget.test.ts` and `extension-tools.integration.test.ts`: invoke an
+  earlier match after partial discovery, retry smaller results after a failed
+  reservation, and force an answer on actual overflow or at the status reserve.
+  Verify invalid input can be corrected without failing the turn, remote error
+  text stays private, and Claude requests beyond step four each contain one
+  final `cache_control` and preserve signed thinking.
 - `model-messages.test.ts`: incomplete tool parts dropped on replay;
   `output-available` parts replay with results.
 - `instructions.test.ts`: date formatting honors an IANA zone and falls back
@@ -289,8 +318,8 @@ const modelMessages = await convertToModelMessages(originalMessages);
 ```
 
 ```ts
-// Tool throws on total failure — the stream dies instead of letting the
-// model answer "search failed".
+// Throwing bypasses the executor's structured failure result and sends
+// the exception message to the model.
 throw new ChainError(attempted);
 ```
 
