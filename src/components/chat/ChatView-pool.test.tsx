@@ -34,6 +34,7 @@ import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 import ChatPoolBridge from "@/components/providers/ChatPoolBridge";
 
 import ChatView from "./ChatView";
+import type { SkillMenu } from "./SkillPicker";
 import {
   acquireChat,
   attachChatView,
@@ -92,6 +93,7 @@ vi.mock("./markdown-plugins", () => ({
 }));
 
 type ComposerProps = {
+  skills?: SkillMenu;
   onSend?: () => void;
   onStop?: () => void;
   inFlight?: boolean;
@@ -114,6 +116,10 @@ vi.mock("@/components/layout/InsetHeader", () => ({ default: () => null }));
 
 vi.mock("@/components/assistant/use-assistants", () => ({
   assistantKeys: { all: ["assistants"], tree: () => ["assistant", "tree"] },
+  useSetAssistantDefaultModel: () => ({ mutate: vi.fn() }),
+}));
+
+vi.mock("@/hooks/use-assistant-tree", () => ({
   useAssistantTree: () => ({
     data: {
       assistants: [
@@ -126,7 +132,6 @@ vi.mock("@/components/assistant/use-assistants", () => ({
       ],
     },
   }),
-  useSetAssistantDefaultModel: () => ({ mutate: vi.fn() }),
 }));
 
 vi.mock("@/components/provider/use-available-models", () => ({
@@ -381,6 +386,57 @@ describe("ChatView pool resume (real AI SDK)", () => {
     await drainStreamJobs();
     expect(await screen.findByText("partial")).toBeInTheDocument();
   }
+
+  it.each(["disconnect", "eof"])("keeps a skill on %s before data-topic without a receipt lookup", async (end) => {
+    const server = controllableStream();
+    const lookup = vi.fn(() => Response.json({ generation: generationSummary() }));
+    stubChatFetch(server, { lookup });
+    renderWithIntl(app("t1"));
+    await screen.findByText("A answer");
+    act(() => composerProps.latest?.skills?.onSelect({ id: "x", name: "Weekly" }));
+    act(() => composerProps.latest?.onSend?.());
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(true));
+    expect(listPendingGenerationRequests("account-a")).toHaveLength(1);
+    act(() => end === "eof" ? server.close() : server.fail(new TypeError("network connection lost")));
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(false));
+    expect(composerProps.latest?.skills?.selected?.id).toBe("x");
+    expect(lookup).not.toHaveBeenCalled();
+    // Normal send recovery keeps a receipt on error, not on clean EOF.
+    expect(listPendingGenerationRequests("account-a")).toHaveLength(end === "eof" ? 0 : 1);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/chat")).toHaveLength(1);
+  });
+
+  it.each([
+    { kind: "send", status: 503 },
+    { kind: "regenerate", status: 503 },
+    { kind: "send", status: 400 },
+  ] as const)("keeps a skill on $kind HTTP $status without a receipt lookup", async ({ kind, status }) => {
+    const error = status === 503
+      ? { code: "INTERNAL", messageKey: "generation.notRunning" }
+      : { code: "VALIDATION_FAILED", messageKey: "model.notAvailable" };
+    const post = vi.fn(() => Response.json({ error }, { status }));
+    const lookup = vi.fn(() => Response.json({ generation: generationSummary({ kind }) }));
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("requestId=")) return lookup();
+      if (url.includes("active=true")) return Response.json({ generations: [] });
+      return post();
+    }));
+    renderWithIntl(app("t1"));
+    const article = (await screen.findByText("A answer")).closest("article");
+    if (!article) throw new Error("missing answer row");
+    act(() => composerProps.latest?.skills?.onSelect({ id: "x", name: "Weekly" }));
+    if (kind === "send") act(() => composerProps.latest?.onSend?.());
+    else {
+      fireEvent.click(within(article).getByRole("button", { name: "More actions" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Regenerate" }));
+    }
+    await screen.findByText(status === 503 ? /reply is not running on this server/ : "Selected model is not available");
+    expect(composerProps.latest?.skills?.selected?.id).toBe("x");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(listPendingGenerationRequests("account-a")).toHaveLength(1);
+    expect(post).toHaveBeenCalledOnce();
+  });
 
   it("shows each topic's own messages when navigating away and back around a live stream", async () => {
     const server = controllableStream();

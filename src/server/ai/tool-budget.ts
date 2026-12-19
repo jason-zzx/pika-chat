@@ -2,13 +2,12 @@ import "server-only";
 
 import { asSchema, type ModelMessage, type ToolResultPart, type ToolSet } from "ai";
 
-import { AppError } from "@/server/errors";
-
 // The planner already left 20% of the window for output. Keep some of the
 // input allowance for the forced instruction and small status-only results.
 const STATUS_CHARS = 1024;
 const FINAL_DIRECTIVE_CHARS = 384;
 const omitted = { type: "text", value: '{"status":"budget","truncated":true}' } as const;
+const definitionCost = (name: string, definition: unknown) => JSON.stringify({ name, definition }).length;
 
 function omitResults(messages: ModelMessage[], omit: (part: ToolResultPart) => boolean): ModelMessage[] {
   return messages.map((message) => message.role !== "tool" ? message : {
@@ -33,7 +32,7 @@ export function extensionBudget(available: number) {
   }
   function reserveDefinition(name: string, definition: unknown) {
     if (definitions.has(name)) return true;
-    if (!debit(JSON.stringify({ name, definition }).length)) return false;
+    if (!debit(definitionCost(name, definition))) return false;
     definitions.add(name);
     return true;
   }
@@ -52,13 +51,18 @@ export function extensionBudget(available: number) {
     },
     get remaining() { return Math.max(0, available - STATUS_CHARS); },
     async includeInitial(instructions: number, tools: ToolSet) {
-      const tooLarge = () => new AppError("VALIDATION_FAILED", 400, "generation.extensionTooLarge");
-      if (!debit(instructions)) throw tooLarge();
+      // The catalog and its definitions are all-or-nothing, like a single reservation.
+      let cost = instructions;
+      const names: string[] = [];
       for (const [name, tool] of Object.entries(tools)) {
         if (tool.deferLoading) continue;
         const parameters = await asSchema(tool.inputSchema).jsonSchema;
-        if (!reserveDefinition(name, { description: tool.description, parameters })) throw tooLarge();
+        cost += definitionCost(name, { description: tool.description, parameters });
+        names.push(name);
       }
+      if (!debit(cost)) return false;
+      for (const name of names) definitions.add(name);
+      return true;
     },
     prepare(messages: ModelMessage[]) {
       // SDK prepareStep overrides carry forward. Settle only this step's

@@ -133,6 +133,7 @@ function projectExtension(call: ExtensionCall, toolCallId: string, chunk: Chunk)
  * queries and projected results may reach the live/replay accumulator. */
 export function projectMemoryStream(
   registered: readonly string[], aliases?: ReadonlyMap<string, McpCallInput>, ids = createToolCallIds(),
+  loadedSkill?: string,
 ) {
   const calls = new Map<string, {
     step: number; id: string; private: boolean; knowledge: boolean; write?: boolean;
@@ -144,6 +145,13 @@ export function projectMemoryStream(
       if (chunk.type === "start-step") step++;
       if (!("toolCallId" in chunk)) {
         controller.enqueue(chunk);
+        // Explicit text was loaded before the first request. Emit only its
+        // private receipt, after start so the SDK already has the answer ID.
+        if (chunk.type === "start" && loadedSkill) {
+          const toolCallId = ids.resolve(newId(), step);
+          controller.enqueue({ type: "tool-input-available", toolCallId, toolName: "loadSkill", input: {} });
+          controller.enqueue({ type: "tool-output-available", toolCallId, output: { status: "success", name: loadedSkill } });
+        }
         return;
       }
       let call = calls.get(chunk.toolCallId);

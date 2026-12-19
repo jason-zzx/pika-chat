@@ -18,10 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
-import {
-  useAssistantTree,
-  useSetAssistantDefaultModel,
-} from "@/components/assistant/use-assistants";
+import { useSetAssistantDefaultModel } from "@/components/assistant/use-assistants";
 import EmptyState from "@/components/common/EmptyState";
 import InsetHeader from "@/components/layout/InsetHeader";
 import { useAppNavigation } from "@/components/providers/NavigationProvider";
@@ -49,9 +46,11 @@ import { auxiliaryModel, prepareGuestTurn, type LocalTurn } from "@/lib/demo/sel
 import { GuestSend, stopDirectTurn, withBrowserWork } from "@/lib/demo/transport";
 import { demoUsageKeys } from "@/hooks/use-demo-usage";
 import { useAssistantToggle } from "@/hooks/use-assistant-toggle";
+import { useAssistantTree } from "@/hooks/use-assistant-tree";
 import { memoryKeys } from "@/hooks/use-memories";
 import { useModelPreferences } from "@/hooks/use-model-preferences";
 import { usePikaNative } from "@/hooks/use-pika-native";
+import { useSkillBinding } from "@/hooks/use-skills";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import {
   deleteTopicMessage,
@@ -113,6 +112,7 @@ import ErrorBlock from "./ErrorBlock";
 import MessageList, { type MessageListHandle } from "./MessageList";
 import { MessageAvailabilityContext } from "./message-availability";
 import SearchHitNav from "./SearchHitNav";
+import type { SkillChoice, SkillMenu } from "./SkillPicker";
 import {
   acquireChat,
   attachChatView,
@@ -478,6 +478,30 @@ export default function ChatView({
   // id after a reload, and retired once the server confirmed the turn.
   const pendingSendRequestIdRef = useRef<string | null>(null);
   const resolvedAssistant = assistants.find((row) => row.id === resolvedAssistantId);
+  // An unaccepted selection belongs to this account and assistant, never to
+  // the user message, its versions or a reconnecting stream.
+  const [skill, setSkill] = useState<(SkillChoice & { userId: string; assistantId: string }) | null>(null);
+  const submittedSkill = useRef<typeof skill>(null);
+  const { pending: skillSaving, set: setBinding } = useSkillBinding(resolvedAssistantId);
+  const allowSkills = !guest && !isTemporary && !imageMode;
+  if (skill && (!allowSkills || skill.userId !== userId || skill.assistantId !== resolvedAssistantId)) {
+    setSkill(null);
+  }
+  const skills: SkillMenu | undefined = allowSkills && userId && resolvedAssistantId ? {
+    assistantId: resolvedAssistantId,
+    selected: skill ?? undefined,
+    onSelect: (choice) => setSkill(choice ? { ...choice, userId, assistantId: resolvedAssistantId } : null),
+    onToggle: skillSaving ? undefined : (binding) => {
+      setActionError(null);
+      setBinding({ id: resolvedAssistantId, ...binding }, {
+        onError: (error) => setActionError(apiErrorMessage(error, tErrors, "actions.bindSkill")),
+      });
+    },
+  } : undefined;
+  function clearAcceptedSkill(submitted: typeof skill) {
+    // The menu can already hold a new choice while an older POST is pending.
+    if (submitted) setSkill((current) => current === submitted ? null : current);
+  }
   const { pending: memorySaving, set: setMemory } = useAssistantToggle(resolvedAssistantId, "memoryEnabled");
   const { pending: knowledgeSaving, set: setKnowledge } = useAssistantToggle(resolvedAssistantId, "knowledgeEnabled");
   function toggleKnowledge(knowledgeEnabled: boolean) {
@@ -570,6 +594,8 @@ export default function ChatView({
       // The pool just moved the send's chat off its draft key.
       setDraftChatId("draft");
       pendingSendAttachments.current = null;
+      clearAcceptedSkill(submittedSkill.current);
+      submittedSkill.current = null;
       if (draftTemporary && createdTopicId === undefined) {
         useTemporaryTopicStore.getState().setTemporaryTopic(streamTopicId);
       }
@@ -1092,7 +1118,9 @@ export default function ChatView({
   // The cap is only enforced when a chip is staged, so chips restored after a
   // failed send, or kept across a switch to a lower-cap image model, can
   // exceed it; the server would reject that send.
+  const canStartTurn = !inFlight && !memorySaving && !knowledgeSaving && !skillSaving && (!topicId || history.isSuccess);
   const canSend =
+    canStartTurn &&
     (imageMode
       ? draftHasText
       : draftHasText || readyAttachments.length > 0) &&
@@ -1100,15 +1128,10 @@ export default function ChatView({
       (attachmentsSettled &&
         attachments.length <= attachmentLimitFor(imageInputMax))) &&
     Boolean(resolvedAssistantId) &&
-    Boolean(pickedModel) &&
-    !memorySaving &&
-    !knowledgeSaving &&
-    !inFlight &&
-    (!topicId || history.isSuccess);
+    Boolean(pickedModel);
   // Delete/select do not need a model; regenerate paths check pickedModel
   // themselves (a user without providers must still be able to delete).
-  const canActOnMessages =
-    !inFlight && !memorySaving && !knowledgeSaving && Boolean(activeTopicId) && (!topicId || history.isSuccess);
+  const canActOnMessages = canStartTurn && Boolean(activeTopicId);
   // The version the server is generating. Delete/select stay available during
   // a turn (the server locks only this version, and deletes until the context
   // is sent), once this view holds the version under its server id.
@@ -1335,6 +1358,7 @@ export default function ChatView({
         modelId: pick.modelId,
         ...(effort === undefined ? {} : { reasoningEffort: effort }),
         searchMode,
+        ...(skill ? { skillId: skill.id } : {}),
         ...(image ? { image } : {}),
         ...(edit ? { edit: edit.message } : {}),
         ...(temporaryKnowledge ? { temporaryKnowledge: true } : {}),
@@ -1358,6 +1382,7 @@ export default function ChatView({
       failStart();
       return;
     }
+    clearAcceptedSkill(skill);
     const regenStreamId = response.headers.get("x-pika-stream-id");
     if (regenStreamId && userId !== null) {
       // Confirmed: the durable generation id is the recovery handle now, so the
@@ -1926,6 +1951,7 @@ export default function ChatView({
       });
     }
     pendingSendRequestIdRef.current = requestId;
+    submittedSkill.current = skill;
     const body = {
       assistantId: resolvedAssistantId,
       topicId: activeTopicId,
@@ -1936,6 +1962,7 @@ export default function ChatView({
       modelId: pickedModel.modelId,
       ...(effort === undefined ? {} : { reasoningEffort: effort }),
       ...(imageMode ? {} : { searchMode }),
+      ...(skill ? { skillId: skill.id } : {}),
       ...(image ? { image } : {}),
       timeZone: localTimeZone(),
     };
@@ -2253,6 +2280,7 @@ export default function ChatView({
           model={pickedModel}
           onModelChange={handleModelChange}
           assistantId={resolvedAssistantId}
+          skills={skills}
           memory={{
             enabled: resolvedAssistant?.memoryEnabled ?? false,
             temporary: isTemporary,

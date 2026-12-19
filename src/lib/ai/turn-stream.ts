@@ -66,6 +66,7 @@ export async function turnStream(options: {
   tools: ToolSet;
   extension?: {
     hasTools: boolean;
+    loadedSkill?: string;
     aliases: ReadonlyMap<string, McpCallInput>;
     prepare: (messages: ModelMessage[]) => { messages: ModelMessage[]; forceAnswer: boolean };
   };
@@ -293,9 +294,9 @@ export async function turnStream(options: {
                 : {}),
             };
           },
-        }).pipeThrough(projectMemoryStream(names, options.extension?.aliases, options.toolCallIds)).pipeThrough(
-          options.images(turnSignal),
-        ),
+        }).pipeThrough(projectMemoryStream(
+          names, options.extension?.aliases, options.toolCallIds, options.extension?.loadedSkill,
+        )).pipeThrough(options.images(turnSignal)),
       );
     },
     // A failed image upload errors the merged stream and lands here: record

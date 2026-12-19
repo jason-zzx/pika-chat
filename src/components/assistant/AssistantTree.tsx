@@ -33,7 +33,6 @@ import SidebarSearch from "@/components/assistant/SidebarSearch";
 import { readConversationZip } from "@/components/share/import-zip";
 import {
   assistantKeys,
-  useAssistantTree,
   useFavoriteTopics,
   useSetTopicFavorite,
   useTopicPages,
@@ -46,6 +45,7 @@ import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import DeleteTopicDialog from "@/components/topic/DeleteTopicDialog";
 import RenameTopicDialog from "@/components/topic/RenameTopicDialog";
 import { toast } from "@/components/ui/toast";
+import { useAssistantTree } from "@/hooks/use-assistant-tree";
 import { useMinuteClock } from "@/hooks/use-minute-clock";
 import { usePikaNative } from "@/hooks/use-pika-native";
 import { apiErrorMessage } from "@/lib/api/error-message";

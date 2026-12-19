@@ -9,6 +9,7 @@ import {
   Minimize2Icon,
   PaperclipIcon,
   SquareIcon,
+  XIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
@@ -53,6 +54,7 @@ import ImageParamsPicker from "./ImageParamsPicker";
 import { findAvailableModel } from "./model-pick";
 import ModelPicker from "./ModelPicker";
 import QuoteCard from "./QuoteCard";
+import type { SkillMenu } from "./SkillPicker";
 import SearchModePicker, { type AssistantToolToggle } from "./SearchModePicker";
 import { shouldSendOnEnter } from "./enter-to-send";
 
@@ -76,6 +78,7 @@ type ComposerProps = {
   assistantId?: string;
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
+  skills?: SkillMenu;
   onAssistantChange?: (assistantId: string) => void;
   showAssistantPicker: boolean;
   inFlight: boolean;
@@ -116,6 +119,7 @@ export default function Composer({
   assistantId,
   memory,
   knowledge,
+  skills,
   onAssistantChange,
   showAssistantPicker,
   inFlight,
@@ -146,6 +150,7 @@ export default function Composer({
   const tCompression = useTranslations("Chat.Compression");
   const tFiles = useTranslations("Files");
   const tErrors = useTranslations("Errors");
+  const tSkills = useTranslations("Chat.Skills");
   const models = useAvailableModels();
   const selected = findAvailableModel(models.data, model);
   // Image mode: the picked model generates images instead of chatting —
@@ -256,6 +261,14 @@ export default function Composer({
               ) : null}
             </div>
           ) : null}
+          {skills?.selected && (
+            <Button type="button" size="sm" variant="outline" disabled={locked}
+              className="mx-3 mt-2 max-w-[calc(100%-1.5rem)] self-start"
+              aria-label={tSkills("cancel", { name: skills.selected.name })} onClick={() => skills.onSelect()}>
+              <span className="truncate">{tSkills("selected", { name: skills.selected.name })}</span>
+              <XIcon aria-hidden="true" />
+            </Button>
+          )}
           {quote ? (
             <QuoteCard
               text={quote.text}
@@ -369,7 +382,7 @@ export default function Composer({
                   />
                 </>
               ) : null}
-              {imageMode ? null : <SearchModePicker disabled={locked} memory={memory} knowledge={knowledge} />}
+              {imageMode ? null : <SearchModePicker disabled={locked} memory={memory} knowledge={knowledge} skills={skills} />}
               {!imageMode && selected?.reasoning ? (
                 <ReasoningEffortSelect
                   options={selected.reasoningOptions}

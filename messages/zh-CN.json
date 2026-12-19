@@ -18,6 +18,7 @@
       "files": "文件",
       "providers": "服务商",
       "search": "搜索",
+      "skills": "技能",
       "users": "用户",
       "models": "默认模型",
       "about": "关于",
@@ -300,6 +301,18 @@
         "noProviders": "未配置搜索服务商。",
         "addProvider": "在设置中添加"
       }
+    },
+    "Skills": {
+      "title": "技能",
+      "automatic": "自动",
+      "autoLabel": "本轮自动选择",
+      "hint": "开关控制此助手可用的技能。点选已启用的技能名称，只用于下一次发送、编辑重发或重新生成。",
+      "enable": "为此助手启用 {name}",
+      "choose": "本轮使用 {name}",
+      "selected": "本轮：{name}",
+      "cancel": "取消指定 {name}，恢复自动",
+      "empty": "还没有技能，可在设置中创建。",
+      "manage": "管理技能"
     },
     "Knowledge": {
       "title": "知识库",
@@ -643,6 +656,30 @@
       "guestDescription": "搜索配置和密钥仅保存在当前浏览器，配置后将替代站点搜索，不占用演示额度。",
       "title": "搜索",
       "description": "连接模型可调用的网络搜索服务商，并调整回退顺序。"
+    },
+    "Skills": {
+      "title": "技能",
+      "description": "把做事方法和模板保存为技能。在聊天工具菜单中，可分别为各助手启用，也可指定本轮使用的技能。",
+      "create": "新建技能",
+      "edit": "编辑技能",
+      "editNamed": "编辑 {name}",
+      "deleteNamed": "删除 {name}",
+      "createHint": "写明何时使用以及如何完成任务。技能不能授予工具权限。",
+      "editHint": "所有启用此技能的助手将在下次读取时使用新内容。",
+      "deleteTitle": "删除「{name}」？",
+      "deleteHint": "所有助手都将无法再使用此技能，已有回复不受影响。",
+      "delete": "删除",
+      "save": "保存",
+      "saving": "正在保存…",
+      "name": "名称",
+      "scenario": "适用场景",
+      "body": "正文（Markdown）",
+      "scenarioExample": "例如：根据工作记录起草周报时使用。",
+      "bodyExample": "按已完成工作、风险和下一步计划组织内容。",
+      "enableFor": "为「{name}」启用",
+      "empty": "还没有技能。创建一个技能，复用你的做事方法或模板。",
+      "loading": "正在加载…",
+      "retry": "重试"
     },
     "Users": {
       "title": "用户"
@@ -1108,6 +1145,12 @@
     "stream": {
       "notFound": "流不存在"
     },
+    "skill": {
+      "notFound": "找不到此技能。",
+      "duplicate": "已存在同名技能。",
+      "unavailable": "指定的技能已被删除或未为此助手启用。请重新启用或取消指定。",
+      "unsupported": "仅登录成员的普通文本对话可以使用技能。"
+    },
     "generation": {
       "notFound": "未找到该生成任务",
       "targetDeleted": "该对话已被删除",
@@ -1138,6 +1181,10 @@
       "uploadFailed": "上传失败，请重试。"
     },
     "actions": {
+      "loadSkills": "无法加载技能。",
+      "saveSkill": "无法保存技能。",
+      "deleteSkill": "无法删除技能。",
+      "bindSkill": "无法保存此助手的技能设置。",
       "loadKnowledge": "无法加载资料。",
       "saveKnowledgeSetting": "知识库设置保存失败。",
       "addKnowledge": "无法确认是否已加入知识库，请先核对列表再重试。",

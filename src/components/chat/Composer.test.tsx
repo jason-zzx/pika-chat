@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SharedTooltipHost, TooltipProvider } from "@/components/ui/tooltip";
 
+import { AccountUserIdContext } from "@/hooks/use-account-user";
 import { listAvailableModels } from "@/lib/api/provider";
 import { listSearchProviders } from "@/lib/api/search-provider";
+import { listAssistantSkills } from "@/lib/api/skills";
 import {
   defaultModelMetadata,
   type AvailableModel,
@@ -19,6 +21,9 @@ import {
 
 import Composer from "./Composer";
 import type { AssistantToolToggle } from "./SearchModePicker";
+import type { SkillMenu } from "./SkillPicker";
+
+vi.mock("@/lib/api/skills", () => ({ listAssistantSkills: vi.fn() }));
 
 vi.mock("@/lib/api/provider", () => ({
   listAvailableModels: vi.fn(),
@@ -56,6 +61,7 @@ function renderComposer(options?: {
   imageParams?: ComposerImageParams;
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
+  skills?: SkillMenu;
 }) {
   vi.mocked(listAvailableModels).mockResolvedValue(options?.models ?? []);
   const client = new QueryClient({
@@ -75,31 +81,34 @@ function renderComposer(options?: {
   renderWithIntl(
     <QueryClientProvider client={client}>
       <TooltipProvider delay={0}>
-        <Composer
-          draftKey="topic:test"
-          model={options?.model ?? { configId: "cfg", modelId: "local-llama" }}
-          onModelChange={() => undefined}
-          onAssistantChange={() => undefined}
-          showAssistantPicker={options?.showAssistantPicker ?? false}
-          memory={options?.memory}
-          knowledge={options?.knowledge}
-          inFlight={options?.inFlight ?? false}
-          locked={options?.locked ?? false}
-          canSend={options?.canSend ?? true}
-          onSend={onSend}
-          onStop={onStop}
-          reasoningEffort={options?.reasoningEffort ?? null}
-          onReasoningEffortChange={onReasoningEffortChange}
-          onOpenChatMap={options?.chatMap === false ? undefined : onOpenChatMap}
-          onCompress={options?.onCompress}
-          compressDisabled={options?.compressDisabled}
-          attachments={options?.attachments}
-          onAddFiles={onAddFiles}
-          onRemoveAttachment={onRemoveAttachment}
-          onRetryAttachment={onRetryAttachment}
-          imageParams={options?.imageParams}
-          onImageParamsChange={onImageParamsChange}
-        />
+        <AccountUserIdContext.Provider value={options?.skills ? "member" : null}>
+          <Composer
+            draftKey="topic:test"
+            model={options?.model ?? { configId: "cfg", modelId: "local-llama" }}
+            onModelChange={() => undefined}
+            onAssistantChange={() => undefined}
+            showAssistantPicker={options?.showAssistantPicker ?? false}
+            memory={options?.memory}
+            knowledge={options?.knowledge}
+            skills={options?.skills}
+            inFlight={options?.inFlight ?? false}
+            locked={options?.locked ?? false}
+            canSend={options?.canSend ?? true}
+            onSend={onSend}
+            onStop={onStop}
+            reasoningEffort={options?.reasoningEffort ?? null}
+            onReasoningEffortChange={onReasoningEffortChange}
+            onOpenChatMap={options?.chatMap === false ? undefined : onOpenChatMap}
+            onCompress={options?.onCompress}
+            compressDisabled={options?.compressDisabled}
+            attachments={options?.attachments}
+            onAddFiles={onAddFiles}
+            onRemoveAttachment={onRemoveAttachment}
+            onRetryAttachment={onRetryAttachment}
+            imageParams={options?.imageParams}
+            onImageParamsChange={onImageParamsChange}
+          />
+        </AccountUserIdContext.Provider>
         <SharedTooltipHost />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -345,6 +354,34 @@ describe("Composer", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(onSend).not.toHaveBeenCalled();
     expect(useComposerStore.getState().searchMode).toBe("off");
+  });
+
+  it("loads skills only on expansion, distinguishes binding from this turn and lets the user clear the chip", async () => {
+    const onSelect = vi.fn();
+    const onToggle = vi.fn();
+    const selected = { id: "x", name: "Weekly" };
+    vi.mocked(listAssistantSkills).mockResolvedValue([
+      { ...selected, enabled: true, description: "For updates" },
+      { id: "y", enabled: false, name: "Review", description: "For reviews" },
+    ]);
+    const { onSend } = renderComposer({ skills: { assistantId: "a1", onSelect, onToggle, selected } });
+    const clear = screen.getByRole("button", { name: "Clear Weekly and use auto" });
+    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    const expand = await screen.findByRole("button", { name: /^Skills/ });
+    expect(listAssistantSkills).not.toHaveBeenCalled();
+    fireEvent.click(expand);
+    const review = await screen.findByRole("button", { name: "Use Review this turn" });
+    expect(listAssistantSkills).toHaveBeenCalledWith("a1", expect.any(AbortSignal));
+    expect(review).toBeDisabled();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Review for this assistant" }));
+    expect(onToggle).toHaveBeenCalledWith({ skillId: "y", enabled: true });
+    expect(review).toBeDisabled();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use Weekly this turn" }));
+    expect(onSelect).toHaveBeenCalledWith(selected);
+    fireEvent.click(clear);
+    expect(onSelect).toHaveBeenLastCalledWith();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("offers three search modes and links to settings when the tool mode has no providers", async () => {

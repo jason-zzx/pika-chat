@@ -40,6 +40,7 @@ export const assistants = sqliteTable(
   },
   (table) => [
     uniqueIndex("assistants_owner_name_uidx").on(table.ownerId, table.name),
+    uniqueIndex("assistants_owner_id_uidx").on(table.ownerId, table.id),
   ],
 );
 

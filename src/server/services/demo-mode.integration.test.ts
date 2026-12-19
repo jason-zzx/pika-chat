@@ -222,6 +222,7 @@ describe("demo mode end-to-end integration", () => {
 
     // R2 routes block guests with 403.
     const { GET: getProviders } = await import("@/app/api/providers/route");
+    const { GET: getSkills } = await import("@/app/api/skills/route");
     const { GET: getSearchProviders } = await import(
       "@/app/api/search-providers/route"
     );
@@ -230,6 +231,7 @@ describe("demo mode end-to-end integration", () => {
     );
     for (const [label, fn, path] of [
       ["providers", getProviders, "/api/providers"],
+      ["skills", getSkills, "/api/skills"],
       ["search-providers", getSearchProviders, "/api/search-providers"],
       ["2fa qrcode", postQrCode, "/api/account/2fa/qrcode"],
     ] as const) {

@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 
 import { openSqlite } from "./client";
 
-it.each([10, 11, 13])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
+it.each([10, 11, 13, 15])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
   const sqlite = openSqlite(":memory:");
   const config = { migrationsFolder: "./src/server/db/migrations" };
   const existing = readMigrationFiles(config).slice(0, count);
@@ -34,6 +34,7 @@ it.each([10, 11, 13])("upgrades a populated database with %i migrations without 
   migrate(drizzle(sqlite), config);
   expect(sqlite.pragma("foreign_key_check")).toEqual([]);
   expect(sqlite.pragma("quick_check", { simple: true })).toBe("ok");
+  expect(sqlite.prepare("select count(*) from assistant_skills").pluck().get()).toBe(0);
   expect(sqlite.prepare("select knowledge_enabled from assistants").pluck().get()).toBe(1);
   expect(sqlite.prepare("select memory_revision from assistants").pluck().get()).toBe(0);
   expect(sqlite.prepare("select rowid from knowledge_search where knowledge_search match 'hello'").pluck().all()).toEqual(count === 13 ? [8] : []);

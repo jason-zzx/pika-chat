@@ -23,6 +23,7 @@ import {
   topics,
   type ChatGenerationInput,
 } from "@/server/db/schema";
+import { enabledSkillIds } from "@/server/services/skill.service";
 import { hasKnowledge } from "@/server/services/knowledge.service";
 import { memorySnapshot, withCommittedChanges } from "@/server/services/memory.service";
 import { consumeGuestModelTurnQuota } from "@/server/services/demo-usage.service";
@@ -85,6 +86,7 @@ export type PreparedTurn = {
   /** Send only: create the fresh topic as a temporary chat. */
   temporary?: boolean;
   temporaryKnowledge?: boolean;
+  skillId?: string;
   /** Whether the turn may generate a title (topic still sentinel-titled). */
   titleCandidate: boolean;
   /** Actor role captured at admission so the background turn resolves the
@@ -485,6 +487,17 @@ async function acceptTurn(
           if (active) {
             throw new AppError("CONFLICT", 409, "generation.topicBusy");
           }
+        }
+
+        if (!actor.isGuest && !settings.temporary && !prepared.isImage && !prepared.image) {
+          const ids = enabledSkillIds(tx, prepared.assistantId, actor);
+          if (prepared.skillId && !ids.includes(prepared.skillId)) {
+            throw new AppError("NOT_FOUND", 404, "skill.unavailable");
+          }
+          if (ids.length) input.skillIds = ids;
+          if (prepared.skillId) input.skillId = prepared.skillId;
+        } else if (prepared.skillId) {
+          throw new AppError("FORBIDDEN", 403, "skill.unsupported");
         }
 
         const mayRead = settings.temporary ? prepared.temporaryKnowledge === true : settings.knowledgeEnabled;
