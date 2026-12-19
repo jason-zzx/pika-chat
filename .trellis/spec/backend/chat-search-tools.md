@@ -9,12 +9,20 @@
 
 ### 1. Scope / Trigger
 
-Any change to search provider configuration, the `searchWeb` tool, the
+Any change to assistant skills, search provider configuration, the `searchWeb` tool, the
 `searchMode` request field, builtin search injection, or `tool-searchWeb`
 message parts. These cross schema → service → routes → streamText → persisted
 parts → UI — change them together.
 
 ### 2. Signatures
+
+- Member-only skills: `GET/POST /api/skills` (list summaries / create with
+  `{name, description, body, assistantId?}`), `GET/PATCH/DELETE /api/skills/[id]`
+  (detail / partial edit / delete). Only detail returns the Markdown body.
+  `GET /api/assistants/[id]/skills` adds `enabled` to each summary;
+  `PATCH` takes `{skillId, enabled}`. Migration `0015` makes `skills` names
+  unique per owner and scopes both `assistant_skills` foreign keys by owner.
+  Deleting an assistant removes its bindings, not the skills.
 
 - DB: `searchProviderSettings` (`src/server/db/schema/search-provider.ts`) —
   `userId` FK cascade, `provider` text enum (`tavily`/`exa`/`firecrawl`/`brave`),
@@ -80,6 +88,17 @@ parts → UI — change them together.
   `toolsEnabled()` / `onToolsChanged` for live and persisted markup stripping,
   including after a compatibility fallback. Regenerate inherits the composer's
   current web mode; old versions keep their own persisted parts.
+- **Skill selection**: send, edit and regenerate hash the current menu's
+  optional top-level `skillId`, never a previous message's choice. Clear only
+  the submitted choice on `data-topic` (send) or a successful response stream
+  (edit/regenerate). Keep it on rejection or uncertain acceptance. Reconnect
+  follows the existing generation without consulting the menu.
+- **Skill access**: admission freezes enabled IDs, not text. Intersect with
+  current bindings for the automatic catalog (names and descriptions only).
+  Resolve `loadSkill({name})` to that catalog's ID; recheck owner and binding
+  when reading the latest body. Explicit selection loads it before step one
+  as untrusted reference data, retained on compatibility fallback. Project only
+  name/status into private `tool-loadSkill` cards. Neither path grants actions.
 - **Extension budget** (`src/server/ai/tool-budget.ts`): `reserveDefinition`
   charges each accepted name once. A failed reservation or `spend` returns
   `false` without consuming the balance or forcing an answer. Stop discovery
@@ -253,6 +272,12 @@ parts → UI — change them together.
 
 ### 4. Validation & Error Matrix
 
+- Duplicate skill name → 409 `skill.duplicate`. Explicit skill on guest,
+  temporary or image turn → 403 `skill.unsupported`; unbound → `skill.unavailable`.
+- Initial catalog plus definitions do not fit → omit both and keep ordinary
+  chat limits. Oversized automatic read → `budget`; oversized explicit text
+  → `generation.extensionTooLarge`, never substitute another skill.
+
 - `PUT` create without `apiKey` → `VALIDATION_FAILED`; update omitting
   `apiKey` → stored key preserved.
 - Reorder body not a permutation of the user's configured providers →
@@ -266,6 +291,9 @@ parts → UI — change them together.
 
 ### 5. Good / Base / Bad Cases
 
+- Good: a greeting reads no bodies. Base: a bound skill edited after admission
+  loads its latest text. Bad: resolving a deleted skill by its replacement's name.
+
 - Good: new search provider → add enum value on `search_provider_settings.provider` + adapter + `provider-meta`
   entry + fixtures/tests; chain, service, UI pick it up generically.
 - Base: legacy message rows have no tool parts; unknown/malformed persisted
@@ -276,6 +304,11 @@ parts → UI — change them together.
   back on empty results (a valid "nothing found" answer).
 
 ### 6. Tests Required
+
+- `skill.service.integration.test.ts`, `skill-tools.integration.test.ts`: owner
+  isolation, grant changes, budget fallback, explicit memory restrictions and
+  private card exclusion from replay/share. `ChatView` tests: acceptance,
+  rejection and a newer choice made while the previous request is pending.
 
 - Service: CRUD/reorder/isolation integration tests; raw key never in any
   HTTP response.
@@ -311,6 +344,8 @@ parts → UI — change them together.
 
 #### Wrong
 
+Clear the skill on submit or clear the current selection unconditionally on acknowledgement.
+
 ```ts
 // Bare conversion in a streaming route — interrupted topics wedge on the
 // next turn (tool-call with no tool result → vendor 400).
@@ -324,6 +359,8 @@ throw new ChainError(attempted);
 ```
 
 #### Correct
+
+On acknowledgement, use `setSkill(current => current === submitted ? null : current)`.
 
 ```ts
 const modelMessages = await replayModelMessages(originalMessages);
