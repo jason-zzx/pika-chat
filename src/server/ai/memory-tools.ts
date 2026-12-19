@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  tool, type dynamicTool, type toolSearch, type Tool, type ToolExecuteFunction, type ToolExecutionOptions, type ToolSet,
+  tool, type dynamicTool, type ModelMessage, type toolSearch, type Tool, type ToolExecuteFunction, type ToolExecutionOptions, type ToolSet,
 } from "ai";
 
 import { isWebTool } from "@/lib/ai/search/tool";
@@ -17,7 +17,7 @@ import { estimateMessagesTokens, HISTORY_COMPRESSION_RATIO } from "@/server/serv
 import type { GenerationRow } from "@/server/services/generation.service";
 import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
 import { changeMemory } from "@/server/services/memory.service";
-import { buildChatInstructions } from "./instructions";
+import { buildChatInstructions, type LoadedSkill } from "./instructions";
 import { extensionBudget, type ToolBudget } from "./tool-budget";
 import { privateDefinitions } from "@/lib/ai/private-tools";
 import type { Actor } from "@/server/auth/actor";
@@ -124,10 +124,11 @@ type SkillTool = Tool & { execute: ExtensionExecute<never> };
  * bypass toModelOutput and the SDK sends their messages to the model. */
 export type TurnExtensions = {
   skills?: {
-    loaded?: Pick<Skill, "name" | "body">;
+    loaded?: LoadedSkill;
     catalog?: Pick<Skill, "name" | "description">[];
     loadSkill?: SkillTool;
     readSkillResource?: SkillTool;
+    commitLoads?: () => void;
   };
   mcp?: {
     search: ReturnType<typeof toolSearch>;
@@ -183,7 +184,7 @@ export async function planChatTools(options: {
   const balance = options.extensions && !options.temporary && !actor.isGuest && !input.browser?.chat && !input.image
     ? extensionBudget(available) : undefined;
   const extensions = balance && options.extensions?.(balance);
-  const { loadSkill, readSkillResource, loaded, catalog } = extensions?.skills ?? {};
+  const { loadSkill, readSkillResource, loaded, catalog, commitLoads } = extensions?.skills ?? {};
   let extended = !!(loadSkill || readSkillResource || extensions?.mcp);
   let budget = extended || loaded || extensions?.text ? balance : undefined;
   const privateTools = historyTools || knowledgeTools;
@@ -214,7 +215,8 @@ export async function planChatTools(options: {
   let instructions = buildChatInstructions(regular);
   if (budget) {
     const initial = buildChatInstructions({
-      ...regular, loadedSkill: loaded, skillCatalog: catalog, extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
+      ...regular, loadedSkill: loaded, skillCatalog: catalog, skillResources: !!readSkillResource,
+      extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
       extensionTools: extended ? "available" : undefined,
     });
     if (await budget.includeInitial(initial.length - instructions.length, tools)) {
@@ -223,6 +225,7 @@ export async function planChatTools(options: {
       // The automatic catalog is optional. Keep the ordinary prompt,
       // step limit and result allowance, including for any Web tools.
       delete tools.loadSkill;
+      delete tools.readSkillResource;
       extended = false;
       budget = undefined;
     } else {
@@ -287,7 +290,11 @@ export async function planChatTools(options: {
   return {
     tools,
     extension: budget ? {
-      hasTools: extended, loadedSkill: loaded?.name, aliases: mcpAliases, prepare: budget.prepare,
+      hasTools: extended, loadedSkill: loaded?.name, aliases: mcpAliases,
+      prepare(messages: ModelMessage[]) {
+        commitLoads?.();
+        return budget.prepare(messages);
+      },
     } : undefined,
     prompt: { instructions, fallback, privateTools },
     endFirstStep: () => { firstStep = false; },

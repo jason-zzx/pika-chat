@@ -3,39 +3,79 @@ import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
 
-import { SKILL_NAME_LIMIT } from "@/lib/schemas/skill";
+import { SKILL_NAME_LIMIT, SKILL_PATH_LIMIT } from "@/lib/schemas/skill";
 import type { Actor } from "@/server/auth/actor";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
-import { readBoundSkill, skillCatalog } from "@/server/services/skill.service";
+import { readBoundSkill, readBoundSkillResource, skillCatalog } from "@/server/services/skill.service";
 import type { TurnExtensions } from "./memory-tools";
 import type { ToolBudget } from "./tool-budget";
+
+const skillName = z.string().min(1).max(SKILL_NAME_LIMIT);
+const unavailable = { status: "not-executed", model: { status: "unavailable" } };
+const limited = { status: "budget", model: { status: "budget" } };
+type Grant = { id: string; name: string; paths: string[] };
 
 /** A name is a turn-local handle, not a lookup across the user's library. */
 export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget: ToolBudget): TurnExtensions {
   const { assistantId, skillId } = input;
+  const grants = new Map<string, Grant>();
+  const readSkillResource = tool({
+    description: "Read one listed UTF-8 resource of an already loaded skill by exact name and relative path.",
+    inputSchema: z.object({ name: skillName, path: z.string().min(1).max(SKILL_PATH_LIMIT) }),
+    execute: ({ name, path }) => {
+      const grant = grants.get(name);
+      if (!grant?.paths.includes(path)) return unavailable;
+      // The loaded skill's name may differ from the catalog handle.
+      const card = { name: grant.name, path };
+      try {
+        const resource = readBoundSkillResource(assistantId, grant.id, path, actor);
+        if (!resource) return unavailable;
+        const model = { status: "success", name, ...resource };
+        return budget.spend(model) ? { ...card, status: "success", model } : { ...card, ...limited };
+      } catch {
+        return { ...card, status: "failed", model: { status: "failed" } };
+      }
+    },
+  });
   if (skillId) {
     const loaded = readBoundSkill(assistantId, skillId, actor);
     if (!loaded) throw new AppError("NOT_FOUND", 404, "skill.unavailable");
     // The planner charges the full delimited text in includeInitial. An
     // explicit selection never falls back to another skill or the catalog.
-    return { skills: { loaded } };
+    if (!loaded.resources) return { skills: { loaded } };
+    grants.set(loaded.name, { id: skillId, name: loaded.name, paths: loaded.resources });
+    return { skills: { loaded, readSkillResource } };
   }
   const entries = skillCatalog(assistantId, new Set(input.skillIds), actor);
   if (!entries.length) return {};
+  const pending = new Map<string, Grant>();
   return {
     skills: {
       catalog: entries.map(({ name, description }) => ({ name, description })),
+      readSkillResource: entries.some((entry) => entry.hasResources) ? readSkillResource : undefined,
+      commitLoads() {
+        for (const [name, grant] of pending) grants.set(name, grant);
+        pending.clear();
+      },
       loadSkill: tool({
         description: "Load the method for a relevant skill by exact catalog name, only when needed.",
-        inputSchema: z.object({ name: z.string().min(1).max(SKILL_NAME_LIMIT) }),
+        inputSchema: z.object({ name: skillName }),
         execute: ({ name }) => {
           const entry = entries.find((item) => item.name === name);
-          const skill = entry && readBoundSkill(assistantId, entry.id, actor);
-          if (!skill) return { name: entry?.name, status: "not-executed", model: { status: "unavailable" } };
-          const model = { status: "success", ...skill };
-          return budget.spend(model) ? { name: skill.name, status: "success", model }
-            : { name: skill.name, status: "budget", model: { status: "budget" } };
+          if (!entry) return unavailable;
+          try {
+            const skill = readBoundSkill(assistantId, entry.id, actor);
+            if (!skill) return { name: entry.name, ...unavailable };
+            // Keep the catalog handle stable across renames. Only successful
+            // loads can expose their manifest to the next model step.
+            const model = { status: "success", ...skill, name: entry.name };
+            if (!budget.spend(model)) return { name: skill.name, ...limited };
+            if (skill.resources) pending.set(entry.name, { id: entry.id, name: skill.name, paths: skill.resources });
+            return { name: skill.name, status: "success", model };
+          } catch {
+            return { name: entry.name, status: "failed", model: { status: "failed" } };
+          }
         },
       }),
     },

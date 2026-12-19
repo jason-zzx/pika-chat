@@ -1,12 +1,12 @@
 import "server-only";
 
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, exists, isNotNull } from "drizzle-orm";
 
 import { newId } from "@/lib/id";
 import type { CreateSkill, SkillBinding, UpdateSkill } from "@/lib/schemas/skill";
 import type { Actor } from "@/server/auth/actor";
 import { getDb, type DbExecutor } from "@/server/db/client";
-import { assistants, assistantSkills, skills } from "@/server/db/schema";
+import { assistants, assistantSkills, skillResources, skills } from "@/server/db/schema";
 import { isUniqueViolation } from "@/server/db/unique-violation";
 import { AppError } from "@/server/errors";
 
@@ -44,11 +44,18 @@ function writeSkill<T>(write: () => T) {
   }
 }
 
-export function createSkill({ assistantId, name, description, body }: CreateSkill, actor: Actor) {
+export function createSkill(
+  { assistantId, name, description, body }: CreateSkill, actor: Actor, resources: { path: string; text: string }[] = [],
+) {
   return writeSkill(() => getDb().transaction((tx) => {
     if (assistantId) checkAssistant(tx, assistantId, actor);
     const row = tx.insert(skills).values({ id: newId(), ownerId: actor.userId, name, description, body })
       .returning(summary).get();
+    if (resources.length) {
+      tx.insert(skillResources).values(resources.map(({ path, text }) => ({
+        ownerId: actor.userId, skillId: row.id, path, text,
+      }))).run();
+    }
     if (assistantId) {
       tx.insert(assistantSkills).values({ ownerId: actor.userId, assistantId, skillId: row.id }).run();
     }
@@ -94,7 +101,10 @@ export function enabledSkillIds(db: DbExecutor, assistantId: string, actor: Acto
 }
 
 export function skillCatalog(assistantId: string, allowed: ReadonlySet<string>, actor: Actor) {
-  return getDb().select(summary).from(assistantSkills).innerJoin(skills, eq(skills.id, assistantSkills.skillId))
+  const db = getDb();
+  const hasResources = exists(db.select({ path: skillResources.path }).from(skillResources)
+    .where(and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, skills.id)))).mapWith(Boolean);
+  return db.select({ ...summary, hasResources }).from(assistantSkills).innerJoin(skills, eq(skills.id, assistantSkills.skillId))
     .where(and(bindings(assistantId, actor), eq(skills.ownerId, actor.userId)))
     .orderBy(skills.name).all().filter(({ id }) => allowed.has(id));
 }
@@ -102,7 +112,20 @@ export function skillCatalog(assistantId: string, allowed: ReadonlySet<string>, 
 /** Recheck the grant and read the latest text in one query. A guessed name
  * or a replacement skill with the same name never confers access. */
 export function readBoundSkill(assistantId: string, id: string, actor: Actor) {
-  return getDb().select({ name: skills.name, body: skills.body }).from(assistantSkills)
+  const db = getDb();
+  const skill = db.select({ name: skills.name, body: skills.body }).from(assistantSkills)
     .innerJoin(skills, eq(skills.id, assistantSkills.skillId))
     .where(and(bindings(assistantId, actor), owned(id, actor))).get();
+  if (!skill) return;
+  const resources = db.select({ path: skillResources.path }).from(skillResources)
+    .where(and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, id)))
+    .orderBy(skillResources.path).all().map(({ path }) => path);
+  return { ...skill, ...(resources.length && { resources }) };
+}
+
+export function readBoundSkillResource(assistantId: string, id: string, path: string, actor: Actor) {
+  return getDb().select({ path: skillResources.path, text: skillResources.text }).from(skillResources)
+    .innerJoin(assistantSkills, eq(assistantSkills.skillId, skillResources.skillId))
+    .where(and(bindings(assistantId, actor), eq(skillResources.ownerId, actor.userId),
+      eq(skillResources.skillId, id), eq(skillResources.path, path))).get();
 }

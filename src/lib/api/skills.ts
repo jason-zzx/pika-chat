@@ -1,6 +1,7 @@
+import { AppError } from "@/lib/api/app-error";
 import { parseEmpty, parseJson } from "@/lib/api/parse";
 import {
-  assistantSkillSchema, skillSchema, skillSummarySchema,
+  assistantSkillSchema, SKILL_ZIP_BYTES, skillPreviewSchema, skillSchema, skillSummarySchema,
   type CreateSkill, type SkillBinding, type UpdateSkill,
 } from "@/lib/schemas/skill";
 
@@ -16,12 +17,24 @@ export async function getSkill(id: string, signal: AbortSignal) {
   return parseJson(await fetch(skillUrl(id), { signal }), (value) => skillSchema.parse(value));
 }
 
-type SkillChange = { create: CreateSkill } | { id: string; update: UpdateSkill } | { remove: string };
+function sendArchive(file: File, mode: "preview" | "confirm", assistantId?: string) {
+  if (file.size > SKILL_ZIP_BYTES) throw new AppError("QUOTA_EXCEEDED", 413, "skill.packageLimit");
+  const query = new URLSearchParams({ mode });
+  if (assistantId) query.set("assistantId", assistantId);
+  return fetch(`/api/skills/import?${query}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+}
+
+export async function previewSkill(file: File) {
+  return parseJson(await sendArchive(file, "preview"), (value) => skillPreviewSchema.parse(value));
+}
+
+type SkillChange = { create: CreateSkill } | { id: string; update: UpdateSkill } | { remove: string }
+  | { archive: File; assistantId?: string };
 
 export async function mutateSkill(change: SkillChange) {
   if ("remove" in change) return parseEmpty(await fetch(skillUrl(change.remove), { method: "DELETE" }));
-  const response = "create" in change
-    ? await fetch("/api/skills", { method: "POST", headers, body: JSON.stringify(change.create) })
+  const response = "archive" in change ? await sendArchive(change.archive, "confirm", change.assistantId)
+    : "create" in change ? await fetch("/api/skills", { method: "POST", headers, body: JSON.stringify(change.create) })
     : await fetch(skillUrl(change.id), { method: "PATCH", headers, body: JSON.stringify(change.update) });
   await parseJson(response, (value) => skillSummarySchema.parse(value));
 }

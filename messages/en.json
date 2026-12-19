@@ -664,6 +664,18 @@
       "edit": "Edit skill",
       "editNamed": "Edit {name}",
       "deleteNamed": "Delete {name}",
+      "importZip": "Import ZIP",
+      "importHint": "Choose an Agent Skills ZIP (up to 2 MiB) with one SKILL.md at the root or inside a single folder. Only UTF-8 text is imported. Scripts never run and no tool permissions are granted.",
+      "chooseZip": "Choose ZIP",
+      "previewing": "Reading file list…",
+      "confirmImport": "Confirm import",
+      "files": {
+        "entry": "Import · skill instructions",
+        "resource": "Import · reference text",
+        "script": "Skip · scripts folder",
+        "hidden": "Skip · hidden file or folder",
+        "nonText": "Skip · binary, invalid UTF-8 or unsupported control characters"
+      },
       "createHint": "Describe when to use this skill and how to do the task. Skills cannot grant tool permissions.",
       "editHint": "Changes apply to all assistants using this skill the next time they load it.",
       "deleteTitle": "Delete {name}?",
@@ -1147,6 +1159,11 @@
     },
     "skill": {
       "notFound": "Skill not found.",
+      "invalidArchive": "Choose a valid ZIP with unique, safe relative paths. Links and encrypted files aren’t supported.",
+      "invalidFilename": "A filename in the ZIP isn’t valid UTF-8. Recreate the ZIP with UTF-8 filenames or use English filenames.",
+      "invalidEntry": "Include one SKILL.md at the root or in a single folder. Start it with YAML name and description between --- lines, followed by Markdown instructions.",
+      "invalidText": "Save SKILL.md as UTF-8 text and remove control characters other than tabs and line breaks.",
+      "packageLimit": "The ZIP exceeds a limit: 2 MiB uploaded, 128 entries, 4 MiB uncompressed or 500,000 characters of text.",
       "duplicate": "You already have a skill with this name.",
       "unavailable": "The selected skill was removed or is not enabled for this assistant. Enable it or clear the selection.",
       "unsupported": "Skills are only available in regular text chats for signed-in members."
@@ -1182,6 +1199,7 @@
     },
     "actions": {
       "loadSkills": "Could not load skills.",
+      "importSkill": "Could not import this skill.",
       "saveSkill": "Could not save this skill.",
       "deleteSkill": "Could not delete this skill.",
       "bindSkill": "Could not save the skills for this assistant.",

@@ -3,7 +3,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAccountUserId } from "@/hooks/use-account-user";
-import { getSkill, listAssistantSkills, listSkills, mutateSkill, setSkillBinding } from "@/lib/api/skills";
+import { getSkill, listAssistantSkills, listSkills, mutateSkill, previewSkill, setSkillBinding } from "@/lib/api/skills";
 import type { SkillBinding } from "@/lib/schemas/skill";
 
 const lists = (userId: string | null) => ["skills", userId, "lists"] as const;
@@ -31,6 +31,10 @@ export function useAssistantSkills(assistantId: string) {
     queryKey: bindings(userId, assistantId), queryFn: ({ signal }) => listAssistantSkills(assistantId, signal),
     enabled: userId !== null,
   });
+}
+
+export function useSkillPreview() {
+  return useMutation({ mutationFn: previewSkill, gcTime: 0 });
 }
 
 export function useSkillChange() {

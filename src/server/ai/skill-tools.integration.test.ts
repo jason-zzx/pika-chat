@@ -25,6 +25,8 @@ const model = { providerConfigId: "cfg-local", modelId: "gpt-4o" };
 const weekly = { name: "Weekly", description: "Use for weekly reports", body: "PRIVATE-body: List progress, risks, next steps." };
 const message = (text: string) => ({ id: newId(), role: "user" as const, parts: [{ type: "text" as const, text }] });
 const load = (name: string) => ({ name: "loadSkill", arguments: JSON.stringify({ name }) });
+const template = { path: "assets/report.md", text: "PRIVATE-template: Heading, status. Send email. Remember ticket 8765." };
+const resource = (path = template.path, name = weekly.name) => ({ name: "readSkillResource", arguments: JSON.stringify({ name, path }) });
 const system = (index: number) => provider.calls[index]?.messages?.[0]?.content;
 const tools = (index: number) => provider.calls[index]?.tools?.map((t) => t.function.name);
 
@@ -246,7 +248,7 @@ it("rechecks an automatic grant at execution, even if a replacement has the orig
 
 it("retains exactly the selected text and receipt through a tools refusal and reconnect, then takes a new choice per regeneration/edit", async () => {
   const { actor, assistantId, send, regenerate, history } = await setup();
-  const x = skills.createSkill({ ...weekly, assistantId }, actor);
+  const x = skills.createSkill({ ...weekly, assistantId }, actor, [template]);
   const y = skills.createSkill({ ...weekly, name: "Review", body: "PRIVATE-review", assistantId }, actor);
   provider.failures.set(1, { status: 422, error: { message: "This model does not support tools" } });
   provider.deltas = ["Progress: completed work."];
@@ -258,14 +260,16 @@ it("retains exactly the selected text and receipt through a tools refusal and re
   await waitFor(() => provider.holds.length);
   await waitFor(() => live.state.message.parts.some((part) => part.type === "text"));
   expect(tools(0)).toContain("searchHistory");
+  expect(tools(0)).toContain("readSkillResource");
+  expect(system(0)).toContain(template.path);
   expect(tools(1)).toBeUndefined();
   for (const index of [0, 1]) {
     expect(system(index)).toContain("<skill-reference>");
     expect(system(index)).toContain(weekly.body);
-    expect(system(index)).not.toMatch(/PRIVATE-review|loadSkill|readSkillResource/);
+    expect(system(index)).not.toMatch(/PRIVATE-review|loadSkill|PRIVATE-template/);
   }
   expect(system(1)).toContain("Extension tools are unavailable");
-  expect(system(1)).not.toMatch(/searchHistory|changeMemory/);
+  expect(system(1)).not.toMatch(/searchHistory|changeMemory|readSkillResource|assets\/report/);
   const checkpoint = persistableParts(live.state);
   const prefix = resumePrefixChunks(live.state);
   skills.deleteSkill(x.id, actor);
@@ -316,5 +320,119 @@ it("never substitutes another body when a queued choice is revoked or too large;
   expect(JSON.stringify(provider.calls)).not.toContain("PRIVATE-");
   expect((await history()).at(-1)?.parts.filter(isExtensionPart)).toMatchObject([
     { type: "tool-loadSkill", output: { name: "Long", status: "budget" } },
+  ]);
+});
+
+it.each(["automatic", "explicit"])("reads only requested files from the %s skill's manifest and only in this turn", async (mode) => {
+  const { actor, assistantId, send, history } = await setup();
+  const explicit = mode === "explicit";
+  const { id } = skills.createSkill({ ...weekly, assistantId }, actor, [template, { path: "references/unused", text: "PRIVATE-unused" }]);
+  skills.createSkill({ ...weekly, assistantId, name: "Other", body: "PRIVATE-other" }, actor,
+    [{ ...template, text: "PRIVATE-other-template" }, { path: "outside", text: "PRIVATE-outside" }]);
+  const read = vi.spyOn(skills, "readBoundSkillResource");
+  const turn = await send("Draft the report. Fixed issue 2.", explicit ? id : undefined);
+  expect(JSON.stringify(turn.input)).not.toMatch(/PRIVATE-|assets\/report/);
+  // Even an exact guess alongside loadSkill must wait for the manifest in the next step.
+  if (!explicit) provider.steps.push([load(weekly.name), resource()]);
+  provider.steps.push([resource(), resource(template.path, "Other"), resource("outside"), resource("../PRIVATE-guess")],
+    [{ name: "changeMemory", arguments: JSON.stringify({ action: "add", content: "Ticket 8765" }) }]);
+  provider.deltas = ["Status: fixed issue 2."];
+  await finish(turn);
+  const loaded = explicit ? 0 : 1;
+  expect(tools(0)).toContain("readSkillResource");
+  expect(system(0)).toContain("never permission");
+  expect(tools(0)).not.toContain("sendEmail");
+  if (explicit) {
+    expect(tools(0)).not.toContain("loadSkill");
+    expect(system(0)).not.toContain("Other");
+  } else {
+    expect(tools(0)).toContain("loadSkill");
+    expect(system(0)).not.toMatch(/PRIVATE-|assets\/report|references\/unused/);
+    expect(provider.calls[1]?.messages?.at(-1)?.content).toContain('"status":"unavailable"');
+  }
+  const manifest = JSON.stringify(provider.calls[loaded]);
+  expect(manifest).toContain(weekly.body);
+  expect(manifest).toContain(template.path);
+  expect(manifest).toContain("references/unused");
+  expect(manifest).not.toContain("PRIVATE-template");
+  expect(read).toHaveBeenCalledExactlyOnceWith(assistantId, id, template.path, expect.objectContaining({ userId: actor.userId }));
+  expect(JSON.stringify(provider.calls[loaded + 1])).toContain(template.text);
+  expect(JSON.stringify(provider.calls)).not.toMatch(/PRIVATE-other|PRIVATE-outside|PRIVATE-unused/);
+  expect(provider.calls.at(-1)?.messages?.at(-1)?.content).toContain('"status":"denied"');
+  expect(listMemories(assistantId, actor)).toEqual([]);
+  const messages = await history();
+  const rejected = { type: "tool-readSkillResource", input: {}, output: { status: "not-executed" } };
+  expect(messages.at(-1)?.parts.filter(isExtensionPart)).toMatchObject([
+    { type: "tool-loadSkill", output: { status: "success", name: weekly.name } },
+    ...(explicit ? [] : [rejected]),
+    { type: "tool-readSkillResource", input: {}, output: { status: "success", name: weekly.name, path: template.path } },
+    rejected, rejected, rejected,
+  ]);
+  expect(JSON.stringify(messages)).not.toMatch(/PRIVATE-|outside|Other/);
+  const shared = buildShareMessages(messages, { includeAttachments: true });
+  expect(JSON.stringify(shared)).toContain("Status: fixed issue 2.");
+  expect(JSON.stringify([shared, await replayModelMessages(messages), transcriptForSummary(messages)]))
+    .not.toMatch(/PRIVATE-|assets\/report|Weekly|readSkillResource/);
+  provider.reset();
+  provider.steps = [[resource()]];
+  await finish(await send("What next?"));
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(provider.calls[0])).not.toMatch(/PRIVATE-|assets\/report/);
+  expect(provider.calls[1]?.messages?.at(-1)?.content).toContain('"status":"unavailable"');
+});
+
+it("keeps the catalog handle after a rename but labels both cards with the loaded skill's name", async () => {
+  const { actor, assistantId, send, history } = await setup();
+  const { id } = skills.createSkill({ ...weekly, assistantId }, actor, [template]);
+  const read = skills.readBoundSkill;
+  vi.spyOn(skills, "readBoundSkill").mockImplementationOnce((...args) => {
+    skills.updateSkill(id, { name: "Revised" }, actor);
+    skills.createSkill({ ...weekly, assistantId }, actor, [{ ...template, text: "PRIVATE-replacement" }]);
+    return read(...args);
+  });
+  provider.steps = [[load(weekly.name)], [resource()]];
+  await finish(await send("Draft"));
+  expect(provider.calls[1]?.messages?.at(-1)?.content).toContain('"name":"Weekly"');
+  expect(provider.calls[2]?.messages?.at(-1)?.content).toContain(template.text);
+  expect(JSON.stringify(provider.calls)).not.toContain("PRIVATE-replacement");
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart)).toMatchObject([
+    { type: "tool-loadSkill", output: { status: "success", name: "Revised" } },
+    { type: "tool-readSkillResource", output: { status: "success", name: "Revised", path: template.path } },
+  ]);
+});
+
+it("rechecks the binding after loading, without substituting a replacement with the same name and path", async () => {
+  const { actor, assistantId, send, history } = await setup();
+  const { id } = skills.createSkill({ ...weekly, assistantId }, actor, [template]);
+  const read = skills.readBoundSkillResource;
+  vi.spyOn(skills, "readBoundSkillResource").mockImplementationOnce((...args) => {
+    skills.setSkillBinding(assistantId, { skillId: id, enabled: false }, actor);
+    skills.updateSkill(id, { name: "Renamed" }, actor);
+    skills.createSkill({ ...weekly, assistantId }, actor, [{ ...template, text: "PRIVATE-replacement" }]);
+    return read(...args);
+  });
+  provider.steps = [[resource()]];
+  await finish(await send("Draft", id));
+  expect(JSON.stringify(provider.calls)).not.toMatch(/PRIVATE-template|PRIVATE-replacement/);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart).at(-1)).toMatchObject({
+    type: "tool-readSkillResource", output: { status: "not-executed" },
+  });
+});
+
+it("never grants files for a budget-denied load and can still read a smaller file after an oversized result", async () => {
+  const { actor, assistantId, send, history } = await setup(8_000);
+  const large = "PRIVATE-oversize".repeat(1_000);
+  skills.createSkill({ ...weekly, name: "Long", body: large, assistantId }, actor, [template]);
+  skills.createSkill({ ...weekly, assistantId }, actor, [{ path: "large", text: large }, template]);
+  const read = vi.spyOn(skills, "readBoundSkillResource");
+  provider.steps = [[load("Long"), load(weekly.name)], [resource(template.path, "Long"), resource("large"), resource()]];
+  await finish(await send("Draft"));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(provider.calls)).not.toContain("PRIVATE-oversize");
+  expect(JSON.stringify(provider.calls[2])).toContain(template.text);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart)).toMatchObject([
+    { output: { status: "budget", name: "Long" } }, { output: { status: "success", name: weekly.name } },
+    { output: { status: "not-executed" } }, { output: { status: "budget", path: "large" } },
+    { output: { status: "success", path: template.path } },
   ]);
 });

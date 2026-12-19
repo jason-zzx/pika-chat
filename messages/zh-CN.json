@@ -664,6 +664,18 @@
       "edit": "编辑技能",
       "editNamed": "编辑 {name}",
       "deleteNamed": "删除 {name}",
+      "importZip": "导入 ZIP",
+      "importHint": "选择不超过 2 MiB 的 Agent Skills ZIP。请将唯一的 SKILL.md 放在根目录，或将整个技能放进一个顶层文件夹。仅导入 UTF-8 文本，不执行脚本，也不授予工具权限。",
+      "chooseZip": "选择 ZIP 文件",
+      "previewing": "正在读取文件清单…",
+      "confirmImport": "确认导入",
+      "files": {
+        "entry": "导入 · 技能正文",
+        "resource": "导入 · 参考资料",
+        "script": "跳过 · scripts 目录",
+        "hidden": "跳过 · 隐藏文件或目录",
+        "nonText": "跳过 · 二进制、非 UTF-8 或含不支持的控制字符"
+      },
       "createHint": "写明何时使用以及如何完成任务。技能不能授予工具权限。",
       "editHint": "所有启用此技能的助手将在下次读取时使用新内容。",
       "deleteTitle": "删除「{name}」？",
@@ -1147,6 +1159,11 @@
     },
     "skill": {
       "notFound": "找不到此技能。",
+      "invalidArchive": "请使用有效的 ZIP，文件路径须为安全且不重复的相对路径。不支持链接或加密文件。",
+      "invalidFilename": "ZIP 中有文件名不是有效的 UTF-8 编码。请使用 UTF-8 编码重新压缩，或改用英文文件名。",
+      "invalidEntry": "请将唯一的 SKILL.md 放在根目录或唯一的顶层文件夹中。在开头的两行 --- 之间用 YAML 填写名称 name 和描述 description，下方填写 Markdown 正文。",
+      "invalidText": "请将 SKILL.md 保存为 UTF-8 文本，并移除制表符和换行符以外的控制字符。",
+      "packageLimit": "技能包超出限制：上传不超过 2 MiB，最多 128 个条目，解压后不超过 4 MiB，文本不超过 50 万字符。",
       "duplicate": "已存在同名技能。",
       "unavailable": "指定的技能已被删除或未为此助手启用。请重新启用或取消指定。",
       "unsupported": "仅登录成员的普通文本对话可以使用技能。"
@@ -1182,6 +1199,7 @@
     },
     "actions": {
       "loadSkills": "无法加载技能。",
+      "importSkill": "无法导入此技能。",
       "saveSkill": "无法保存技能。",
       "deleteSkill": "无法删除技能。",
       "bindSkill": "无法保存此助手的技能设置。",

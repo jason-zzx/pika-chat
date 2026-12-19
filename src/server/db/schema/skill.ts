@@ -29,3 +29,14 @@ export const assistantSkills = sqliteTable("assistant_skills", {
   foreignKey({ columns: [table.ownerId, table.assistantId], foreignColumns: [assistants.ownerId, assistants.id] }).onDelete("cascade"),
   foreignKey({ columns: [table.ownerId, table.skillId], foreignColumns: [skills.ownerId, skills.id] }).onDelete("cascade"),
 ]);
+
+export const skillResources = sqliteTable("skill_resources", {
+  ownerId: text("owner_id").notNull(),
+  skillId: text("skill_id").notNull(),
+  path: text("path").notNull(),
+  text: text("text").notNull(),
+  createdAt: timestampMsDefaultNow("created_at"),
+}, (table) => [
+  primaryKey({ columns: [table.ownerId, table.skillId, table.path] }),
+  foreignKey({ columns: [table.ownerId, table.skillId], foreignColumns: [skills.ownerId, skills.id] }).onDelete("cascade"),
+]);
