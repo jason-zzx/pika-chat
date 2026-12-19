@@ -1,28 +1,35 @@
 # Chat Search Tools Contract
 
-> Cross-layer contract for web search: user-level search provider settings,
-> the `searchWeb` function-calling tool with provider fallback, the composer
-> `searchMode` (off / builtin / tool), builtin search via fetch injection, and
-> tool-call part persistence/rendering. Landed with `09-07-web-search-tools`.
-
-## Scenario: touching search tools, search provider settings, or tool-call parts
-
 ### 1. Scope / Trigger
 
-Any change to assistant skills, search provider configuration, the `searchWeb` tool, the
-`searchMode` request field, builtin search injection, or `tool-searchWeb`
-message parts. These cross schema → service → routes → streamText → persisted
-parts → UI — change them together.
+Changes to assistant skills, search providers, `searchMode`, builtin search,
+the shared tool loop or tool cards span schemas → services → routes →
+`streamText` → stored parts → UI.
 
 ### 2. Signatures
 
-- Member-only skills: `GET/POST /api/skills` (list summaries / create with
-  `{name, description, body, assistantId?}`), `GET/PATCH/DELETE /api/skills/[id]`
-  (detail / partial edit / delete). Only detail returns the Markdown body.
-  `GET /api/assistants/[id]/skills` adds `enabled` to each summary;
-  `PATCH` takes `{skillId, enabled}`. Migration `0015` makes `skills` names
-  unique per owner and scopes both `assistant_skills` foreign keys by owner.
-  Deleting an assistant removes its bindings, not the skills.
+**Skills** (`requireMember`). Summary = `{id, name, description}`.
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET/POST /api/skills` | List summaries / create with `{name, description, body, assistantId?}` |
+| `GET/PATCH/DELETE /api/skills/[id]` | Detail / partial edit / delete. Only detail returns the Markdown body. |
+| `GET/PATCH /api/assistants/[id]/skills` | Summaries with `enabled` / set `{skillId, enabled}` |
+| `POST /api/skills/import?mode=preview` | 200 `{name, description, files: [{path, kind}]}`; one row per file, no contents or writes |
+| `POST /api/skills/import?mode=confirm` | Optional `&assistantId=…`; 201 summary |
+
+Both imports take raw `application/zip` and return `private, no-store` on success.
+`SkillEditor` resends only the current successful preview's `File`. Run
+`parseSkillArchive(bytes)` each time; never stage the ZIP or trust a client manifest.
+
+`createSkill(input, actor, resources = [])` writes the skill, `{path, text}` rows
+and optional binding in one SQLite `immediate` transaction. `0015` enforces unique
+names per owner and owner-scoped `assistant_skills` FKs. Deleting an assistant
+removes only its bindings. `0016` keys `skill_resources` by `(owner_id, skill_id, path)`, cascading
+from `skills(owner_id, id)`. Body edits preserve resources. Exclude these tables
+from legacy PostgreSQL import.
+
+**Web search and shared APIs**
 
 - DB: `searchProviderSettings` (`src/server/db/schema/search-provider.ts`) —
   `userId` FK cascade, `provider` text enum (`tavily`/`exa`/`firecrawl`/`brave`),
@@ -49,10 +56,12 @@ parts → UI — change them together.
   throws `ChainError` with the attempted list) — used for both search and
   fetch.
 - History replay: `replayModelMessages(messages)`
-  (`src/server/ai/model-messages.ts`) — both streaming routes MUST use it
+  (`src/lib/ai/model-messages.ts`) — both streaming routes MUST use it
   instead of bare `convertToModelMessages` (see Contracts).
 - Instructions: `buildChatInstructions({ systemPrompt, searchEnabled,
-  historySummary?, memories?, historyTools?, knowledgeTools?, writable?, timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
+  historySummary?, memories?, historyTools?, knowledgeTools?, writable?,
+  loadedSkill?, skillCatalog?, skillResources?, extensionText?, extensionGuidance?,
+  extensionTools?, timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
   assembly point for both streaming routes (see Contracts).
 - Builtin: `withBuiltinWebSearch(format, base?)`
   (`src/server/ai/builtin-search.ts`) returns a `fetch` that injects the
@@ -88,17 +97,63 @@ parts → UI — change them together.
   `toolsEnabled()` / `onToolsChanged` for live and persisted markup stripping,
   including after a compatibility fallback. Regenerate inherits the composer's
   current web mode; old versions keep their own persisted parts.
-- **Skill selection**: send, edit and regenerate hash the current menu's
-  optional top-level `skillId`, never a previous message's choice. Clear only
-  the submitted choice on `data-topic` (send) or a successful response stream
-  (edit/regenerate). Keep it on rejection or uncertain acceptance. Reconnect
-  follows the existing generation without consulting the menu.
-- **Skill access**: admission freezes enabled IDs, not text. Intersect with
-  current bindings for the automatic catalog (names and descriptions only).
-  Resolve `loadSkill({name})` to that catalog's ID; recheck owner and binding
-  when reading the latest body. Explicit selection loads it before step one
-  as untrusted reference data, retained on compatibility fallback. Project only
-  name/status into private `tool-loadSkill` cards. Neither path grants actions.
+
+#### Skill ZIP import
+
+`src/server/files/skill-archive.ts` parses in memory only. Never extract to disk,
+store in `files`, run code or install dependencies. String limits use UTF-16 units.
+
+- **Bounds**: the route caps `Content-Length` and streamed bytes at 2 MiB before
+  buffering. Count all entries, including directories and skipped files: 128 max,
+  4 MiB total declared inflation. Keep `yauzl` stream size checks and verify
+  CRC-32 per entry. `yauzl` stops at the declared count; reject central directory
+  byte-length mismatches (except ZIP64 `0xffffffff`) so readers agree.
+- **Paths**: raw UTF-8, flag optional, ≤512. Reject conflicting Unicode names,
+  absolute paths, backslashes, empty/`.`/`..` or drive-prefixed segments,
+  controls (including bidi), links, special or encrypted entries, nonempty
+  directory records, NFC duplicates and file/directory conflicts.
+- **Preview**: exactly one `SKILL.md` (`entry`) at root or in a single visible
+  wrapper other than `scripts/`. Only top-level `__MACOSX/` is exempt from layout
+  checks; mark it `hidden` with original paths. Otherwise use skill-relative paths:
+  dot-prefixed segments → `hidden`, root `scripts/` → `script`, other files →
+  `resource` or `nonText` regardless of extension.
+- **Text**: UTF-8, strip BOM. Cap `SKILL.md` plus accepted resources at 500,000,
+  including leading `---` YAML (≤8,192). Use `resolveKnownTags: false`, reject
+  errors and warnings, and `doc.get` only `name` and `description`. Never expand
+  aliases or honor `allowed-tools`.
+- **Shared `skillFieldsSchema`**: trim name (1–100, no CR/LF) and description
+  (1–1,024); preserve nonblank Markdown (≤100,000). Reject NUL and unpaired
+  surrogates everywhere. Only metadata and imported text restrict other control
+  characters to TAB, CR and LF; pasted bodies may include form feeds.
+
+#### Skill loading
+
+- **Selection**: send, edit and regenerate hash the menu's optional top-level
+  `skillId`, never a past choice. Clear only the submitted choice on `data-topic`
+  (send) or a successful response stream (edit/regenerate). Keep it if rejected
+  or unconfirmed. Reconnect uses the admitted generation.
+- **Access**: freeze enabled IDs, not text. Intersect with current bindings for
+  the automatic catalog (names and descriptions only). Recheck owner and binding
+  by original ID on every body or resource read. Skill data never authorizes
+  actions or [memory writes](./assistant-memory.md).
+- **Grants** (`src/server/ai/skill-tools.ts`): load the latest body with
+  `resources?: string[]` (paths, not contents). Explicit selection supplies both
+  in `<skill-reference>` JSON before step one, without `loadSkill`. Automatic
+  `loadSkill({name})` stages grants in `pending` only after `budget.spend(model)`
+  succeeds. `commitLoads()` grants access **next step** to block parallel guesses.
+- **Reads**: register `readSkillResource({name, path})` only for a catalog or
+  selection with resources. Require the exact turn-local name (stable across
+  renames) and listed path. `readBoundSkillResource(assistantId, id, path, actor)`
+  reads SQLite, never the filesystem. Grants expire with the turn.
+- **Cards**: inputs are `{}`. `tool-loadSkill` shows status and name at load time;
+  `tool-readSkillResource` adds only the approved path. Exclude private cards
+  from replay, compression, sharing and export, not ordinary answer text.
+- **Fallback**: on unsupported-tools 400/422 before the first stream opens,
+  retain the explicit name and body only. Drop catalog, manifest, skill tools
+  and read guidance. Never claim to have read unavailable files.
+
+#### Shared tool loop
+
 - **Extension budget** (`src/server/ai/tool-budget.ts`): `reserveDefinition`
   charges each accepted name once. A failed reservation or `spend` returns
   `false` without consuming the balance or forcing an answer. Stop discovery
@@ -108,10 +163,10 @@ parts → UI — change them together.
   early answer only if that step exceeded the allowance before trimming or
   the settled balance is `<= STATUS_CHARS`. Replace oversized results only;
   never drop signed thinking, arguments, call/result pairs or short receipts.
-- **Executor failures**: executors must not throw to the SDK. Convert remote
-  failures to safe structured results inside the executor. A thrown error
-  bypasses `toModelOutput` and the SDK sends its text to the model. Keep
-  SDK input validation feedback available for correction.
+- **Executor failures**: extension executors must convert **all exceptions**,
+  including SQLite reads, to safe structured results. Throwing bypasses
+  `toModelOutput` and sends exception text to the model. Keep SDK input
+  validation feedback for correction.
 - **Server tool errors**: keep `redactToolErrors: false` in server `turnStream`
   (no `onEnd`). Routing recoverable tool errors through `failure.describe`
   would mark the whole generation failed. `projectMemoryStream` allowlists
@@ -130,6 +185,9 @@ parts → UI — change them together.
   dropping text parts that sanitize to whitespace. Accepted trade-off:
   legitimately quoted `<tool_call>` markup in an answer is also stripped in
   tool-mode turns. Non-tool turns are untouched.
+
+#### Web search
+
 - **Fallback semantics**: providers tried in `position` order; first
   error-free response wins; **an empty result set is a valid answer and does
   NOT trigger fallback**; only network/HTTP/timeout/malformed errors advance
@@ -192,7 +250,7 @@ parts → UI — change them together.
   never assemble `instructions` inline in a route, or the sections drift.
   Order: the assistant's system prompt → the current date (always) →
   history summary → saved preferences → history, document and write guidance →
-  (web functions registered only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
+  skills and extension guidance → (web functions registered only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
   The date is always injected so time-sensitive reasoning ("latest") is
   anchored to today in every mode; it renders in the request's IANA
   `timeZone` (the `timeZone` field on `chatRequestSchema` /
@@ -272,11 +330,20 @@ parts → UI — change them together.
 
 ### 4. Validation & Error Matrix
 
-- Duplicate skill name → 409 `skill.duplicate`. Explicit skill on guest,
-  temporary or image turn → 403 `skill.unsupported`; unbound → `skill.unavailable`.
-- Initial catalog plus definitions do not fit → omit both and keep ordinary
-  chat limits. Oversized automatic read → `budget`; oversized explicit text
-  → `generation.extensionTooLarge`, never substitute another skill.
+| Skill import or read condition | Result |
+| --- | --- |
+| No session / guest / invalid mode or query fields / foreign assistant | 401 / 403 / 400 / 404 |
+| Wrong media type, missing body, malformed ZIP, unsafe path, CRC or stream size mismatch | 400 `skill.invalidArchive` (including a forged low size) |
+| Raw filename not UTF-8 | 400 `skill.invalidFilename` |
+| Missing, misplaced or multiple `SKILL.md` files, invalid front matter or fields | 400 `skill.invalidEntry` |
+| Invalid UTF-8 or disallowed controls in `SKILL.md` / ordinary resource | 400 `skill.invalidText` / skip as `nonText` |
+| Upload, entry count, total inflation or total text above limit | 413 `skill.packageLimit` |
+| Duplicate owner/name / failed binding insert | 409 `skill.duplicate` / 500 `unexpected`; roll back all writes |
+| Explicit skill on guest, temporary or image turn / unbound selection | 403 `skill.unsupported` / 404 `skill.unavailable` |
+| Automatic catalog plus definitions do not fit | Omit catalog, `loadSkill` and `readSkillResource`; retain ordinary chat limits |
+| Oversized explicit selection / automatic load or resource result | `generation.extensionTooLarge` without substitution / `budget` without text |
+| Unloaded, unlisted, cross-skill or revoked resource | Model `unavailable`, card `not-executed` without a path |
+| Skill executor exception | Model and card `failed`, never the diagnostic |
 
 - `PUT` create without `apiKey` → `VALIDATION_FAILED`; update omitting
   `apiKey` → stored key preserved.
@@ -293,6 +360,8 @@ parts → UI — change them together.
 
 - Good: a greeting reads no bodies. Base: a bound skill edited after admission
   loads its latest text. Bad: resolving a deleted skill by its replacement's name.
+- With `weekly/SKILL.md`, import `references/scripts/usage.md`, skip `scripts/run`,
+  and reject a bad CRC even under `__MACOSX/`.
 
 - Good: new search provider → add enum value on `search_provider_settings.provider` + adapter + `provider-meta`
   entry + fixtures/tests; chain, service, UI pick it up generically.
@@ -305,10 +374,17 @@ parts → UI — change them together.
 
 ### 6. Tests Required
 
-- `skill.service.integration.test.ts`, `skill-tools.integration.test.ts`: owner
-  isolation, grant changes, budget fallback, explicit memory restrictions and
-  private card exclusion from replay/share. `ChatView` tests: acceptance,
-  rejection and a newer choice made while the previous request is pending.
+- `skill-archive.test.ts`: both layouts, Finder, unflagged UTF-8, collisions,
+  invalid YAML, links, CRC, entry counts and limits.
+- `skill.service.integration.test.ts`: isolation, confirm reparses, paths match
+  preview, failed binding rolls back all three tables. `memory-migration.test.ts`
+  and `import-postgres.test.ts`: preserve bindings, skip legacy resource import.
+- `skill-tools.integration.test.ts`: grant timing, parallel guesses, rename,
+  revocation, same-name replacement, smaller read after `budget`, fallback,
+  explicit memory limits and no private cards in replay, compression or shares.
+- `SkillsScreen` and `ChatView`: both locales, invalid file replaces valid preview,
+  confirm only the previewed file and chosen binding; acceptance, rejection and
+  a newer selection while pending.
 
 - Service: CRUD/reorder/isolation integration tests; raw key never in any
   HTTP response.
@@ -347,6 +423,11 @@ parts → UI — change them together.
 Clear the skill on submit or clear the current selection unconditionally on acknowledgement.
 
 ```ts
+// A parallel read could succeed before the model has seen the manifest.
+grants.set(entry.name, grant); // inside loadSkill.execute
+```
+
+```ts
 // Bare conversion in a streaming route — interrupted topics wedge on the
 // next turn (tool-call with no tool result → vendor 400).
 const modelMessages = await convertToModelMessages(originalMessages);
@@ -361,6 +442,12 @@ throw new ChainError(attempted);
 #### Correct
 
 On acknowledgement, use `setSkill(current => current === submitted ? null : current)`.
+
+```ts
+// Stage only an affordable load. Publish pending grants at the next step.
+if (!budget.spend(model)) return { name: skill.name, ...limited };
+if (skill.resources) pending.set(entry.name, { id: entry.id, name: skill.name, paths: skill.resources });
+```
 
 ```ts
 const modelMessages = await replayModelMessages(originalMessages);
