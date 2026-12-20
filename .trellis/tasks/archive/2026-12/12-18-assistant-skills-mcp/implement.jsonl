@@ -1,4 +1,4 @@
 {"file":".trellis/spec/backend/chat-search-tools.md","reason":"技能选择、资源授权与共享工具循环"}
 {"file":".trellis/spec/backend/mcp-client.md","reason":"服务授权、按需发现与写入边界"}
-{"file":".trellis/tasks/12-18-assistant-skills-mcp/research/tool-runtime.md","reason":"SDK 行为与联调复核点"}
+{"file":".trellis/tasks/archive/2026-12/12-18-assistant-skills-mcp/research/tool-runtime.md","reason":"SDK 行为与联调复核点"}
 {"file":".trellis/spec/frontend/index.md","reason":"按需查两端交互、缓存和中英文规范"}

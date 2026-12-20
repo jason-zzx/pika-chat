@@ -8,9 +8,9 @@
 
 | 子任务 | 负责范围 | 主要验收 |
 | --- | --- | --- |
-| [扩展工具基础](../archive/2026-12/12-18-extension-tools/prd.md) | 现有工具循环、步数、共享预算与私有卡片 | A3、A7、A8、A12 |
-| [助手 Skills](../archive/2026-12/12-18-assistant-skills/prd.md) | 2A 在线技能及本轮选择；2B 标准文本包与资料 | A1、A2、A4 |
-| [远程 MCP](../archive/2026-12/12-18-mcp-client/prd.md) | 配置、授权、发现与执行 | A3–A6、A9–A12 |
+| [扩展工具基础](../12-18-extension-tools/prd.md) | 现有工具循环、步数、共享预算与私有卡片 | A3、A7、A8、A12 |
+| [助手 Skills](../12-18-assistant-skills/prd.md) | 2A 在线技能及本轮选择；2B 标准文本包与资料 | A1、A2、A4 |
+| [远程 MCP](../12-18-mcp-client/prd.md) | 配置、授权、发现与执行 | A3–A6、A9–A12 |
 
 ## 产品要求
 
