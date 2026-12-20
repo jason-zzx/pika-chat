@@ -2,9 +2,9 @@
 
 ### 1. Scope / Trigger
 
-Changes to assistant skills, search providers, `searchMode`, builtin search,
-the shared tool loop or tool cards span schemas → services → routes →
-`streamText` → stored parts → UI.
+Changes to assistant skills, [remote MCP tools](./mcp-client.md), search providers,
+`searchMode`, builtin search, the shared tool loop or tool cards span schemas →
+services → routes → `streamText` → stored parts → UI.
 
 ### 2. Signatures
 
@@ -61,7 +61,8 @@ from legacy PostgreSQL import.
 - Instructions: `buildChatInstructions({ systemPrompt, searchEnabled,
   historySummary?, memories?, historyTools?, knowledgeTools?, writable?,
   loadedSkill?, skillCatalog?, skillResources?, extensionText?, extensionGuidance?,
-  extensionTools?, timeZone?, now? })` (`src/server/ai/instructions.ts`) — the single
+  extensionTools?, mcpServices?, mcpReadOnly?, mcpLimited?, timeZone?, now? })`
+  (`src/server/ai/instructions.ts`) — the single
   assembly point for both streaming routes (see Contracts).
 - Builtin: `withBuiltinWebSearch(format, base?)`
   (`src/server/ai/builtin-search.ts`) returns a `fetch` that injects the
@@ -154,19 +155,31 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 
 #### Shared tool loop
 
-- **Extension budget** (`src/server/ai/tool-budget.ts`): `reserveDefinition`
-  charges each accepted name once. A failed reservation or `spend` returns
-  `false` without consuming the balance or forcing an answer. Stop discovery
-  at the first unaffordable match; earlier matches remain callable next step.
-  A `budget` result can be followed by a narrower query. `prepare(messages)`
-  replaces provisional result charges with the actual step cost. Force an
-  early answer only if that step exceeded the allowance before trimming or
-  the settled balance is `<= STATUS_CHARS`. Replace oversized results only;
-  never drop signed thinking, arguments, call/result pairs or short receipts.
+- **Initial budget**: `planChatTools` reserves the extra instruction length and
+  non-deferred definitions together. If they do not fit, drop MCP search, aliases
+  and service descriptions first, then retry with Skills against the same base
+  instructions. Never let an optional directory crowd out an explicit skill.
+- **Discovery** (`src/server/ai/tool-budget.ts`): `reserveDefinition(name,
+  definition, match)` atomically charges the definition once per turn and the
+  match on every return. A failed reservation or `spend` consumes nothing and
+  does not force an answer. Stop at the first unaffordable match; earlier hits
+  remain callable next step. A `budget` result can be followed by a narrower query.
+- **Settlement**: `prepare(messages)` replaces provisional result charges with
+  the actual step cost. Force an early answer on overflow before trimming or a
+  settled balance `<= STATUS_CHARS` (1,024). Never drop signed thinking, arguments
+  or call/result pairs. On overflow, replace only large result values
+  (`JSON.stringify(output.value).length > 256`); keep short receipts intact,
+  including `unknown` and its no-retry guidance.
+- **Step-local receipts**: ai@7 calls `toModelOutput` once per final extension
+  result before the next `prepareStep`. Record only `{ status, reason? }` from
+  `output.model` by SDK `toolCallId`. When omitting a large result, retain these
+  fields plus `truncated: true`; use `status: "budget"` only without a receipt.
+  Clear receipts after every settlement: providers may reuse IDs next step.
 - **Executor failures**: extension executors must convert **all exceptions**,
   including SQLite reads, to safe structured results. Throwing bypasses
   `toModelOutput` and sends exception text to the model. Keep SDK input
-  validation feedback for correction.
+  validation feedback for correction. An MCP `isError` response is bounded
+  business feedback, not an exception; see [MCP results](./mcp-client.md#business-results-and-private-cards).
 - **Server tool errors**: keep `redactToolErrors: false` in server `turnStream`
   (no `onEnd`). Routing recoverable tool errors through `failure.describe`
   would mark the whole generation failed. `projectMemoryStream` allowlists
@@ -250,7 +263,8 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
   never assemble `instructions` inline in a route, or the sections drift.
   Order: the assistant's system prompt → the current date (always) →
   history summary → saved preferences → history, document and write guidance →
-  skills and extension guidance → (web functions registered only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
+  skills → MCP service or read-only guidance → extension guidance →
+  (web functions registered only) `SEARCH_QUERY_GUIDANCE` → `CITATION_DIRECTIVE`.
   The date is always injected so time-sensitive reasoning ("latest") is
   anchored to today in every mode; it renders in the request's IANA
   `timeZone` (the `timeZone` field on `chatRequestSchema` /
@@ -396,8 +410,9 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 - `tool-budget.test.ts` and `extension-tools.integration.test.ts`: invoke an
   earlier match after partial discovery, retry smaller results after a failed
   reservation, and force an answer on actual overflow or at the status reserve.
-  Verify invalid input can be corrected without failing the turn, remote error
-  text stays private, and Claude requests beyond step four each contain one
+  Verify receipt retention and isolation across reused IDs, invalid input can
+  be corrected without failing the turn, raw exceptions stay private, and
+  Claude requests beyond step four each contain one
   final `cache_control` and preserve signed thinking.
 - `model-messages.test.ts`: incomplete tool parts dropped on replay;
   `output-available` parts replay with results.

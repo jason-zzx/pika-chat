@@ -91,6 +91,7 @@ File-response helpers shared by both file routes live in
 | `tool-fetchPage` whose output fails schema parse | **dropped** (would otherwise leak page bodies) |
 | `reasoning`, `step-start` | dropped |
 | `tool-searchHistory`, `tool-readHistory`, `tool-changeMemory`, `tool-searchKnowledge`, `tool-readKnowledge` | dropped entirely, including source anchors and receipt IDs; no file grants; ordinary selected text is unchanged |
+| `tool-loadSkill`, `tool-readSkillResource`, `tool-searchMcpTools`, `tool-mcpCall` | dropped entirely, including paths, hit counts and [private MCP previews](./mcp-client.md#business-results-and-private-cards); keep ordinary answer text |
 | `data-attachment-omitted` already on a row | kept (re-share / re-export of a forked or imported topic keeps the placeholder; it is a storable part since phase 3) |
 | `file` on assistant row | kept (generated images) |
 | `file` on user row | kept iff `includeAttachments`, else `{ type: "data-attachment-omitted", data: {} }` (no filename/size/ref) |
