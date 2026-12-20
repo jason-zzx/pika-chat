@@ -6,14 +6,20 @@ import { asSchema, type ModelMessage, type ToolResultPart, type ToolSet } from "
 // input allowance for the forced instruction and small status-only results.
 const STATUS_CHARS = 1024;
 const FINAL_DIRECTIVE_CHARS = 384;
-const omitted = { type: "text", value: '{"status":"budget","truncated":true}' } as const;
 const definitionCost = (name: string, definition: unknown) => JSON.stringify({ name, definition }).length;
 
-function omitResults(messages: ModelMessage[], omit: (part: ToolResultPart) => boolean): ModelMessage[] {
+export type ExtensionReceipt = { status: string; reason?: string };
+
+function omitResults(
+  messages: ModelMessage[], omit: (part: ToolResultPart) => boolean, receipts?: ReadonlyMap<string, ExtensionReceipt>,
+): ModelMessage[] {
   return messages.map((message) => message.role !== "tool" ? message : {
     ...message,
-    content: message.content.map((part) => part.type === "tool-result" && omit(part)
-      ? { ...part, output: { ...part.output, ...omitted } } : part),
+    content: message.content.map((part) => {
+      if (part.type !== "tool-result" || !omit(part)) return part;
+      const receipt = receipts?.get(part.toolCallId) ?? { status: "budget" };
+      return { ...part, output: { ...part.output, type: "text" as const, value: JSON.stringify({ ...receipt, truncated: true }) } };
+    }),
   });
 }
 
@@ -22,6 +28,7 @@ function omitResults(messages: ModelMessage[], omit: (part: ToolResultPart) => b
 export function extensionBudget(available: number) {
   const definitions = new Set<string>();
   const omittedWeb = new Set<string>();
+  const receipts = new Map<string, ExtensionReceipt>();
   let reserved = 0;
   let previousLength: number | undefined;
 
@@ -30,9 +37,12 @@ export function extensionBudget(available: number) {
     available -= cost;
     return true;
   }
-  function reserveDefinition(name: string, definition: unknown) {
-    if (definitions.has(name)) return true;
-    if (!debit(definitionCost(name, definition))) return false;
+  function reserveDefinition(name: string, definition: unknown, match?: unknown) {
+    // Search results are recurring message costs. Reserve both atomically so
+    // a match that cannot be returned never consumes a definition slot.
+    const result = match === undefined ? 0 : JSON.stringify(match).length;
+    if (!debit(result + (definitions.has(name) ? 0 : definitionCost(name, definition)))) return false;
+    reserved += result;
     definitions.add(name);
     return true;
   }
@@ -44,6 +54,9 @@ export function extensionBudget(available: number) {
   }
   return {
     spend, reserveDefinition,
+    recordReceipt(toolCallId: string, { status, reason }: ExtensionReceipt) {
+      receipts.set(toolCallId, { status, reason });
+    },
     // Leave the numbered Web card intact. Only its model-facing result is
     // replaced, and only for this step (providers may reuse the call ID).
     reserveWeb(toolCallId: string, output: unknown) {
@@ -80,13 +93,14 @@ export function extensionBudget(available: number) {
           // Never rewrite signed thinking, arguments or call/result pairs to
           // satisfy an estimate. Keep short statuses even if still over budget.
           overBudget = true;
-          added = omitResults(added, ({ output }) => "value" in output && JSON.stringify(output.value).length > 256);
+          added = omitResults(added, ({ output }) => "value" in output && JSON.stringify(output.value).length > 256, receipts);
           cost = JSON.stringify(added).length;
         }
         available -= cost;
         messages = [...messages.slice(0, start), ...added];
       }
       omittedWeb.clear();
+      receipts.clear();
       return { messages, forceAnswer: overBudget || available <= STATUS_CHARS };
     },
   };

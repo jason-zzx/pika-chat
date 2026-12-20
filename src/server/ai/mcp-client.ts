@@ -1,0 +1,88 @@
+import "server-only";
+
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { createMCPClient, type ListToolsResult, type MCPClient } from "@ai-sdk/mcp";
+
+import { PROVIDER_API_FORMATS, type ProviderApiFormat } from "@/lib/provider-format";
+
+export type McpTool = Pick<ListToolsResult["tools"][number], "name" | "description" | "annotations"> & {
+  inputSchema: Record<string, unknown>;
+};
+type McpConnection = { url: string; headers?: Record<string, string> };
+const MAX_BYTES = 4 * 1024 * 1024;
+
+// All three adapters transport JSON Schema. Do not guess vendor-specific
+// restrictions from one relay. MCP function arguments must be objects.
+export function excludedMcpFormats({ inputSchema }: McpTool): readonly ProviderApiFormat[] {
+  return inputSchema.type === "object" ? [] : PROVIDER_API_FORMATS;
+}
+
+// Even with maxRetries: 0, the modern SDK can repeat tools/call on
+// input_required. Scope the transport guard to one explicit call, not the
+// shared client or the arguments (parallel identical requests are legal).
+const currentCall = new AsyncLocalStorage<{ sent: boolean }>();
+export function callMcpTool(client: MCPClient, params: Parameters<MCPClient["callTool"]>[0], dispatch = { sent: false }) {
+  return currentCall.run(dispatch, () => client.callTool(params));
+}
+
+export function connectMcp(connection: McpConnection, signal?: AbortSignal) {
+  return createMCPClient({
+    maxRetries: 0,
+    initializationOptions: { signal, timeout: 10_000 },
+    transport: {
+      type: "http", ...connection, redirect: "error",
+      async fetch(url, init) {
+        if (init?.method === "POST" && typeof init.body === "string" && JSON.parse(init.body).method === "tools/call") {
+          const dispatch = currentCall.getStore();
+          if (!dispatch || dispatch.sent) throw new Error("Untracked or repeated MCP tool request");
+          init.signal?.throwIfAborted();
+          dispatch.sent = true;
+        }
+        const response = await fetch(url, {
+          ...init, cache: "no-store",
+          signal: init?.method === "DELETE" ? AbortSignal.timeout(2_000) : init?.signal,
+        });
+        if (!response.body) return response;
+        let bytes = 0;
+        const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            bytes += chunk.byteLength;
+            if (bytes > MAX_BYTES) throw new Error("MCP response too large");
+            controller.enqueue(chunk);
+          },
+        }));
+        return new Response(body, { status: response.status, headers: response.headers });
+      },
+    },
+  });
+}
+
+/** Never publish a partial page or persist server instructions and metadata. */
+export async function discoverMcp(connection: McpConnection): Promise<McpTool[]> {
+  const signal = AbortSignal.timeout(20_000);
+  const client = await connectMcp(connection, signal);
+  try {
+    const tools = new Map<string, McpTool>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let bytes = 0;
+    for (;;) {
+      const page = await client.listTools({ params: { cursor }, options: { signal } });
+      for (const { name, description, annotations, inputSchema } of page.tools) {
+        const tool = { name, description, annotations, inputSchema };
+        const size = Buffer.byteLength(JSON.stringify(tool));
+        bytes += size;
+        if (!name.trim() || name.length > 256 || /[\p{Cc}\p{Cs}]/u.test(name) || tools.has(name) ||
+          tools.size >= 1000 || size > 128 * 1024 || bytes > MAX_BYTES) throw new Error("Invalid MCP catalog");
+        tools.set(name, tool);
+      }
+      cursor = page.nextCursor;
+      if (cursor === undefined) return [...tools.values()];
+      if (cursors.has(cursor) || cursors.size >= 100) throw new Error("Invalid MCP pagination");
+      cursors.add(cursor);
+    }
+  } finally {
+    await client.close();
+  }
+}

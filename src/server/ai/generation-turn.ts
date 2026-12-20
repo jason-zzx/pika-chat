@@ -43,6 +43,7 @@ import {
 import { requireModelForActor } from "@/server/ai/require-model";
 import { isAbortError } from "@/lib/ai/search/chain";
 import { siteWebExecutor } from "@/server/ai/search/tool";
+import { createMcpTurn } from "@/server/ai/mcp-execution";
 import { skillExtensions } from "@/server/ai/skill-tools";
 import { createStreamFailureTracker } from "@/server/ai/stream-failure";
 import { AppError } from "@/server/errors";
@@ -796,10 +797,16 @@ async function runTextTurn(
     caps,
   );
   const assistantMessageId = row.assistantMessageId;
+  const mcp = resolvedModel && input.mcpGrantIds?.length
+    ? createMcpTurn(actor, input.assistantId, input.mcpGrantIds, row.kind === "regenerate", resolvedModel.handle.apiFormat)
+    : undefined;
   const plan = await planChatTools({
     actor, generationId: row.id, kind: row.kind, input, userMessage,
     contextTokens, routed, historySummary, searchTools, temporary: context.topic.temporary,
-    extensions: input.skillIds?.length ? (budget) => skillExtensions(input, actor, budget) : undefined,
+    extensions: input.skillIds?.length || mcp ? (budget) => ({
+      ...(input.skillIds?.length && skillExtensions(input, actor, budget)),
+      ...mcp?.extensions(budget),
+    }) : undefined,
     onToolsChanged: hooks.onToolsChanged,
   });
   if (!resolvedModel) {
@@ -848,7 +855,11 @@ async function runTextTurn(
   // No UI-message onEnd callback: the SDK otherwise builds another complete
   // message through processUIMessageStream even if we ignore responseMessage.
   // Drain first, then finalize from the runner's sole chunk accumulator.
-  await pump(stream, hooks);
+  try {
+    await pump(stream, hooks);
+  } finally {
+    await mcp?.close();
+  }
   await hooks.finalize({
     outcome: hooks.signal.aborted
       ? "stopped"

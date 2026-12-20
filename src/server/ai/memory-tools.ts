@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  tool, type dynamicTool, type ModelMessage, type toolSearch, type Tool, type ToolExecuteFunction, type ToolExecutionOptions, type ToolSet,
+  tool, type ModelMessage, type toolSearch, type Tool, type ToolExecuteFunction, type ToolExecutionOptions, type ToolSet,
 } from "ai";
 
 import { isWebTool } from "@/lib/ai/search/tool";
@@ -18,7 +18,7 @@ import type { GenerationRow } from "@/server/services/generation.service";
 import { readKnowledge, searchKnowledge } from "@/server/services/knowledge-search.service";
 import { changeMemory } from "@/server/services/memory.service";
 import { buildChatInstructions, type LoadedSkill } from "./instructions";
-import { extensionBudget, type ToolBudget } from "./tool-budget";
+import { extensionBudget, type ExtensionReceipt, type ToolBudget } from "./tool-budget";
 import { privateDefinitions } from "@/lib/ai/private-tools";
 import type { Actor } from "@/server/auth/actor";
 import { readHistory, searchHistory, type HistoryScope } from "@/server/services/history-search.service";
@@ -112,11 +112,15 @@ const KNOWLEDGE_OVERHEAD_CHARS = 2200;
 const EXPLICIT_OVERHEAD_CHARS = 1200;
 const BOTH_WRITES_OVERHEAD_CHARS = 2200;
 
-type ExtensionOutput = { model: unknown };
+export type ExtensionOutput = { model: ExtensionReceipt };
 type ExtensionExecute<Input> = ToolExecuteFunction<Input, ExtensionOutput, Record<string, unknown>>;
 // Each SDK tool owns its input schema. Require an executor and constrain its
 // result without requiring different skill tools to accept the same input.
 type SkillTool = Tool & { execute: ExtensionExecute<never> };
+export type McpTurnTool = McpCallInput & {
+  definition: Tool & { type: "dynamic" };
+  execute: ExtensionExecute<Record<string, unknown>>;
+};
 
 /** Only server-authorized tools for this turn. dynamicTool erases the result
  * type, so keep its typed executor and display names alongside the definition.
@@ -132,10 +136,9 @@ export type TurnExtensions = {
   };
   mcp?: {
     search: ReturnType<typeof toolSearch>;
-    tools: ReadonlyMap<string, McpCallInput & {
-      definition: ReturnType<typeof dynamicTool>;
-      execute: ExtensionExecute<unknown>;
-    }>;
+    tools: ReadonlyMap<string, McpTurnTool>;
+    services?: { name: string; actions: string[] }[];
+    budgetLimited?: boolean;
   };
   text?: string;
   guidance?: string;
@@ -185,55 +188,73 @@ export async function planChatTools(options: {
     ? extensionBudget(available) : undefined;
   const extensions = balance && options.extensions?.(balance);
   const { loadSkill, readSkillResource, loaded, catalog, commitLoads } = extensions?.skills ?? {};
-  let extended = !!(loadSkill || readSkillResource || extensions?.mcp);
+  let mcp = extensions?.mcp;
+  let extended = !!(loadSkill || readSkillResource || mcp);
+  const mcpReadOnly = !!balance && options.kind === "regenerate" && !!(mcp || input.mcpGrantIds?.length);
   let budget = extended || loaded || extensions?.text ? balance : undefined;
   const privateTools = historyTools || knowledgeTools;
-  const regular = { ...base, memories, historyTools, knowledgeTools,
+  const regular = { ...base, memories, historyTools, knowledgeTools, mcpReadOnly,
     writable: allowProactive ? "both" : writable ? "explicit" : false } as const;
   let firstStep = true;
   const tools: ToolSet = Object.fromEntries(web);
   const mcpAliases = new Map<string, McpCallInput>();
-  function register(name: string, definition: Tool, execute: ExtensionExecute<unknown>) {
+  function register<Input>(name: string, definition: Tool, execute: ExtensionExecute<Input>) {
     tools[name] = {
       ...definition,
       // A provider can still emit an undeclared call on the compatibility
       // attempt, whose SDK bindings were prepared before doStream rejected.
-      execute: (input, context) => privateEnabled && !context.abortSignal?.aborted
+      execute: (input: Input, context) => privateEnabled && !context.abortSignal?.aborted
         ? execute(input, context) : { status: "not-executed", model: { status: "not-executed" } },
-      toModelOutput: ({ output }: { output: ExtensionOutput }) => ({ type: "text" as const, value: JSON.stringify(output.model) }),
+      toModelOutput: ({ toolCallId, output }: { toolCallId: string; output: ExtensionOutput }) => {
+        // ai@7 serializes each final result once before the next prepareStep settles and clears this step's receipts.
+        budget?.recordReceipt(toolCallId, output.model);
+        return { type: "text" as const, value: JSON.stringify(output.model) };
+      },
     };
   }
   if (loadSkill) register("loadSkill", loadSkill, loadSkill.execute);
   if (readSkillResource) register("readSkillResource", readSkillResource, readSkillResource.execute);
-  if (extensions?.mcp) {
-    tools.searchMcpTools = extensions.mcp.search;
-    for (const [alias, { serviceName, toolName, definition, execute }] of extensions.mcp.tools) {
+  if (mcp) {
+    tools.searchMcpTools = mcp.search;
+    for (const [alias, { serviceName, toolName, definition, execute }] of mcp.tools) {
       mcpAliases.set(alias, { serviceName, toolName });
       register(alias, { ...definition, deferLoading: true }, execute);
     }
   }
   let instructions = buildChatInstructions(regular);
+  const extendedInstructions = (mcpLimited = false) => buildChatInstructions({
+    ...regular, loadedSkill: loaded, skillCatalog: catalog, skillResources: !!readSkillResource,
+    extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
+    extensionTools: extended ? "available" : undefined, mcpServices: mcp?.services, mcpLimited,
+  });
   if (budget) {
-    const initial = buildChatInstructions({
-      ...regular, loadedSkill: loaded, skillCatalog: catalog, skillResources: !!readSkillResource,
-      extensionText: extensions?.text, extensionGuidance: extensions?.guidance,
-      extensionTools: extended ? "available" : undefined,
-    });
-    if (await budget.includeInitial(initial.length - instructions.length, tools)) {
+    let initial = extendedInstructions();
+    let fits = await budget.includeInitial(initial.length - instructions.length, tools);
+    if (!fits && mcp) {
+      // A large optional server directory must not break ordinary turns or
+      // crowd out an explicitly selected skill. A failed reservation is free.
+      for (const alias of mcpAliases.keys()) delete tools[alias];
+      mcpAliases.clear();
+      delete tools.searchMcpTools;
+      mcp = undefined;
+      extended = !!(loadSkill || readSkillResource);
+      initial = extendedInstructions();
+      fits = !!(extended || loaded || extensions?.text) &&
+        await budget.includeInitial(initial.length - instructions.length, tools);
+    }
+    if (fits) {
       instructions = initial;
-    } else if (catalog?.length) {
-      // The automatic catalog is optional. Keep the ordinary prompt,
-      // step limit and result allowance, including for any Web tools.
+    } else if (loaded || extensions?.text) {
+      throw new AppError("VALIDATION_FAILED", 400, "generation.extensionTooLarge");
+    } else {
       delete tools.loadSkill;
       delete tools.readSkillResource;
       extended = false;
       budget = undefined;
-    } else {
-      throw new AppError("VALIDATION_FAILED", 400, "generation.extensionTooLarge");
     }
   }
   const fallback = buildChatInstructions({
-    ...base, memories, writable: false, loadedSkill: loaded, extensionText: extensions?.text,
+    ...base, memories, writable: false, loadedSkill: loaded, extensionText: extensions?.text, mcpReadOnly,
     extensionTools: extended || loaded ? "unavailable" : undefined,
   });
   let privateEnabled = privateTools || extended;
@@ -293,7 +314,10 @@ export async function planChatTools(options: {
       hasTools: extended, loadedSkill: loaded?.name, aliases: mcpAliases,
       prepare(messages: ModelMessage[]) {
         commitLoads?.();
-        return budget.prepare(messages);
+        return {
+          ...budget.prepare(messages),
+          instructions: mcp?.budgetLimited ? extendedInstructions(true) : undefined,
+        };
       },
     } : undefined,
     prompt: { instructions, fallback, privateTools },

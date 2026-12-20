@@ -6,6 +6,7 @@ import {
   FolderOpenIcon,
   GlobeIcon,
   InfoIcon,
+  PlugIcon,
   SettingsIcon,
   Share2Icon,
   ShieldCheckIcon,
@@ -25,7 +26,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useIsGuest } from "@/hooks/use-is-guest";
 
-type SettingsTabLabelKey = `settingsNav.${"general" | "models" | "account" | "files" | "shares" | "providers" | "search" | "skills" | "users" | "about"}`;
+type SettingsTabLabelKey = `settingsNav.${"general" | "models" | "account" | "files" | "shares" | "providers" | "search" | "skills" | "mcp" | "users" | "about"}`;
 
 type SettingsTab = {
   href: string;
@@ -45,6 +46,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   { href: "/settings/providers", labelKey: "settingsNav.providers", icon: BlocksIcon },
   { href: "/settings/search", labelKey: "settingsNav.search", icon: GlobeIcon },
   { href: "/settings/skills", labelKey: "settingsNav.skills", icon: BookOpenIcon, memberOnly: true },
+  { href: "/settings/mcp", labelKey: "settingsNav.mcp", icon: PlugIcon, memberOnly: true },
   { href: "/settings/users", labelKey: "settingsNav.users", icon: UsersIcon, staffOnly: true },
   { href: "/settings/about", labelKey: "settingsNav.about", icon: InfoIcon },
 ];

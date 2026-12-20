@@ -89,6 +89,7 @@ export type ChatGenerationInput = {
   /** Grants are independent. Missing means disabled, including legacy queued turns. */
   knowledgeEnabled?: boolean;
   /** Nothing is implicitly granted to legacy tasks; explicit choice is turn-local. */
+  mcpGrantIds?: string[];
   skillIds?: string[];
   skillId?: string;
   memorySnapshot?: MemoryEntry[];

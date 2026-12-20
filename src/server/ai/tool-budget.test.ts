@@ -82,6 +82,23 @@ it("forces an answer on an overflowing step even if omitting the result restores
   expect(budget.prepare(step.messages).forceAnswer).toBe(false);
 });
 
+it("falls back to the budget marker when an SDK error reuses a previous step's extension call ID", () => {
+  const budget = extensionBudget(2000);
+  budget.prepare([]);
+  const call = { toolName: "mcp_create_issue", toolCallId: "reused" };
+  const step = (output: ToolResultPart["output"]): ModelMessage[] => [
+    { role: "assistant", content: [{ type: "tool-call", ...call, input: {} }] },
+    { role: "tool", content: [{ type: "tool-result", ...call, output }] },
+  ];
+  const model = { status: "failed", reason: "tool-error" };
+  budget.recordReceipt(call.toolCallId, model);
+  const first = budget.prepare(step({ type: "text", value: JSON.stringify(model) }));
+  expect(first.forceAnswer).toBe(false);
+  const second = budget.prepare([...first.messages, ...step({ type: "error-text", value: "x".repeat(2000) })]);
+  expect(second.forceAnswer).toBe(true);
+  expect(second.messages).toEqual([...first.messages, ...step({ type: "text", value: '{"status":"budget","truncated":true}' })]);
+});
+
 it("keeps signed thinking, complete arguments and the write receipt pair even when the remaining step alone exceeds the estimate", () => {
   const budget = extensionBudget(2000);
   const initial: ModelMessage[] = [{ role: "user", content: "precharged" }];
@@ -107,4 +124,18 @@ it("keeps signed thinking, complete arguments and the write receipt pair even wh
   expect(step.messages).toEqual([...initial, assistant, { ...results, content: [receipt, {
     ...resource, output: { ...resource.output, value: '{"status":"budget","truncated":true}' },
   }] }]);
+});
+
+it("charges a search match on every return but never charges an unreturnable definition", () => {
+  const budget = extensionBudget(3000);
+  const match = { name: "mcp_github_issue", description: "List issues" };
+  const definition = { description: match.description, parameters: { type: "object" } };
+  const before = budget.remaining;
+  expect(budget.reserveDefinition(match.name, definition, { description: "x".repeat(before) })).toBe(false);
+  expect(budget.remaining).toBe(before);
+  expect(budget.reserveDefinition(match.name, definition, match)).toBe(true);
+  const after = budget.remaining;
+  expect(after).toBe(before - JSON.stringify({ name: match.name, definition }).length - JSON.stringify(match).length);
+  expect(budget.reserveDefinition(match.name, definition, match)).toBe(true);
+  expect(budget.remaining).toBe(after - JSON.stringify(match).length);
 });

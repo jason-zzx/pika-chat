@@ -120,6 +120,13 @@
       "when": 1797681797796,
       "tag": "0016_skill_resources",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797700507790,
+      "tag": "0017_mcp_servers",
+      "breakpoints": true
     }
   ]
 }

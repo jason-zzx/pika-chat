@@ -68,7 +68,7 @@ export async function turnStream(options: {
     hasTools: boolean;
     loadedSkill?: string;
     aliases: ReadonlyMap<string, McpCallInput>;
-    prepare: (messages: ModelMessage[]) => { messages: ModelMessage[]; forceAnswer: boolean };
+    prepare: (messages: ModelMessage[]) => { messages: ModelMessage[]; forceAnswer: boolean; instructions?: string };
   };
   toolCallIds?: ReturnType<typeof createToolCallIds>;
   endFirstStep: () => void | Promise<void>;
@@ -131,12 +131,14 @@ export async function turnStream(options: {
         // independently of what the provider still sees or tries to call.
         // Include deferred candidates here: the SDK filters this set BEFORE
         // binding toolSearch. Only discovered definitions reach the provider.
-        const current = privateEnabled ? instructions : fallback;
         // Explicit text still occupies context on a Web-only compatibility
         // attempt, even though its tools and extra steps have been disabled.
         const prepared = options.extension?.prepare(messages);
+        const current = privateEnabled ? prepared?.instructions ?? instructions : fallback;
+        const activeTools = privateEnabled ? names : webNames;
         return {
-          activeTools: privateEnabled ? names : webNames, instructions: current,
+          activeTools: step.lastToolStep(stepNumber) ? activeTools.filter((name) => name !== "searchMcpTools") : activeTools,
+          instructions: current,
           messages: markCacheBreakpoint(prepared?.messages ?? messages),
           ...step.prepareStep({ stepNumber, instructions: current, forceAnswer: prepared?.forceAnswer }),
         };

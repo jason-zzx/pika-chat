@@ -82,6 +82,7 @@ export function toolTurnStepSettings(extended: () => boolean = () => false) {
   let forced = false;
   return {
     stopWhen: () => forced,
+    lastToolStep: (stepNumber: number) => stepNumber >= (extended() ? EXTENSION_TURN_STEP_LIMIT : TOOL_TURN_STEP_LIMIT) - 2,
     prepareStep: ({ stepNumber, instructions, forceAnswer }: {
       stepNumber: number;
       instructions?: Instructions;

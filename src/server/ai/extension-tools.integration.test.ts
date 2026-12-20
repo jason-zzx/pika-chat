@@ -25,7 +25,7 @@ import { createShare, getPublicShare } from "@/server/services/share.service";
 import { drainStream, seedChat, startFakeProvider } from "@/test-utils/generation-harness";
 import { applyChunk, createLiveStreamState, persistableParts, resumePrefixChunks, type ChatChunk } from "./generation-stream";
 import { CITATION_DIRECTIVE } from "./instructions";
-import { planChatTools, type TurnExtensions } from "./memory-tools";
+import { planChatTools, type ExtensionOutput, type TurnExtensions } from "./memory-tools";
 import { describeProviderError } from "./provider-error";
 import { createStreamFailureTracker } from "./stream-failure";
 import type { ToolBudget } from "./tool-budget";
@@ -73,10 +73,10 @@ function extensions(budget: ToolBudget, ranked: [string, string][] = [[alias, "R
     text: "EXPLICIT-TEXT", guidance: "PRIVATE-CATALOG",
     skills: {
       loadSkill: tool({ inputSchema: z.object({}), execute: () => ({
-        status: "success", name: "Weekly", model: { body: "MODEL-skill" },
+        status: "success", name: "Weekly", model: { status: "success", body: "MODEL-skill" },
       }) }),
       readSkillResource: tool({ inputSchema: z.object({}), execute: () => ({
-        status: "success", name: "Weekly", path: "assets/template.txt", model: { body: "MODEL-resource" },
+        status: "success", name: "Weekly", path: "assets/template.txt", model: { status: "success", body: "MODEL-resource" },
       }) }),
     },
     mcp: {
@@ -338,7 +338,7 @@ it("sends SDK input errors back for correction without exposing diagnostics or f
     provider.steps = [[discover], [call(alias, { title: { bad: "RAW-invalid" } }), call("loadSkill")], [invoke]];
     const { parts, failure } = await run({ extensions: (budget) => ({
       mcp: extensions(budget).mcp,
-      skills: { loadSkill: tool({ inputSchema: z.object({}), execute: (): { model: unknown } => {
+      skills: { loadSkill: tool({ inputSchema: z.object({}), execute: (): ExtensionOutput => {
         throw new Error("local executor failure");
       } }) },
     }) });
@@ -446,7 +446,7 @@ it("reserves parallel results synchronously, retains incomplete status, and neve
   const { parts } = await run({ contextTokens: 6_000, extensions: (budget) => ({
     skills: { loadSkill: tool({ inputSchema: z.object({}), execute: async () => {
       await Promise.resolve();
-      const model = { body: "x".repeat(4300) };
+      const model = { status: "success", body: "x".repeat(4300) };
       const accepted = budget.spend(model);
       decisions.push(accepted);
       const status = accepted ? "success" : "budget";
@@ -472,7 +472,7 @@ it("leaves Web results and both prompts unchanged when an automatic skill catalo
   const { plan } = await run({ contextTokens, web: web(snippet), extensions: () => ({
     skills: {
       catalog: [{ name: "Weekly", description: "x".repeat(1_000) }],
-      loadSkill: tool({ inputSchema: z.object({}), execute: () => ({ model: {} }) }),
+      loadSkill: tool({ inputSchema: z.object({}), execute: () => ({ model: { status: "success" } }) }),
     },
   }) });
   expect(plan.prompt).toEqual(ordinary.plan.prompt);
@@ -485,14 +485,14 @@ it("leaves Web results and both prompts unchanged when an automatic skill catalo
 it("reserves parallel Web and extension results on the same balance without losing both results", async () => {
   provider.steps = [[call("searchWeb", { query: "public" }), call("loadSkill")]];
   const snippet = "W".repeat(3500);
-  const body = "X".repeat(3500);
+  const model = { status: "success", body: "X".repeat(3500) };
   await run({ contextTokens: 5000, web: web(snippet), extensions: (budget) => ({
     skills: { loadSkill: tool({ inputSchema: z.object({}), execute: () => ({
-      name: "Weekly", status: "success", model: budget.spend({ body }) ? { body } : { status: "budget", truncated: true },
+      name: "Weekly", status: "success", model: budget.spend(model) ? model : { status: "budget", truncated: true },
     }) }) },
   }) });
   const final = JSON.stringify(provider.calls[1]);
-  expect([snippet, body].filter((value) => final.includes(value))).toHaveLength(1);
+  expect([snippet, model.body].filter((value) => final.includes(value))).toHaveLength(1);
   expect(provider.calls[1]?.messages).toContainEqual(expect.objectContaining({
     role: "tool", content: expect.stringContaining('"truncated":true'),
   }));

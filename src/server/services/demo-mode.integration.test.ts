@@ -223,6 +223,8 @@ describe("demo mode end-to-end integration", () => {
     // R2 routes block guests with 403.
     const { GET: getProviders } = await import("@/app/api/providers/route");
     const { GET: getSkills } = await import("@/app/api/skills/route");
+    const { POST: testMcp } = await import("@/app/api/mcp-servers/test/route");
+    const { POST: saveMcp } = await import("@/app/api/mcp-servers/route");
     const { POST: importSkill } = await import("@/app/api/skills/import/route");
     const { GET: getSearchProviders } = await import(
       "@/app/api/search-providers/route"
@@ -233,13 +235,15 @@ describe("demo mode end-to-end integration", () => {
     for (const [label, fn, path] of [
       ["providers", getProviders, "/api/providers"],
       ["skills", getSkills, "/api/skills"],
+      ["test MCP", testMcp, "/api/mcp-servers/test"],
+      ["save MCP", saveMcp, "/api/mcp-servers"],
       ["import skill", importSkill, "/api/skills/import?mode=confirm"],
       ["search-providers", getSearchProviders, "/api/search-providers"],
       ["2fa qrcode", postQrCode, "/api/account/2fa/qrcode"],
     ] as const) {
       const r = await fn(
         demoRequest(path, {
-          method: label === "2fa qrcode" || label === "import skill" ? "POST" : "GET",
+          method: label === "2fa qrcode" || label === "import skill" || label.endsWith("MCP") ? "POST" : "GET",
           cookie: guest1Cookie,
           ip: "198.51.100.10",
           ...(label === "2fa qrcode" ? { body: { uri: "otpauth://totp/x" } } : {}),
