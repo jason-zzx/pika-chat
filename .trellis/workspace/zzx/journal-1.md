@@ -1975,3 +1975,26 @@ Reviewed the assistant memory system for prompt, category and injection improvem
 ### Status
 
 [OK] **Completed**
+
+
+## Session 76: 生成日志降噪与 MCP 结构化错误诊断
+<!-- trellis-session: v=2 fp=945bb950e017e2df -->
+
+**Date**: 2026-12-20
+**Task**: 生成日志降噪与 MCP 结构化错误诊断
+**Branch**: `main`
+
+### Summary
+
+去除重复生成日志，关联模型、Skills 与 MCP 故障，隔离远端错误原文；私有卡片与本轮模型共享安全诊断码。修正生产错误名和多层 cause 系统码提取，同步规范。精简后通过 45 项定向测试、218 组等价性对比及 8 组 SDK 本地回环验证。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c8f9a0f` | feat(chat): reduce generation log noise and add structured tool diagnostics |
+| `d59c3eb` | docs(trellis): document generation logging and MCP failure diagnostics |
+
+### Status
+
+[OK] **Completed**
