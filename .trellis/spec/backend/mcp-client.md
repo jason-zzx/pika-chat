@@ -109,6 +109,22 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   Identical parallel calls are independent. Never replay a turn after a later model
   refusal. A stop or missing checkpoint cannot prove a write did not happen.
 
+### Failure diagnostics
+
+- Use [structured log fields](./logging-guidelines.md#never-logged) and `durationMs`.
+  `discover()` logs `phase: "discovery"` with `userId` and an existing `serverId`
+  if available. Preserve a local decryption `AppError`; only remote discovery
+  failures become `mcp.connection`.
+- In `createMcpTurn`, cache **both** `mcpConnection()` and `connectMcp()` inside
+  the same promise. Its creator logs `phase: "connection"` once per `generationId`
+  and `serverId`, without a tool name. Skip logging if the creating call's signal
+  was aborted; an SDK timeout alone is not cancellation. Waiters never log again.
+- Log independent failures with `toolName` from the validated catalog entry
+  (`entry.tool.name`), never an alias, description or error payload. A thrown
+  grant check or definition registration is `pre-dispatch` (error); a dispatched
+  request failure is `request` (warn). Normal revocation, cancellation and
+  `isError` business results are not fault logs.
+
 ### Business results and private cards
 
 - For both success and `isError`, choose one source: `structuredContent` → legacy
@@ -131,6 +147,14 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   dispatched arguments and successful results qualify. Never store draft input deltas,
   business error details or raw exceptions. `ExtensionToolCall` renders plain text
   and prompts the owner to verify `unknown` or interrupted calls.
+- `mcpCallCardSchema` and the current model share optional `reason` (`connection`,
+  `request` or `tool-error`), `httpStatus` (400–599) and `rpcCode` (safe integer).
+  `mcpFailure` supplies the same numeric fields to logs. Exclude the SDK's synthetic
+  `-32000` with its premature SSE EOF prefix, not a real remote `-32000`.
+  Never substitute a local `AppError.status` or expose its key on a card.
+- Show diagnostics on expansion only. Localize 401/403/429/5xx hints, prioritizing
+  verification over retry advice for `unknown`. Do not infer missing fields on
+  older cards.
 - Preserve cards per version through resume, checkpoints and server deletion without
   contacting MCP. Exclude cards from model replay, compression, titles, history search,
   sharing and export. Ordinary answer text is not a private card.
@@ -142,7 +166,8 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 | No session / guest / invalid fields | 401 / 403 `auth.guestForbidden` / 400 before network access |
 | Foreign or missing server / assistant | 404 `mcp.notFound` / `assistant.notFound` |
 | Stale catalog revision, unknown tool name or concurrent update during discovery | 409 `mcp.stale` |
-| Discovery fails, including redirect or invalid later page | 502 `mcp.connection`; preserve old catalog and grants |
+| Stored header decryption fails during discovery | Preserve 500 `crypto.decryptFailed`; no remote request |
+| Remote discovery fails, including redirect or invalid later page | 502 `mcp.connection`; preserve old catalog and grants |
 | Grant revoked before dispatch | `not-executed`; no argument preview |
 | Connection or local check throws before dispatch | `failed` / `connection`; no raw diagnostic |
 | MCP `isError: true` | `failed` / `tool-error`; bounded untrusted feedback for this turn only, not a result preview |
@@ -177,8 +202,15 @@ Have the fixture reject protocol violations, not just return well-shaped results
   limits, over-budget receipts and a paginated report with Skills. For HTTP 401/403
   on `tools/call` after initialization, assert one dispatch, `failed` / `request`,
   an arguments-only preview and a successful later read from another service.
+- `mcp-execution.integration.test.ts`: parallel decryption failure → one
+  `crypto.decryptFailed` log, two failed cards, zero requests. Shared initialization
+  failure → one log; stop during initialization → none. A thrown grant check logs
+  `toolName` and `errorName`, not the exception message. HTTP 400 / RPC -32020
+  survives in logs, card and model without protocol text; premature SSE EOF leaves
+  a write `unknown` with no synthetic RPC code in any of the three.
 - `ExtensionToolCall.test.tsx`, `extension-tools.integration.test.ts`: touch expansion,
-  interrupted vs unknown, no private previews in replay or exports.
+  localized hints, old cards, interrupted vs unknown, no private previews in replay
+  or exports.
 
 ## 7. Wrong vs Correct
 

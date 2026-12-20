@@ -24,7 +24,9 @@ structure, and it is invisible to whatever the operator pipes logs into.
 | `debug` | Development detail. Off in production. |
 
 `info` is not a trace channel. One line per request is the ceiling — a
-self-hosted operator tailing logs should be able to read them.
+self-hosted operator tailing logs should be able to read them. Do not log
+normal generation admission or route acceptance. Text/image starts, settled
+resume (204) and persisted replay are `debug` only.
 
 ---
 
@@ -34,7 +36,7 @@ Log objects, not interpolated strings, so fields stay queryable:
 
 ```ts
 // Good
-logger.info({ userId, topicId, model: modelId }, "chat completion started");
+logger.debug({ userId, generationId, topicId, model: modelId }, "generation turn started");
 
 // Bad
 logger.info(`chat for ${userId} on ${topicId}`);
@@ -57,9 +59,20 @@ Never log, at any level, including `debug`:
 - Provider API keys, in plaintext or ciphertext
 - The encryption secret, session tokens, bearer tokens, password hashes
 - **Message content** — user prompts and model completions
-- Full request bodies of chat endpoints
-- Upstream provider error bodies verbatim (they echo the request, which
-  contains both the key and the prompt)
+- Chat request or response bodies, including scrubbed provider error bodies
+- Generation and tool exceptions, messages, stacks, endpoint URLs, tool
+  arguments, results, skill paths or contents
+- Remote error strings, including `message`, `type`, string `code` and `param`.
+  Any field can echo input, even without private context.
+
+For generation and tool failures use `errorLogFields(error)` from
+`src/server/ai/diagnostics.ts`. A local `AppError` contributes only its catalog
+`messageKey` (e.g. `crypto.decryptFailed`), not `code`, `params` or `details`.
+For other `Error` instances use `error.name` from the SDK or runtime, not
+`constructor.name`: production builds minify class names, and `DOMException`
+represents both `TimeoutError` and `AbortError`. Follow the `cause` chain for
+SQLite or Node system `errorCode` only (e.g. `MCPClientError` → `TypeError` →
+`ECONNREFUSED`). Never copy `name` or `code` from a remote payload.
 
 Log *about* a message instead of logging the message: ids, token counts,
 model id, latency, finish reason.
@@ -75,8 +88,17 @@ plan is not passing those objects to the logger in the first place.
 - Request lifecycle: method, path, status, duration, request id, user id.
 - Auth events: login success and failure, invite issued, invite accepted, role
   change. These are what an operator needs after a suspected compromise.
-- Provider calls: provider id, model id, token usage, latency, finish reason,
-  error code. Never the prompt.
+- Provider failures: `describeProviderError` unwraps `RetryError.lastError`
+  and logs once with `operation`, `providerConfigId`, `generationId` (chat/image)
+  or `messageId` (translation), and HTTP `statusCode` (400–599) when available.
+  Keep `streamText.onError` explicitly overridden: its default prints the raw
+  error. Let `createStreamFailureTracker` describe the first fatal error, not
+  recoverable tool errors. In `generation-execution.integration.test.ts` assert
+  one correlated error, no upstream markers and no `console.error` output.
+- Skills: distinguish body and resource reads by operation, using `skillId` and
+  `generationId`. See [MCP diagnostics](./mcp-client.md#failure-diagnostics)
+  for shared failures. Cancellation is not a generation failure; independent
+  persistence failures still need reporting.
 - Admin mutations: who changed which provider config, and whether visibility
   changed. Visibility changes affect every user's spend.
 - Catalog refresh: source, model count, outcome, fallback taken.
