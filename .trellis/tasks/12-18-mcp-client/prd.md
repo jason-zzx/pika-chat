@@ -1,6 +1,6 @@
 # 远程 MCP：授权、动态发现与调用
 
-[父任务](../12-18-assistant-skills-mcp/prd.md) · R2–R4。依赖[扩展工具基础](../12-18-extension-tools/prd.md)，不依赖 Skills。P0 是本任务第一步，不阻塞 Skills。用户一次配置自己的远程服务，助手按任务使用，不需要手写工具定义或逐次审批。
+[父任务](../12-18-assistant-skills-mcp/prd.md) · R2–R4。依赖[扩展工具基础](../archive/2026-12/12-18-extension-tools/prd.md)，不依赖 Skills。用户一次配置个人服务，助手按需使用，无须手写工具定义或逐次审批。
 
 ## 配置与授权
 

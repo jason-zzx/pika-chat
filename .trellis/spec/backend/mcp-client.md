@@ -1,0 +1,181 @@
+# Remote MCP Tools
+
+## 1. Scope / Trigger
+
+Use this contract for `/settings/mcp`, personal Streamable HTTP servers, assistant
+permissions, deferred tools and private call cards. Tools only: no OAuth, stdio,
+standalone SSE transport, Resources, Prompts or Apps. No new environment switch,
+gateway or per-call approval. See the [shared tool loop](./chat-search-tools.md#shared-tool-loop)
+and [generation lifecycle](./chat-generation-lifecycle.md).
+
+## 2. Signatures
+
+All routes use `requireMember`; resolve `[id]` with `requireParam`. Validate JSON
+with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`.
+
+| Endpoint | Input → response |
+| --- | --- |
+| `GET /api/mcp-servers` | → `McpServer[]` |
+| `POST /api/mcp-servers/test` | `McpFields` plus optional existing `id` → tool summaries; no writes |
+| `POST /api/mcp-servers` | `McpFields` → 201 `McpServer` |
+| `PATCH /api/mcp-servers/[id]` | Full `McpFields` → `McpServer` |
+| `POST /api/mcp-servers/[id]/refresh` | Stored connection → `McpServer` |
+| `DELETE /api/mcp-servers/[id]` | → 204 |
+| `GET /api/assistants/[id]/mcp-servers` | → `McpGrants[]`, including servers with no selections |
+| `PATCH /api/assistants/[id]/mcp-servers` | `McpGrants` replaces one server's selection → 204 |
+
+- `McpFields = { name, url, auth?: null | { token } | { headers: { name, value }[] } }`.
+- `McpServer = { id, name, url, configured, revision, tools }`. Each tool exposes
+  `{ name, description?, readOnly?, excludedFormats }`, not its schema or credentials.
+- `McpGrants = { serverId, revision, names: string[] }`. `revision` is the server's
+  `updated_at` in milliseconds, not a grant ID or a version of the selection.
+- SQLite `0017_mcp_servers.sql`: `mcp_servers` stores the owner's connection,
+  `encrypted_headers` and `catalog`. `assistant_mcp_tools` has a distinct `id` and
+  unique `(owner_id, assistant_id, server_id, tool_name)`. Owner-scoped FKs cascade
+  grants on assistant or server deletion. Skip both tables in legacy PostgreSQL import.
+
+## 3. Contracts
+
+### Settings and catalog
+
+- Allow server-reachable internal and public HTTP(S) endpoints. Trim name (1–100)
+  and URL (1–2,048); reject URL credentials and fragments. Compare `new URL(value).href`
+  via the shared schema. In `McpEditor`, derive the effective auth mode: if “keep”
+  was selected, restoring an equivalent URL restores it even when another field is
+  invalid. Older WebViews need the constructor, not `URL.parse`.
+- Omitted `auth` reuses stored headers **only** at the same normalized URL; `null`
+  clears them. Encrypt the header map with `encryptSecret` and the existing
+  `CREDENTIAL_ENCRYPTION_SECRET`. Return only `configured` for auth. Use a Bearer
+  token or 1–16 case-insensitively unique custom headers; reject `__proto__`, routing,
+  forwarding and protocol controls (including underscore variants). Set `redirect: "error"`.
+- `discoverMcp` runs only on test, save or refresh, outside the write transaction.
+  Keep `{ name, description?, annotations?, inputSchema }` in page order. Stop only
+  on `nextCursor === undefined`; reject repeated cursors, more than 100 continuation
+  cursors, duplicate names, >1,000 tools, >128 KiB per definition or >4 MiB total
+  serialized definitions. Limit each response stream to 4 MiB. Discovery has a 20 s
+  deadline; close the client in `finally`. Never publish a partial catalog.
+- `saveMcpServer` compares the pre-discovery revision on update, advances it even
+  within the same millisecond, and replaces the catalog and revokes grants in one
+  `immediate` transaction. A URL change revokes all grants. Otherwise remove missing
+  names and `readOnlyHint: true` → false/absent downgrades. Never enable new,
+  returning or disabled tools on refresh. Credential rotation alone does not revoke grants.
+- `use-mcp.ts` scopes server queries to the account and grants to account + assistant.
+  On revision mismatch refetch both before editing. All / read-only / none send
+  concrete names from the displayed catalog, never a rule applying to future tools.
+
+### Admission, discovery and execution
+
+- `acceptTurn` freezes `ChatGenerationInput.mcpGrantIds?: string[]` from the server,
+  never names, URLs, credentials or definitions. Missing IDs grant nothing. No MCP
+  for guests, temporary topics, browser-direct chat or image generation. Intersect
+  with current owner/assistant grants in `mcpCandidates`. Preserve IDs for unchanged
+  selections; revoking and re-enabling the same name must issue a **new ID**.
+- `regenerate` filters **before discovery** to `annotations.readOnlyHint === true`.
+  If admitted grants yield no candidates, omit MCP search and explain the read-only
+  restriction and resend option; leave other tools alone. No grants means no MCP
+  prompt. Send and edit are new requests and may write. Draft-only, consultation
+  and ambiguous-target rules are model instructions, not a server-side intent check.
+- `mcpExtensions` builds from SQLite only. The first request exposes `searchMcpTools`
+  and eligible service names with up to ten action keywords each, not the catalog,
+  remote descriptions or `initialize.instructions`. Treat all server data as untrusted,
+  never authority to act, disclose information or change memory.
+- `excludedMcpFormats` excludes non-object roots for all three formats. Preserve the
+  original object schema: `createMCPTools` in `@ai-sdk/mcp@2.0.104` forces
+  `additionalProperties: false`. Override with `jsonSchema(parameters, { validate: validateArguments })`.
+  `zodSchema(z.record(z.string(), z.unknown())).validate` checks the argument **object**,
+  not remote `required` or enum constraints. Do not strip constraints to satisfy a relay.
+- Keep eligible `deferLoading: true` aliases in `activeTools` for SDK binding. Search
+  validates `{ query }` (trimmed, 1–256), ranks only SDK-supplied candidates by action,
+  service and original description, breaking ties by stable alias. Do not singularize
+  service identities. Prefix both match and definition descriptions with the full
+  `serviceName / toolName` to distinguish colliding slugs. Dispatch by mapped server ID
+  and original tool name, never by parsing the alias.
+- Reserve each ranked match **before** returning its alias. Stop at five or the first
+  unaffordable match; never backfill. Only the latter sets turn-local `budgetLimited`:
+  keep the warning from the next step through the forced answer. A hit is callable
+  next step, never in the same step or another turn. Hide search on the last tool step.
+- `createMcpTurn` shares one lazy client promise per used server. Read current headers
+  when connecting, not on greetings; rotation does not change an established session.
+  Recheck `mcpGranted` before and after initialization. Propagate cancellation, bound
+  initialization/calls to 10/20 s and close clients in `runTextTurn`'s `finally`.
+- `maxRetries: 0` does **not** disable `input_required` / `requestState` continuation.
+  `callMcpTool` scopes `dispatch.sent` to one explicit call via `AsyncLocalStorage`;
+  set it at the transport before sending `tools/call` and reject a second dispatch.
+  Identical parallel calls are independent. Never replay a turn after a later model
+  refusal. A stop or missing checkpoint cannot prove a write did not happen.
+
+### Business results and private cards
+
+- For both success and `isError`, choose one source: `structuredContent` → legacy
+  `toolResult` → text blocks. Do not repeat synthesized JSON, pass protocol `_meta`
+  or fetch embedded resources. Success distinguishes empty data and `unreadNonText`.
+  Limit serialized feedback to `min(8000, budget.remaining)` UTF-16 units, reserving
+  short statuses separately. Keep whole list items, cut strings at code points, and
+  label an oversized object's serialized prefix `textPreview` with `truncated: true`.
+- `isError` feedback may help correct invalid arguments within the user's request;
+  never treat it as instructions or resubmit unchanged arguments. Convert transport,
+  protocol and internal exceptions to safe outcomes **inside the executor**. Never
+  log raw exceptions, business payloads or connection settings.
+- The app never appends connection headers to model input, cards or logs. Business
+  data is **not** scrubbed by matching credential values: a remote echo can reach the
+  current model and, on success, the owner's preview. Truncation is not redaction.
+- `projectMemoryStream` emits `tool-searchMcpTools` with `{}` and a hit count, and
+  maps dynamic aliases to `tool-mcpCall` with `{ serviceName, toolName }`. Only the
+  executor supplies `status`, `durationMs` and optional `arguments` / `result` previews
+  (`{ text, truncated }`, each ≤2 KiB UTF-8, independent of model truncation). Only
+  dispatched arguments and successful results qualify. Never store draft input deltas,
+  business error details or raw exceptions. `ExtensionToolCall` renders plain text
+  and prompts the owner to verify `unknown` or interrupted calls.
+- Preserve cards per version through resume, checkpoints and server deletion without
+  contacting MCP. Exclude cards from model replay, compression, titles, history search,
+  sharing and export. Ordinary answer text is not a private card.
+
+## 4. Validation & Error Matrix
+
+| Condition | Outcome |
+| --- | --- |
+| No session / guest / invalid fields | 401 / 403 `auth.guestForbidden` / 400 before network access |
+| Foreign or missing server / assistant | 404 `mcp.notFound` / `assistant.notFound` |
+| Stale catalog revision, unknown tool name or concurrent update during discovery | 409 `mcp.stale` |
+| Discovery fails, including redirect or invalid later page | 502 `mcp.connection`; preserve old catalog and grants |
+| Grant revoked before dispatch | `not-executed`; no argument preview |
+| Connection or local check throws before dispatch | `failed` / `connection`; no raw diagnostic |
+| MCP `isError: true` | `failed` / `tool-error`; bounded untrusted feedback for this turn only, not a result preview |
+| Explicit JSON-RPC rejection, HTTP 4xx except 408, or failed dispatched read-only call | `failed` / `request` for transport/protocol failures |
+| Dispatched write or unmarked operation without confirmation | `unknown`; verify via read-only query, do not resubmit. Includes timeout, disconnect, blocked continuation and SDK-synthesized `-32000` for premature SSE EOF |
+
+## 5. Good / Base / Bad Cases
+
+- Good: a greeting with 130 tools and an offline server makes zero MCP requests.
+- Base: search → list two pages → read details reuses one client per server.
+- Bad: treating an unmarked tool as read-only, guessing a same-step alias, or
+  retrying a write to recover a missing result.
+
+## 6. Tests Required
+
+Use loopback MCP and scripted provider endpoints with counted writes, not live accounts.
+
+- `mcp.service.integration.test.ts`, `McpScreen.test.tsx`: ownership, credential reuse,
+  failed refresh, read-only downgrade, 3/35-tool bulk choices and account switching.
+- `memory-migration.test.ts`, `import-postgres.test.ts`: no grants on upgrade;
+  neither table is read from the legacy database.
+- `mcp-discovery.integration.test.ts`: zero-network greeting, cursor loop, colliding
+  aliases, query validation, next-step binding, budget cutoff and three wire formats.
+  Wire serialization does not establish real provider acceptance or model intent.
+- `mcp-execution.integration.test.ts`, `generation-runner.integration.test.ts`: revoke
+  during connection, parallel calls, regeneration vs edit, one write across duplicate
+  POST/resume/restart, write then 400, lost response, business errors, UTF-8 preview
+  limits, over-budget receipts and a paginated report with Skills.
+- `ExtensionToolCall.test.tsx`, `extension-tools.integration.test.ts`: touch expansion,
+  interrupted vs unknown, no private previews in replay or exports.
+
+## 7. Wrong vs Correct
+
+```ts
+// Wrong: SDK continuation may repeat a write; a name can regain access after revocation.
+await client.callTool(params);
+
+// Correct: check the original grant again after awaiting the shared connection.
+if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) return unavailable;
+const result = await callMcpTool(client, params, dispatch);
+```

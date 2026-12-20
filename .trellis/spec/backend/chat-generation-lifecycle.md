@@ -86,6 +86,9 @@ index for queued/running/stopping). `chat_messages` gains nullable
   disabled, `[]` = enabled with no entries), its `memoryRevision` (missing on
   legacy turns, which cannot learn proactively), and `knowledgeEnabled` (only
   `true` grants retrieval; recheck current documents on each read).
+  Freeze [MCP grant IDs](./mcp-client.md#admission-discovery-and-execution)
+  (`mcpGrantIds`), not tool names or credentials. This is an upper bound:
+  revoked and re-created grants cannot authorize a queued or running turn.
   Background execution must not read request-scoped cookies/translations.
 - Assistant sampling settings reach `streamText` as `temperature` / `topP` and
   are not sent when unset. They are not filtered per model: the claude adapter
@@ -152,9 +155,12 @@ index for queued/running/stopping). `chat_messages` gains nullable
   restart. The sweep's fire-and-forget `ensureGenerationRunning` catches and
   logs `errorName` only.
 - `applyChunk` updates one current message, active part IDs and unfinished
-  tool input. `projectMemoryStream` strips raw private results and all arguments
-  except a validated history or knowledge search `query` **before** they reach
-  this accumulator. Finalization uses each receipt's `proactive` flag to restore
+  tool input. `projectMemoryStream` drops private input deltas and projects
+  allowlisted fields **before** they reach this accumulator. History and knowledge
+  search may retain a validated `query`. [MCP cards](./mcp-client.md#business-results-and-private-cards)
+  retain display names and executor-confirmed previews, never model drafts.
+  A missing card after a crash is not permission to repeat a call.
+  Finalization uses each memory receipt's `proactive` flag to restore
   the correct change card, never repeating a tool call.
   Publish live deltas, not repeated full answers. Capture the
   recovery prefix and attach its subscriber synchronously, with no `await`
