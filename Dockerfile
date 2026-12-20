@@ -1,6 +1,6 @@
 FROM docker.io/library/node:22-alpine AS deps
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+RUN corepack enable && corepack prepare pnpm@11.29.1 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm install --frozen-lockfile
@@ -9,7 +9,7 @@ FROM docker.io/library/node:22-alpine AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DOCKER_BUILD=1
-RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+RUN corepack enable && corepack prepare pnpm@11.29.1 --activate
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Next.js evaluates server components at build time to collect page data.

@@ -34,6 +34,8 @@ function loadImage(
     value: fittedHeight,
     configurable: true,
   });
+  // jsdom only recognizes its mouse pointer, not synthetic multi-touch IDs.
+  Object.defineProperty(image.parentElement, "setPointerCapture", { value: vi.fn() });
   fireEvent.load(image);
   return image;
 }

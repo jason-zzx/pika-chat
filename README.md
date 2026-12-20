@@ -17,7 +17,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38bdf8?logo=tailwindcss" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Drizzle_ORM-SQLite-c5f74f?logo=drizzle" alt="Drizzle ORM" />
   <img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker" alt="Docker Ready" />
@@ -139,8 +139,8 @@ Then open **`http://localhost:3000/setup`** to create the first administrator ac
 ### Option 3: Local Development
 
 #### Prerequisites
-- **Node.js**: >= 22
-- **pnpm**: 11.9+
+- **Node.js**: For development and testing, use Node.js 22.22.2+ on the 22.x line, 24.15.0+ on the 24.x line, or 26+.
+- **pnpm**: Use the version pinned in [`package.json`](./package.json). Corepack selects it automatically when enabled.
 
 #### Step-by-Step
 

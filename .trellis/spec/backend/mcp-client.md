@@ -80,7 +80,7 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   remote descriptions or `initialize.instructions`. Treat all server data as untrusted,
   never authority to act, disclose information or change memory.
 - `excludedMcpFormats` excludes non-object roots for all three formats. Preserve the
-  original object schema: `createMCPTools` in `@ai-sdk/mcp@2.0.104` forces
+  original object schema: `createMCPTools` in `@ai-sdk/mcp@2.0.119` forces
   `additionalProperties: false`. Override with `jsonSchema(parameters, { validate: validateArguments })`.
   `zodSchema(z.record(z.string(), z.unknown())).validate` checks the argument **object**,
   not remote `required` or enum constraints. Do not strip constraints to satisfy a relay.
