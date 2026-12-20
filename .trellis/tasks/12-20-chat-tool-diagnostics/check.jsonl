@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"核对日志降噪、关联、去重与禁止记录的字段。"}
+{"file":".trellis/spec/backend/mcp-client.md","reason":"检查协议拒绝、业务反馈、断流和历史卡片。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"核对普通与私有上下文的错误回显保护及工具投影。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"复用现有集成测试与质量检查。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"检查卡片兼容性、交互和文案。"}

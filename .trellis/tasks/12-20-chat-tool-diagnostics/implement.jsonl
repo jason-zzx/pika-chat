@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Pino 日志级别、关联字段与不可记录内容。"}
+{"file":".trellis/spec/backend/mcp-client.md","reason":"保留 MCP 失败语义、私有卡片隔离和写入结果未知提示。"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"区分用户可见错误与服务端日志，保持流式失败一致性。"}
+{"file":".trellis/spec/backend/assistant-memory.md","reason":"核对第 73 行的私有上下文与卡片投影约定；统一收紧日志，不改变用户可见错误规则。"}
+{"file":".trellis/spec/frontend/i18n.md","reason":"展开卡片错误提示的中英文目录约定。"}
