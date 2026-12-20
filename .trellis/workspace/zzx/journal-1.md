@@ -1952,3 +1952,26 @@ Reviewed the assistant memory system for prompt, category and injection improvem
 ### Status
 
 [OK] **Completed**
+
+
+## Session 75: Skills 与远程 MCP：真实模型联调和父任务验收
+<!-- trellis-session: v=2 fp=43fbfe9224d6a75f -->
+
+**Date**: 2026-12-20
+**Task**: Skills 与远程 MCP：真实模型联调和父任务验收
+**Branch**: `main`
+
+### Summary
+
+完成 A1–A12 综合验收：8 项通过，A7、A8 接受分层验证。A4 周报链路通过，Terra 未主动查询详情，撤回无明确收益的通用补查提示；A12 三种格式协议回环通过，真实联调仅覆盖 OpenAI 兼容。保留写入结果未知时请用户核对的提示，补测派发后 HTTP 401/403 明确拒绝不重发且同轮其他服务可用。类型检查、Lint、全量测试（242 文件 / 2,511 例）、standalone 生产构建与浏览器、Edge 依赖检查通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7deb7ac` | fix(mcp): prompt users to verify unconfirmed writes before retrying |
+| `c9aca22` | docs(trellis): record Skills and MCP acceptance results and Terra retest |
+
+### Status
+
+[OK] **Completed**
