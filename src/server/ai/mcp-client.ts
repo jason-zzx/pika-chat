@@ -2,15 +2,33 @@ import "server-only";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { createMCPClient, type ListToolsResult, type MCPClient } from "@ai-sdk/mcp";
+import { createMCPClient, MCPClientError, type ListToolsResult, type MCPClient } from "@ai-sdk/mcp";
 
 import { PROVIDER_API_FORMATS, type ProviderApiFormat } from "@/lib/provider-format";
+import { httpErrorStatus } from "./diagnostics";
 
 export type McpTool = Pick<ListToolsResult["tools"][number], "name" | "description" | "annotations"> & {
   inputSchema: Record<string, unknown>;
 };
 type McpConnection = { url: string; headers?: Record<string, string> };
 const MAX_BYTES = 4 * 1024 * 1024;
+
+export function mcpFailure(error: unknown) {
+  if (!MCPClientError.isInstance(error)) return { rejected: false, codes: {} };
+  const { code: rpcCode, statusCode } = error;
+  // @ai-sdk/mcp 2.0.104 synthesizes a JSON-RPC error on premature SSE EOF.
+  // This is neither a server code nor confirmation that a write was rejected.
+  const lost = rpcCode === -32000 && error.message.startsWith("MCP HTTP Transport Error: SSE stream ended before the response");
+  const httpStatus = httpErrorStatus(statusCode);
+  return {
+    rejected: !lost && (rpcCode !== undefined ||
+      (httpStatus !== undefined && httpStatus < 500 && httpStatus !== 408)),
+    codes: {
+      ...(httpStatus !== undefined && { httpStatus }),
+      ...(!lost && rpcCode !== undefined && { rpcCode }),
+    },
+  };
+}
 
 // All three adapters transport JSON Schema. Do not guess vendor-specific
 // restrictions from one relay. MCP function arguments must be objects.

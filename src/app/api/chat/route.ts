@@ -5,7 +5,6 @@ import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
 import { chatRequestSchema } from "@/lib/schemas/chat";
 import { prepareSendTurn, sendRequestHash } from "@/server/ai/generation-turn";
 import { requireActor } from "@/server/auth/actor";
-import { logger } from "@/server/logger";
 import { admitTurn } from "@/server/services/generation.service";
 
 /**
@@ -44,16 +43,6 @@ export const POST = withErrorHandling(async (request) => {
         actor,
       ),
     actor,
-  );
-
-  logger.info(
-    {
-      userId: actor.userId,
-      generationId: generation.id,
-      topicId: generation.topicId,
-      duplicate,
-    },
-    "chat generation accepted",
   );
 
   return respondWithGeneration({

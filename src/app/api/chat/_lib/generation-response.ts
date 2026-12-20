@@ -96,7 +96,7 @@ function settledResponse(
   if (input.mode === "resume") {
     // The persisted answer is history's job: the client refetches and seeds
     // the canonical view. Replaying it here would race that seed.
-    logger.info(
+    logger.debug(
       { generationId: row.id, status: row.status },
       "generation resume answered 204 (already settled)",
     );
@@ -119,7 +119,7 @@ async function replayTerminal(
           )
         )[0] ?? null)
       : null;
-  logger.info(
+  logger.debug(
     { generationId: row.id, status: row.status, hasMessage: message !== null },
     "generation replayed from persisted state",
   );

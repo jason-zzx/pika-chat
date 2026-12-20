@@ -1,17 +1,19 @@
 import "server-only";
 
-import { MCPClientError, type CallToolResult, type MCPClient } from "@ai-sdk/mcp";
+import type { CallToolResult, MCPClient } from "@ai-sdk/mcp";
 
 import type { ProviderApiFormat } from "@/lib/provider-format";
 import type { Actor } from "@/server/auth/actor";
+import { logger } from "@/server/logger";
 import { mcpCandidates, mcpConnection, mcpGranted } from "@/server/services/mcp.service";
-import { callMcpTool, connectMcp } from "./mcp-client";
+import { errorLogFields } from "./diagnostics";
+import { callMcpTool, connectMcp, mcpFailure } from "./mcp-client";
 import { mcpExtensions, type McpCandidate } from "./mcp-tools";
 import type { ToolBudget } from "./tool-budget";
 import { toolPreview } from "./tool-preview";
 
 const unavailable = { status: "not-executed", model: { status: "not-executed" } };
-const unknown = { status: "unknown", guidance: "Verify with a read-only query first. Do not resubmit. If still unconfirmed, ask the user to check the external service before retrying." };
+const unknownGuidance = "Verify with a read-only query first. Do not resubmit. If still unconfirmed, ask the user to check the external service before retrying.";
 const toolError = { status: "failed", reason: "tool-error" };
 
 /** Never forward _meta, binary content or embedded resources. Structured
@@ -54,32 +56,45 @@ function modelResult(data: unknown, unread: number, budget: ToolBudget, failed: 
   return budget.spend(best) ? best : { ...status, truncated: true };
 }
 
-function isRejection(error: unknown) {
-  if (!MCPClientError.isInstance(error)) return false;
-  // @ai-sdk/mcp 2.0.104 synthesizes a JSON-RPC error on premature SSE EOF.
-  // That is a lost response, not an explicit rejection from the server.
-  if (error.code === -32000 && error.message.startsWith("MCP HTTP Transport Error: SSE stream ended before the response")) return false;
-  return error.code !== undefined || (error.statusCode !== undefined && error.statusCode >= 400 &&
-    error.statusCode < 500 && error.statusCode !== 408);
-}
-
 /** One lazy connection per used server and turn. Concurrent calls share
- * initialization. Authentication is read once per connection, not per turn. */
-export function createMcpTurn(actor: Actor, assistantId: string, grantIds: string[], readOnly: boolean, format: ProviderApiFormat) {
+ * configuration reads (including synchronous failures) and initialization. */
+export function createMcpTurn(
+  actor: Actor, assistantId: string, grantIds: string[], readOnly: boolean, format: ProviderApiFormat, generationId: string,
+) {
   const clients = new Map<string, Promise<MCPClient>>();
+  async function connect(serverId: string, signal?: AbortSignal) {
+    const started = Date.now();
+    let connection;
+    try {
+      connection = mcpConnection(serverId, actor);
+      return await connectMcp(connection, signal);
+    } catch (error) {
+      if (!signal?.aborted) {
+        logger[connection ? "warn" : "error"]({
+          generationId, serverId, phase: "connection", durationMs: Math.max(0, Date.now() - started),
+          ...errorLogFields(error), ...mcpFailure(error).codes,
+        }, "MCP connection failed");
+      }
+      throw error;
+    }
+  }
+
   async function execute(entry: McpCandidate, args: Record<string, unknown>, budget: ToolBudget, signal?: AbortSignal) {
     const started = Date.now();
     const duration = () => Math.max(0, Date.now() - started);
     const dispatch = { sent: false };
     let preview;
+    let awaitingConnection = false;
     try {
       if (!mcpGranted(assistantId, entry, actor)) return unavailable;
       let pending = clients.get(entry.serverId);
       if (!pending) {
-        pending = connectMcp(mcpConnection(entry.serverId, actor), signal);
+        pending = connect(entry.serverId, signal);
         clients.set(entry.serverId, pending);
       }
+      awaitingConnection = true;
       const client = await pending;
+      awaitingConnection = false;
       if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) return unavailable;
       // The SDK stores x-mcp-header bindings per client; restore them without another tools/list.
       client.toolsFromDefinitions({ tools: [entry.tool] });
@@ -88,14 +103,26 @@ export function createMcpTurn(actor: Actor, assistantId: string, grantIds: strin
       const receipt = { durationMs: duration(), arguments: preview };
       const { data, unread } = businessData(result);
       const model = modelResult(data, unread, budget, !!result.isError);
-      if (result.isError) return { ...receipt, status: "failed", model };
+      if (result.isError) return { ...receipt, ...toolError, model };
       return { ...receipt, status: "success", result: toolPreview(data), model };
     } catch (error) {
       // Do not throw: SDK exception handling bypasses toModelOutput. Only a
       // definite protocol/HTTP rejection rules out an unconfirmed write.
-      const model = dispatch.sent && !isRejection(error) && entry.tool.annotations?.readOnlyHint !== true ? unknown
-        : { status: "failed", reason: dispatch.sent ? "request" : "connection" };
-      return { status: model.status, durationMs: duration(), arguments: dispatch.sent ? preview : undefined, model };
+      const { rejected, codes } = mcpFailure(error);
+      const unconfirmed = dispatch.sent && !rejected && entry.tool.annotations?.readOnlyHint !== true;
+      const failure = { status: unconfirmed ? "unknown" : "failed", reason: dispatch.sent ? "request" : "connection", ...codes };
+      const durationMs = duration();
+      // Only a rejection of the shared promise was already handled by connect.
+      if (!awaitingConnection && !signal?.aborted) {
+        logger[dispatch.sent ? "warn" : "error"]({
+          generationId, serverId: entry.serverId, toolName: entry.tool.name, durationMs,
+          phase: dispatch.sent ? "request" : "pre-dispatch", status: failure.status, ...codes, ...errorLogFields(error),
+        }, "MCP tool call failed");
+      }
+      return {
+        ...failure, durationMs, arguments: dispatch.sent ? preview : undefined,
+        model: unconfirmed ? { ...failure, guidance: unknownGuidance } : failure,
+      };
     }
   }
   return {

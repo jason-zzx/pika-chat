@@ -74,7 +74,6 @@ export async function turnStream(options: {
   endFirstStep: () => void | Promise<void>;
   disablePrivate: () => void;
   describeError: (error: unknown) => string;
-  onProviderError?: (error: unknown) => void;
   onPrivateContext?: () => void;
   onContextSent?: () => void;
   onEnd?: UIMessageStreamOnEndCallback<ChatUIMessage>;
@@ -198,7 +197,9 @@ export async function turnStream(options: {
       ...(rawImages ? [openAiCompatibleImagesTransform<ToolSet>(turnSignal)] : []),
       ...(toolsEnabled() ? [stripToolCallMarkupTransform<ToolSet>(toolsEnabled)] : []),
     ],
-    onError: ({ error }) => options.onProviderError?.(error),
+    // Override the SDK's console.error(error). Only the UI stream below
+    // describes fatal errors, leaving recoverable tool errors alone.
+    onError: () => {},
     onChunk: ({ chunk }) => {
       reasoningTimer.onChunk(chunk);
       emitReasoningMetadata?.();

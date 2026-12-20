@@ -4,13 +4,15 @@ import { and, eq, inArray, notInArray } from "drizzle-orm";
 
 import { newId } from "@/lib/id";
 import type { McpFields, McpGrants, McpServer } from "@/lib/schemas/mcp";
-import { discoverMcp, excludedMcpFormats, type McpTool } from "@/server/ai/mcp-client";
+import { errorLogFields } from "@/server/ai/diagnostics";
+import { discoverMcp, excludedMcpFormats, mcpFailure, type McpTool } from "@/server/ai/mcp-client";
 import type { McpCandidate } from "@/server/ai/mcp-tools";
 import type { Actor } from "@/server/auth/actor";
 import { decryptSecret, encryptSecret } from "@/server/crypto";
 import { getDb, type DbExecutor } from "@/server/db/client";
 import { assistants, assistantMcpTools as grants, mcpServers as servers } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
+import { logger } from "@/server/logger";
 
 type ServerRow = typeof servers.$inferSelect;
 const owned = (id: string, actor: Actor) => and(eq(servers.ownerId, actor.userId), eq(servers.id, id));
@@ -49,20 +51,26 @@ function headers(encrypted: string | null): Record<string, string> | undefined {
   return encrypted === null ? undefined : JSON.parse(decryptSecret(encrypted));
 }
 
-async function discover({ url, auth }: McpFields, previous?: ServerRow) {
-  const values = auth === undefined && previous?.url === url ? headers(previous.encryptedHeaders)
-    : !auth ? undefined : "token" in auth ? { Authorization: `Bearer ${auth.token}` }
-    : Object.fromEntries(auth.headers.map(({ name, value }) => [name, value]));
+async function discover({ url, auth }: McpFields, actor: Actor, previous?: ServerRow) {
+  const started = Date.now();
   try {
+    const values = auth === undefined && previous?.url === url ? headers(previous.encryptedHeaders)
+      : !auth ? undefined : "token" in auth ? { Authorization: `Bearer ${auth.token}` }
+      : Object.fromEntries(auth.headers.map(({ name, value }) => [name, value]));
     return { catalog: await discoverMcp({ url, headers: values }), values };
-  } catch {
+  } catch (error) {
+    logger[error instanceof AppError ? "error" : "warn"]({
+      phase: "discovery", userId: actor.userId, serverId: previous?.id, durationMs: Math.max(0, Date.now() - started),
+      ...errorLogFields(error), ...mcpFailure(error).codes,
+    }, "MCP discovery failed");
+    if (error instanceof AppError) throw error;
     throw new AppError("PROVIDER_ERROR", 502, "mcp.connection");
   }
 }
 
 export async function testMcpServer(input: McpFields & { id?: string }, actor: Actor) {
   const previous = input.id ? requireServer(input.id, actor) : undefined;
-  return (await discover(input, previous)).catalog.map(toolSummary);
+  return (await discover(input, actor, previous)).catalog.map(toolSummary);
 }
 
 /** Complete discovery before taking the write lock. A slow refresh cannot
@@ -73,7 +81,7 @@ export async function saveMcpServer(input: McpFields | { id: string; fields?: Mc
     : { previous: undefined, draft: input };
   const fields = previous ? draft ?? { name: previous.name, url: previous.url } : draft;
   const { name, url } = fields;
-  const { catalog, values } = await discover(fields, previous);
+  const { catalog, values } = await discover(fields, actor, previous);
   const encryptedHeaders = values ? encryptSecret(JSON.stringify(values)) : null;
   try {
     return getDb().transaction((tx) => {

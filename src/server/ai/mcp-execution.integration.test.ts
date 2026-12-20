@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 
 import { GET as resume } from "@/app/api/chat/generations/[id]/stream/route";
@@ -8,6 +9,8 @@ import { newId } from "@/lib/id";
 import { isExtensionPart, mcpCallCardSchema } from "@/lib/schemas/extension-tools";
 import { buildShareMessages } from "@/lib/share/content";
 import { authPost, cookiesFrom, jsonRequest, userCredentials } from "@/server/auth/auth-test-helpers";
+import { getDb } from "@/server/db/client";
+import { mcpServers } from "@/server/db/schema";
 import { uploadFile } from "@/server/files/file.service";
 import { logger } from "@/server/logger";
 import { updateAssistant } from "@/server/services/assistant.service";
@@ -25,7 +28,7 @@ import {
   admitPrepared, drainStream, generationRow, resetRunner, resetState, seedChat, startFakeProvider, waitFor,
 } from "@/test-utils/generation-harness";
 import { call, mcpTool, search, startMcpServer } from "@/test-utils/mcp-harness";
-import { checkpointContentOf, ensureGenerationRunning, subscribeToGeneration } from "./generation-runner";
+import { checkpointContentOf, ensureGenerationRunning, stopGenerationById, subscribeToGeneration } from "./generation-runner";
 import { prepareRegenerateTurn, prepareSendTurn } from "./generation-turn";
 
 // The POST subscriber is real; only Next's request-local locale is unavailable in Vitest.
@@ -80,6 +83,12 @@ async function setup(tools = [mcpTool("get_issue", true), mcpTool("create_issue"
       return (await admitPrepared(turn, actor)).generation;
     },
   };
+}
+
+function captureFailures() {
+  const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+  const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+  return { error, warn, get calls() { return [...error.mock.calls, ...warn.mock.calls]; } };
 }
 
 async function finish(turn: GenerationRow, status = "completed") {
@@ -210,6 +219,7 @@ it("intersects current grants with admission; rechecks after connecting, even fo
   select(["create_issue"]);
   const turn = await send();
   select(["get_issue", "create_issue"]);
+  const log = captureFailures();
   remote.onInitialize = () => { select([]); select(["create_issue"]); };
   provider.steps = [[search("issue")], [create, read]];
   await finish(turn);
@@ -220,6 +230,7 @@ it("intersects current grants with admission; rechecks after connecting, even fo
   ]);
   expect(JSON.stringify(await history())).not.toContain("privateTitle");
   expect(remote.calls).toEqual([]);
+  expect(log.calls).toEqual([]);
 });
 
 it.each(["disabled", "deleted", "moved"])('blocks another call after the service is %s, even with an established session', async (action) => {
@@ -278,21 +289,60 @@ it("restores x-mcp-header bindings from the cached tool on a fresh client withou
   expect(JSON.parse(results(2).at(-1) ?? "null")).toMatchObject({ status: "success", data: { tag_name: "v1.2.1" } });
 });
 
-it.each([401, 403])("treats HTTP %i as a rejected write without retrying and reads another service in a later step", async (status) => {
-  const { actor, assistantId, send, history } = await setup([mcpTool("create_issue", false)]);
+it("shares a header decryption failure between parallel calls without connecting or logging per tool", async () => {
+  const { server, send, history } = await setup();
+  getDb().update(mcpServers).set({ encryptedHeaders: "SECRET-invalid" }).where(eq(mcpServers.id, server.id)).run();
+  const log = captureFailures();
+  const turn = await send();
+  provider.steps = [[search("issue")], [create, read]];
+  await finish(turn);
+  expect(log.warn).not.toHaveBeenCalled();
+  expect(log.error).toHaveBeenCalledExactlyOnceWith({
+    generationId: turn.id, serverId: server.id, phase: "connection", durationMs: expect.any(Number), messageKey: "crypto.decryptFailed",
+  }, "MCP connection failed");
+  const model = { status: "failed", reason: "connection" };
+  const card = { ...model, durationMs: expect.any(Number) };
+  expect(results(2).slice(-2).map((output) => JSON.parse(output))).toEqual([model, model]);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart).slice(-2).map((part) => part.output)).toEqual([card, card]);
+  expect(remote.requests).toEqual([]);
+});
+
+it("does not log the shared initialization or either waiting call when the user stops the turn", async () => {
+  const { actor, send } = await setup();
+  const turn = await send();
+  const log = captureFailures();
+  provider.steps = [[search("issue")], [create, read]];
+  remote.onInitialize = () => stopGenerationById(turn.id, actor);
+  await finish(turn, "stopped");
+  expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
+  expect(remote.calls).toEqual([]);
+  expect(log.calls).toEqual([]);
+});
+
+it.each([400, 401, 403])("treats HTTP %i as a rejected write without retrying and reads another service in a later step", async (status) => {
+  const { actor, assistantId, server, send, history } = await setup([mcpTool("create_issue", false)]);
   second.pages = [[mcpTool("get_issue", true)]];
   const mirror = await mcp.saveMcpServer({ name: "Mirror", url: second.url }, actor);
   mcp.setMcpGrants(assistantId, { serverId: mirror.id, revision: mirror.revision, names: ["get_issue"] }, actor);
   const issue = { id: 21, state: "closed" };
   second.respond = () => ({ structuredContent: issue });
   remote.callStatus = status;
+  if (status === 400) remote.callRpcCode = -32020;
   provider.steps = [[search("issue")], [create], [call("mcp_mirror_get_issue", { id: 21 })]];
-  await finish(await send("Create a GitHub issue, then check issue #21 on Mirror."));
+  const log = captureFailures();
+  const turn = await send("Create a GitHub issue, then check issue #21 on Mirror.");
+  const chunks = await finish(turn);
 
   expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
   expect(remote.requests.find(({ method }) => method === "tools/call")?.headers.authorization).toBe("Bearer SECRET-token");
   expect(remote.calls).toEqual([{ name: "create_issue", arguments: args }]);
-  expect(JSON.parse(results(2).at(-1) ?? "null")).toMatchObject({ status: "failed", reason: "request" });
+  const codes = { httpStatus: status, ...(status === 400 && { rpcCode: -32020 }) };
+  expect(log.error).not.toHaveBeenCalled();
+  expect(log.warn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    generationId: turn.id, serverId: server.id, toolName: "create_issue", phase: "request", errorName: "MCPClientError", ...codes,
+  }), "MCP tool call failed");
+  expect(JSON.stringify(log.calls)).not.toMatch(/GitHub|mcp_github|privateProject|privateTitle|127\.0\.0\.1/);
+  expect(JSON.parse(results(2).at(-1) ?? "null")).toEqual({ status: "failed", reason: "request", ...codes });
   expect(second.calls).toEqual([{ name: "get_issue", arguments: { id: 21 } }]);
   expect(JSON.parse(results(3).at(-1) ?? "null")).toMatchObject({ status: "success", data: issue });
   expect(provider.calls).toHaveLength(4);
@@ -300,11 +350,12 @@ it.each([401, 403])("treats HTTP %i as a rejected write without retrying and rea
   const cards = (await history()).at(-1)?.parts.filter(isExtensionPart).filter((p) => p.type === "tool-mcpCall");
   expect(cards).toMatchObject([
     { input: { serviceName: "GitHub", toolName: "create_issue" },
-      output: { status: "failed", arguments: { text: JSON.stringify(args), truncated: false } } },
+      output: { status: "failed", reason: "request", ...codes, arguments: { text: JSON.stringify(args), truncated: false } } },
     { input: { serviceName: "Mirror", toolName: "get_issue" },
       output: { status: "success", result: { text: JSON.stringify(issue) } } },
   ]);
   expect(cards?.[0]?.output).not.toHaveProperty("result");
+  expect(JSON.stringify([chunks, cards, log.calls, provider.calls])).not.toMatch(/SECRET-|PRIVATE-protocol-error/);
 });
 
 it("returns a structured-only business error once but withholds protocol and connection errors without retrying a lost write", async () => {
@@ -315,7 +366,8 @@ it("returns a structured-only business error once but withholds protocol and con
   const offline = await mcp.saveMcpServer({ name: "Mirror", url: second.url }, actor);
   mcp.setMcpGrants(assistantId, { serverId: offline.id, revision: offline.revision, names: ["read_issue"] }, actor);
   second.redirect = remote.url; // Do not follow, even to another configured service.
-  const log = vi.spyOn(logger, "error");
+  const log = captureFailures();
+  remote.callRpcCode = -32000; // A real server code, unlike the SDK's premature SSE EOF.
   remote.respond = ({ name }) => {
     if (name === "create_issue") return null; // disconnected after the server saw the write
     if (name === "edit_issue") return undefined; // JSON-RPC error
@@ -323,12 +375,22 @@ it("returns a structured-only business error once but withholds protocol and con
     return { content: [] };
   };
   provider.steps = [[search("issue")], [create, call("mcp_github_edit_issue"), call("mcp_github_read_issue"),
-    call("mcp_mirror_read_issue", { draft: "SECRET-not-dispatched" }), call("mcp_github_list_issues")]];
-  const chunks = await finish(await send());
+    call("mcp_mirror_read_issue", { draft: "SECRET-not-dispatched" }), call("mcp_mirror_read_issue"), call("mcp_github_list_issues")]];
+  const turn = await send();
+  const chunks = await finish(turn);
+  expect(log.error).not.toHaveBeenCalled();
+  expect(log.warn).toHaveBeenCalledTimes(3);
+  expect(log.warn.mock.calls.map(([fields]) => fields)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ generationId: turn.id, serverId: offline.id, phase: "connection" }),
+    expect.objectContaining({ generationId: turn.id, phase: "request", toolName: "create_issue", status: "unknown" }),
+    expect.objectContaining({ generationId: turn.id, phase: "request", toolName: "edit_issue", rpcCode: -32000 }),
+  ]));
   const cards = (await history()).at(-1)?.parts.filter(isExtensionPart).filter((p) => p.type === "tool-mcpCall");
   expect(cards).toMatchObject([
-    { output: { status: "unknown", arguments: { text: JSON.stringify(args) } } }, { output: { status: "failed" } },
-    { output: { status: "failed" } }, { output: { status: "failed" } }, { output: { status: "success" } },
+    { output: { status: "unknown", reason: "request", arguments: { text: JSON.stringify(args) } } },
+    { output: { status: "failed", reason: "request", rpcCode: -32000 } },
+    { output: { status: "failed", reason: "tool-error" } }, { output: { status: "failed", reason: "connection" } },
+    { output: { status: "failed", reason: "connection" } }, { output: { status: "success" } },
   ]);
   expect(cards?.[0]?.output).not.toHaveProperty("result");
   expect(cards?.[3]?.output).not.toHaveProperty("arguments");
@@ -338,8 +400,9 @@ it("returns a structured-only business error once but withholds protocol and con
   expect(results(2).join()).toContain('"data":{"missing":"privateRepositoryField"}');
   expect(results(2).join().match(/privateRepositoryField/g)).toHaveLength(1);
   expect(results(2).join()).toContain('"reason":"connection"');
-  expect(JSON.stringify([chunks, cards, log.mock.calls, results(2)])).not.toMatch(/SECRET-|PRIVATE-protocol-error/);
-  expect(JSON.stringify([chunks, await history(), log.mock.calls])).not.toContain("privateRepositoryField");
+  expect(results(2).join()).toContain('"rpcCode":-32000');
+  expect(JSON.stringify([chunks, cards, log.calls, results(2)])).not.toMatch(/SECRET-|PRIVATE-protocol-error/);
+  expect(JSON.stringify([chunks, await history(), log.calls])).not.toContain("privateRepositoryField");
   expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
   expect(remote.calls.map((c) => c.name).sort()).toEqual(["create_issue", "edit_issue", "list_issues", "read_issue"]);
   expect(second.calls).toEqual([]);
@@ -347,7 +410,7 @@ it("returns a structured-only business error once but withholds protocol and con
 
 it("bounds isError text and legacy toolResult as untrusted feedback for this turn only, without turning a failure into success", async () => {
   const { send, history } = await setup();
-  const log = vi.spyOn(logger, "error");
+  const log = captureFailures();
   const info = vi.spyOn(logger, "info");
   const feedback = "privateFeedback: project is archived";
   remote.respond = ({ name }) => name === "change_issue"
@@ -377,7 +440,8 @@ it("bounds isError text and legacy toolResult as untrusted feedback for this tur
   expect(cards).toMatchObject([{ output: { status: "failed" } }, { output: { status: "failed" } }, { output: { status: "failed" } }]);
   for (const card of cards ?? []) expect(card.output).not.toHaveProperty("result");
   const shared = [await replayModelMessages(messages), transcriptForSummary(messages), buildShareMessages(messages, { includeAttachments: true })];
-  expect(JSON.stringify([chunks, messages, shared, log.mock.calls, info.mock.calls])).not.toMatch(/SECRET-|privateFeedback/);
+  expect(log.calls).toEqual([]);
+  expect(JSON.stringify([chunks, messages, shared, info.mock.calls])).not.toMatch(/SECRET-|privateFeedback/);
   expect(remote.calls).toHaveLength(3);
 });
 
@@ -437,7 +501,7 @@ it("keeps parallel write outcomes and the no-retry warning on a forced answer af
   expect(results(2).slice(-3).map((output) => JSON.parse(output))).toEqual([
     { status: "success", truncated: true },
     { status: "failed", reason: "tool-error", truncated: true },
-    { status: "unknown", guidance: expect.stringMatching(/Verify.*read-only.*Do not resubmit/) },
+    { status: "unknown", reason: "request", guidance: expect.stringMatching(/Verify.*read-only.*Do not resubmit/) },
   ]);
   expect(remote.calls.map(({ name }) => name).sort()).toEqual(["change_issue", "create_issue", "get_issue"]);
   expect((await history()).at(-1)?.parts.filter(isExtensionPart).slice(-3)).toMatchObject([
@@ -496,20 +560,33 @@ it("treats a Streamable HTTP event stream ending before a write response as unco
   const { send, history } = await setup();
   remote.endCallStream = true;
   provider.steps = write();
-  await finish(await send());
+  const log = captureFailures();
+  const chunks = await finish(await send());
   expect(remote.calls).toHaveLength(1);
+  expect(log.error).not.toHaveBeenCalled();
+  expect(log.warn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    phase: "request", status: "unknown", toolName: "create_issue",
+  }), "MCP tool call failed");
   expect(results(2).join()).toMatch(/unknown.*Verify.*Do not resubmit/);
-  expect((await history()).at(-1)?.parts.filter(isExtensionPart).at(-1)).toMatchObject({
-    output: { status: "unknown", arguments: { text: JSON.stringify(args) } },
-  });
+  const card = (await history()).at(-1)?.parts.filter(isExtensionPart).at(-1);
+  expect(card).toMatchObject({ output: { status: "unknown", reason: "request", arguments: { text: JSON.stringify(args) } } });
+  expect(JSON.stringify([chunks, card, log.calls, results(2)])).not.toMatch(/rpcCode|-32000|SSE stream ended/);
 });
 
 it("returns safe results even if a local permission check throws and never includes undelivered drafts in previews", async () => {
-  const { send, history } = await setup();
+  const { server, send, history } = await setup();
   vi.spyOn(mcp, "mcpGranted").mockImplementation(() => { throw new Error("SECRET-database"); });
   provider.steps = write();
-  const chunks = await finish(await send());
-  expect(results(2).join()).toContain('"status":"failed"');
+  const log = captureFailures();
+  const turn = await send();
+  const chunks = await finish(turn);
+  expect(log.warn).not.toHaveBeenCalled();
+  expect(log.error).toHaveBeenCalledExactlyOnceWith({
+    generationId: turn.id, serverId: server.id, phase: "pre-dispatch", status: "failed",
+    toolName: "create_issue", errorName: "Error", durationMs: expect.any(Number),
+  }, "MCP tool call failed");
+  expect(JSON.stringify(log.calls)).not.toContain("SECRET-database");
+  expect(JSON.parse(results(2).at(-1) ?? "null")).toEqual({ status: "failed", reason: "connection" });
   expect(JSON.stringify([chunks, await history()])).not.toContain("privateProject");
   expect(JSON.stringify([chunks, await history(), provider.calls])).not.toContain("SECRET-");
   expect(remote.requests).toEqual([]);

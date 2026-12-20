@@ -634,6 +634,7 @@ export async function runGenerationTurn(
         prompt: promptMessage ? imagePromptFromParts(promptMessage.parts) : "",
         references,
         topicId,
+        generationId: row.id,
         messageId: row.assistantMessageId ?? "",
         signal: hooks.signal,
       },
@@ -798,13 +799,13 @@ async function runTextTurn(
   );
   const assistantMessageId = row.assistantMessageId;
   const mcp = resolvedModel && input.mcpGrantIds?.length
-    ? createMcpTurn(actor, input.assistantId, input.mcpGrantIds, row.kind === "regenerate", resolvedModel.handle.apiFormat)
+    ? createMcpTurn(actor, input.assistantId, input.mcpGrantIds, row.kind === "regenerate", resolvedModel.handle.apiFormat, row.id)
     : undefined;
   const plan = await planChatTools({
     actor, generationId: row.id, kind: row.kind, input, userMessage,
     contextTokens, routed, historySummary, searchTools, temporary: context.topic.temporary,
     extensions: input.skillIds?.length || mcp ? (budget) => ({
-      ...(input.skillIds?.length && skillExtensions(input, actor, budget)),
+      ...(input.skillIds?.length && skillExtensions(input, actor, budget, row.id)),
       ...mcp?.extensions(budget),
     }) : undefined,
     onToolsChanged: hooks.onToolsChanged,
@@ -827,9 +828,11 @@ async function runTextTurn(
   }
   const { selected, handle } = resolvedModel;
   const failure = createStreamFailureTracker(
-    (error) => handle.describeError(error, plan.hasPrivateContext()), t,
+    (error) => handle.describeError(error, {
+      operation: "chat", generationId: row.id, signal: hooks.signal,
+    }, plan.hasPrivateContext()), t,
   );
-  logger.info(
+  logger.debug(
     {
       userId: actor.userId,
       generationId: row.id,
@@ -846,9 +849,6 @@ async function runTextTurn(
     apiFormat: handle.apiFormat, imageOutput: handle.imageOutput,
     maxOutputTokens: resolvedMaxOutputTokens(selected, actor.isGuest),
     describeError: failure.describe, onContextSent: hooks.onContextSent,
-    onProviderError: (error) => logger.error({
-      topicId, generationId: row.id, errorName: error instanceof Error ? error.name : undefined,
-    }, "streamText failed"),
     images: (signal) => persistChatImages({ actor, modelId: selected.modelId, startedAt: row.createdAt, signal }),
   });
 

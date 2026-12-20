@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 
 import type { ExtensionPart } from "@/lib/schemas/extension-tools";
 import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
+import en from "../../../messages/en.json";
+import zh from "../../../messages/zh-CN.json";
 import ExtensionToolCall from "./ExtensionToolCall";
 
 const input = { serviceName: "Project", toolName: "Issue" };
@@ -31,6 +33,31 @@ it.each(["en", "zh-CN"] as const)("opens and closes private plain-text previews 
   fireEvent.click(button);
   expect(button).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText("Issue #31")).toBeNull();
+});
+
+it.each(["en", "zh-CN"] as const)("shows MCP diagnostics only on expansion, prioritizing unconfirmed writes (%s)", (locale) => {
+  const t = (locale === "en" ? en : zh).Chat.Extension;
+  const show = (output: object) => <ExtensionToolCall streaming={false} part={{ ...call, state: "output-available",
+    output: { status: "failed", durationMs: 42, ...output } }} />;
+  const { rerender } = renderWithIntl(show({ reason: "request", httpStatus: 400, rpcCode: -32020 }), { locale });
+  expect(screen.queryByText(/HTTP 400/)).toBeNull();
+  fireEvent.click(screen.getByRole("button"));
+  expect(screen.getByText(`${t.request} · HTTP 400 · RPC -32020`)).toBeVisible();
+  for (const [httpStatus, hint] of [[401, t.authentication], [403, t.permission], [429, t.rateLimit], [503, t.serverError]] as const) {
+    rerender(wrapWithIntl(show({ reason: "request", httpStatus }), { locale }));
+    expect(screen.getByText(hint)).toBeVisible();
+  }
+  rerender(wrapWithIntl(show({ status: "unknown", reason: "request", httpStatus: 503 }), { locale }));
+  expect(screen.getByText(t.verify)).toBeVisible();
+  expect(screen.getByText("HTTP 503")).toBeVisible();
+  expect(screen.queryByText(t.serverError)).toBeNull();
+  for (const reason of ["connection", "request", "tool-error"] as const) {
+    rerender(wrapWithIntl(show({ reason }), { locale }));
+    expect(screen.getByText(t[reason])).toBeVisible();
+  }
+  rerender(wrapWithIntl(show({}), { locale }));
+  expect(screen.getByText(/42 (ms|毫秒)/)).toBeVisible();
+  expect(screen.queryByText(t["tool-error"])).toBeNull();
 });
 
 it("stops showing progress after interruption and distinguishes unconfirmed, failed and never dispatched calls", () => {

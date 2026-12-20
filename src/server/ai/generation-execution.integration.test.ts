@@ -2047,7 +2047,7 @@ describe("generation execution: assistant memory", () => {
   });
 
   it.each(["enabled", "disabled", "temporary", "knowledge-only", "after-knowledge", "invalid-knowledge", "after-web"])(
-    "redacts provider diagnostics by admitted permission and private follow-up context (%s)", async (mode) => {
+    "excludes provider details from logs and shows them only without private context (%s)", async (mode) => {
       const seed = await seedChat(provider.baseUrl);
       const { assistantId, actor } = seed;
       const memoryEnabled = mode === "enabled" || mode === "temporary";
@@ -2072,8 +2072,13 @@ describe("generation execution: assistant memory", () => {
       await updateAssistant(assistantId, { memoryEnabled: !memoryEnabled }, actor);
       const marker = invalid ? "PRIVATE-invalid" : afterRead ? "PRIVATE-passage" : "UPSTREAM-DIAGNOSTIC";
       const failureCall = afterRead || afterWeb ? 2 : 1;
-      provider.failures.set(failureCall, { status: 400, error: { message: marker, param: "temperature" } });
+      provider.failures.set(failureCall, mode === "disabled" ? {
+        status: 400, echo: "SECRET-body",
+        error: { message: marker, type: "SECRET-type", code: "SECRET-code", param: "SECRET-param" },
+      } : { status: 400, error: { message: marker, param: "temperature" } });
       const log = vi.spyOn(logger, "error");
+      const warn = vi.spyOn(logger, "warn");
+      const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         const entry = await ensureGenerationRunning(generation.id);
         if (!entry || !generation.topicId) throw new Error("missing generation");
@@ -2082,11 +2087,20 @@ describe("generation execution: assistant memory", () => {
         expect(provider.calls).toHaveLength(failureCall);
         if (afterRead) expect(JSON.stringify(provider.calls[1])).toContain(marker);
         expect(reply?.metadata?.outcome).toBe("failed");
-        for (const output of [log.mock.calls, chunks, reply]) {
+        expect(log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          generationId: generation.id, operation: "chat", providerConfigId: "cfg-local", statusCode: 400,
+        }), "provider call failed");
+        expect(warn).not.toHaveBeenCalled();
+        expect(stderr).not.toHaveBeenCalled();
+        expect(JSON.stringify(log.mock.calls)).not.toContain(marker);
+        expect(JSON.stringify(log.mock.calls)).not.toMatch(/SECRET-|responseBody/);
+        for (const output of [chunks, reply]) {
           expect(JSON.stringify(output).includes(marker)).toBe(mode !== "enabled" && !afterRead);
         }
         expect(listMemories(assistantId, actor)).toEqual([]);
       } finally {
+        stderr.mockRestore();
+        warn.mockRestore();
         log.mockRestore();
       }
     },

@@ -586,15 +586,6 @@ async function acceptTurn(
     if (duplicate !== null) {
       return { generation: duplicate, duplicate: true };
     }
-    logger.info(
-      {
-        userId: actor.userId,
-        generationId: row.id,
-        topicId: row.topicId,
-        kind: row.kind,
-      },
-      "generation admitted",
-    );
     return { generation: row, duplicate: false };
   } catch (caught) {
     if (!isUniqueViolation(caught)) {

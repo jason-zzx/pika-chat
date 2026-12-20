@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { APICallError, RetryError, streamText } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createTranslator } from "next-intl";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { logger } from "@/server/logger";
 import { AppError } from "@/server/errors";
@@ -22,6 +22,7 @@ import {
 const t = createTranslator({ locale: "en", messages, namespace: "Errors" });
 
 const SECRETS = { apiKey: "sk-leaked-key", baseUrl: "https://internal.test/v1" };
+const CALL = { operation: "chat", providerConfigId: "local", generationId: "g" } as const;
 
 function apiError(options: {
   statusCode: number;
@@ -39,10 +40,10 @@ function apiError(options: {
 }
 
 /** Silences the expected error log without hiding it from assertions. */
-function captureLog() {
-  const log = vi.spyOn(logger, "error").mockImplementation(() => logger);
-  return { log, restore: () => log.mockRestore() };
-}
+beforeEach(() => {
+  const log = vi.spyOn(logger, "error").mockImplementation(() => {});
+  return () => log.mockRestore();
+});
 
 function verbatimMessage(description: ProviderErrorDescription): string {
   if (description.kind !== "verbatim") {
@@ -90,11 +91,9 @@ describe("scrubSecrets", () => {
         error: { message: "bad request", api_key: "sk-someone-else" },
       }),
     });
-    const captured = captureLog();
-    const message = verbatimMessage(describeProviderError(error, SECRETS));
+    const message = verbatimMessage(describeProviderError(error, SECRETS, CALL));
     expect(message).not.toContain("sk-someone-else");
     expect(message).toContain("[redacted]");
-    captured.restore();
   });
 });
 
@@ -144,8 +143,7 @@ describe("describeProviderError", () => {
       }),
     });
 
-    const captured = captureLog();
-    const described = describeProviderError(error, SECRETS);
+    const described = describeProviderError(error, SECRETS, CALL);
     expect(described.code).toBe("PROVIDER_ERROR");
 
     const message = verbatimMessage(described);
@@ -153,13 +151,12 @@ describe("describeProviderError", () => {
     expect(message).toContain('"code": "invalid_api_key"');
     expect(message).toContain('"type": "authentication_error"');
     expect(message).not.toContain("sk-leaked-key");
-    expect(JSON.stringify(captured.log.mock.calls[0]?.[0])).toContain(
-      "[redacted]",
-    );
-    expect(JSON.stringify(captured.log.mock.calls[0]?.[0])).not.toContain(
-      "sk-leaked-key",
-    );
-    captured.restore();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({
+      ...CALL, statusCode: 401, errorName: "AI_APICallError",
+    }, "provider call failed");
+    const calls = vi.mocked(logger.error).mock.calls;
+    expect(calls[0]?.[0]).not.toHaveProperty("responseBody");
+    expect(JSON.stringify(calls)).not.toMatch(/sk-leaked-key|authentication_error|invalid_api_key/);
   });
 
   it("scrubs a request echo the gateway embedded in the error", () => {
@@ -176,11 +173,9 @@ describe("describeProviderError", () => {
       }),
     });
 
-    const captured = captureLog();
-    const message = verbatimMessage(describeProviderError(error, SECRETS));
+    const message = verbatimMessage(describeProviderError(error, SECRETS, CALL));
     expect(message).not.toContain("sk-leaked-key");
     expect(message).not.toContain("internal.test");
-    captured.restore();
   });
 
   it("maps 429 to RATE_LIMITED and keeps the upstream body", () => {
@@ -188,15 +183,9 @@ describe("describeProviderError", () => {
       statusCode: 429,
       responseBody: JSON.stringify({ error: { message: "quota exceeded" } }),
     });
-    const captured = captureLog();
-    expect(describeProviderError(error, SECRETS)).toMatchObject({
-      code: "RATE_LIMITED",
-      kind: "verbatim",
-    });
-    expect(verbatimMessage(describeProviderError(error, SECRETS))).toContain(
-      "quota exceeded",
-    );
-    captured.restore();
+    const described = describeProviderError(error, SECRETS, CALL);
+    expect(described).toMatchObject({ code: "RATE_LIMITED", kind: "verbatim" });
+    expect(verbatimMessage(described)).toContain("quota exceeded");
   });
 
   it("falls back to the sanitized raw body when there is no error field", () => {
@@ -204,36 +193,30 @@ describe("describeProviderError", () => {
       statusCode: 502,
       responseBody: "<html>502 Bad Gateway</html>",
     });
-    const captured = captureLog();
-    expect(describeProviderError(error, SECRETS)).toEqual({
+    expect(describeProviderError(error, SECRETS, CALL)).toEqual({
       code: "PROVIDER_ERROR",
       kind: "verbatim",
       message: "<html>502 Bad Gateway</html>",
     });
-    captured.restore();
   });
 
   it("falls back to our own key only when the provider said nothing at all", () => {
     const error = apiError({ statusCode: 401 });
-    const captured = captureLog();
-    expect(describeProviderError(error, SECRETS)).toEqual({
+    expect(describeProviderError(error, SECRETS, CALL)).toEqual({
       code: "PROVIDER_ERROR",
       kind: "key",
       messageKey: "provider.credentialsRejected",
     });
-    captured.restore();
   });
 
   it("maps a timeout to our own key without echoing the error object", () => {
-    const error = new Error("aborted");
-    error.name = "TimeoutError";
-    const captured = captureLog();
-    expect(describeProviderError(error, SECRETS)).toEqual({
+    const error = new DOMException("aborted", "TimeoutError");
+    expect(describeProviderError(error, SECRETS, CALL)).toEqual({
       code: "PROVIDER_ERROR",
       kind: "key",
       messageKey: "provider.timedOut",
     });
-    captured.restore();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({ ...CALL, errorName: "TimeoutError" }, "provider call failed");
   });
 
   it("passes our own AppError through with its catalog key", () => {
@@ -241,18 +224,20 @@ describe("describeProviderError", () => {
     // gateway answers 200 with an unparseable body; folding that into
     // "unreachable" misreports a malformed upstream answer as a network
     // failure.
-    const captured = captureLog();
     expect(
       describeProviderError(
         new AppError("PROVIDER_ERROR", 500, "provider.unexpectedResponse"),
         SECRETS,
+        CALL,
       ),
     ).toEqual({
       code: "PROVIDER_ERROR",
       kind: "key",
       messageKey: "provider.unexpectedResponse",
     });
-    captured.restore();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({
+      ...CALL, messageKey: "provider.unexpectedResponse",
+    }, "provider call failed");
   });
 });
 
@@ -320,25 +305,22 @@ describe("describeProviderError given a retried failure", () => {
       errors: [providerError, providerError, providerError],
     });
 
-    const captured = captureLog();
-    const message = verbatimMessage(describeProviderError(wrapped, SECRETS));
+    const message = verbatimMessage(describeProviderError(wrapped, SECRETS, CALL));
     expect(message).toContain("No available channel for model gpt-5.6-luna");
     expect(message).toContain('"code": "model_not_found"');
     expect(message).toContain('"type": "new_api_error"');
-    captured.restore();
   });
 
   it("is unchanged for an error that was never wrapped", () => {
-    const captured = captureLog();
     expect(
       verbatimMessage(
         describeProviderError(
           apiError({ statusCode: 404, responseBody: GATEWAY_BODY }),
           SECRETS,
+          CALL,
         ),
       ),
     ).toContain("No available channel for model gpt-5.6-luna");
-    captured.restore();
   });
 });
 
@@ -381,6 +363,7 @@ describe("describeProviderError against a real retried 503", () => {
       model,
       messages: [{ role: "user", content: "hi" }],
       maxRetries: 1,
+      onError: () => {},
     });
 
     let error: unknown;
@@ -395,12 +378,13 @@ describe("describeProviderError against a real retried 503", () => {
     expect(requests).toBe(2);
 
     // …and the user still gets what the gateway said.
-    const captured = captureLog();
     const message = verbatimMessage(
-      describeProviderError(error, { apiKey: "sk-test", baseUrl: baseURL }),
+      describeProviderError(error, { apiKey: "sk-test", baseUrl: baseURL }, CALL),
     );
     expect(message).toContain("No available channel for model gpt-5.6-luna");
     expect(message).toContain('"code": "model_not_found"');
-    captured.restore();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({
+      ...CALL, statusCode: 503, errorName: "AI_APICallError",
+    }, "provider call failed");
   }, 30_000);
 });

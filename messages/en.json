@@ -369,6 +369,13 @@
       "arguments": "Arguments sent",
       "result": "Result",
       "truncated": "Preview truncated",
+      "connection": "Could not connect to the service",
+      "request": "Tool request failed",
+      "tool-error": "The tool reported an error",
+      "authentication": "Authentication failed. Check the service credentials.",
+      "permission": "Access denied. Check your permissions on the service.",
+      "rateLimit": "Too many requests. Wait before trying again.",
+      "serverError": "The service encountered an error. Try again later.",
       "verify": "Check the external service before trying again. Stopping a reply does not undo an action."
     },
     "Memory": {

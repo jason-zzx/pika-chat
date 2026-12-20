@@ -83,7 +83,7 @@ export async function translateMessage(
     });
     translation = result.text.trim();
   } catch (error) {
-    const description = handle.describeError(error);
+    const description = handle.describeError(error, { operation: "translation", messageId: input.messageId });
     if (description.kind === "key") {
       throw new AppError(
         description.code,

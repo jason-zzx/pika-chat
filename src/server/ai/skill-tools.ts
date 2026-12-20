@@ -7,7 +7,9 @@ import { SKILL_NAME_LIMIT, SKILL_PATH_LIMIT } from "@/lib/schemas/skill";
 import type { Actor } from "@/server/auth/actor";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
+import { logger } from "@/server/logger";
 import { readBoundSkill, readBoundSkillResource, skillCatalog } from "@/server/services/skill.service";
+import { errorLogFields } from "./diagnostics";
 import type { TurnExtensions } from "./memory-tools";
 import type { ToolBudget } from "./tool-budget";
 
@@ -17,7 +19,7 @@ const limited = { status: "budget", model: { status: "budget" } };
 type Grant = { id: string; name: string; paths: string[] };
 
 /** A name is a turn-local handle, not a lookup across the user's library. */
-export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget: ToolBudget): TurnExtensions {
+export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget: ToolBudget, generationId: string): TurnExtensions {
   const { assistantId, skillId } = input;
   const grants = new Map<string, Grant>();
   const readSkillResource = tool({
@@ -33,7 +35,8 @@ export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget
         if (!resource) return unavailable;
         const model = { status: "success", name, ...resource };
         return budget.spend(model) ? { ...card, status: "success", model } : { ...card, ...limited };
-      } catch {
+      } catch (error) {
+        logger.error({ generationId, skillId: grant.id, ...errorLogFields(error) }, "skill resource read failed");
         return { ...card, status: "failed", model: { status: "failed" } };
       }
     },
@@ -73,7 +76,8 @@ export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget
             if (!budget.spend(model)) return { name: skill.name, ...limited };
             if (skill.resources) pending.set(entry.name, { id: entry.id, name: skill.name, paths: skill.resources });
             return { name: skill.name, status: "success", model };
-          } catch {
+          } catch (error) {
+            logger.error({ generationId, skillId: entry.id, ...errorLogFields(error) }, "skill body read failed");
             return { name: entry.name, status: "failed", model: { status: "failed" } };
           }
         },
