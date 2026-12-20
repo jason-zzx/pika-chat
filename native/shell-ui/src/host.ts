@@ -1,8 +1,9 @@
 export type Server = { id: string; name: string; url: string };
 
+export type ServerFailure = "unreachable" | "not-pika" | "lan-denied";
 export type ServerCheck =
   | { ok: true; version: string | null }
-  | { ok: false; reason: "unreachable" | "not-pika" };
+  | { ok: false; reason: ServerFailure };
 
 // The last connected server's theme preference (its `pika_theme` cookie). Hosts apply it to shell-ui
 // pages before their first frame (`.dark` + `data-theme`).
@@ -42,7 +43,8 @@ export interface PikaShell {
   listServers(): Promise<{ servers: Server[]; lastServerId: string | null; activeServerId: string | null }>;
   saveServer(input: { id?: string; name: string; url: string }): Promise<Server>;
   removeServer(id: string): Promise<void>;
-  checkServer(url: string): Promise<ServerCheck>;
+  checkServer(url: string, isCurrent: () => boolean): Promise<ServerCheck | null>;
+  openAppSettings?(): Promise<void>;
   connect(id: string): Promise<void>;
   returnToServer(): Promise<void>;
   setCanGoBack?(canGoBack: boolean): void;

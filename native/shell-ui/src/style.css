@@ -240,6 +240,15 @@ h1 {
   justify-content: flex-end;
 }
 
+.permission-actions {
+  flex-wrap: wrap;
+}
+
+.message .btn {
+  margin-top: 8px;
+  color: var(--foreground);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

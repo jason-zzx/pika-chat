@@ -5,6 +5,7 @@ const config: CapacitorConfig = {
   appName: "Pika Chat",
   webDir: "dist",
   plugins: {
+    CapacitorCookies: { disabled: true },
     SystemBars: {
       insetsHandling: "native",
       initialViewportFitValueHint: "cover",

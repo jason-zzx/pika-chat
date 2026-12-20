@@ -193,10 +193,12 @@ v1.0.0 前的版本使用 PostgreSQL 存储数据。首次启动本版本时，�
 
 ## Android 应用
 
-Android 客户端用于连接一个或多个已部署的 Pika Chat 服务器，支持状态栏主题色同步、键盘高度自适应与系统返回手势。应用不内置服务端，需连接远程服务器使用。
+Android 客户端要求 Android 8.0 或更高版本，用于连接一个或多个已部署的 Pika Chat 服务器，支持状态栏主题色同步、键盘高度自适应与系统返回手势。应用不内置服务端，需连接远程服务器使用。
 
 - **安装**：前往 [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases) 下载 `Pika-Chat-<版本>.apk` 并安装。
 - **多服务器切换**：可添加多个 Pika Chat 服务器并随时切换，各服务器登录会话相互独立。
+
+在 Android 17 及以上版本中，连接局域网服务器时请允许访问**附近的设备**。连接公网服务器不需要此权限。
 
 开发 Android 应用：见 [`native/mobile/README.md`](native/mobile/README.md)。
 
@@ -297,7 +299,7 @@ Pika Chat 通过根目录 `.env` 文件或容器环境进行配置：
 - **导出与分享**：`jszip`、`modern-screenshot`、`qrcode`
 - **对象存储适配**：`@aws-sdk/client-s3`、`@aws-sdk/s3-presigned-post`、`@aws-sdk/s3-request-presigner`
 - **国际化引擎**：[next-intl](https://next-intl.dev/)
-- **桌面与移动客户端**：[Electron](https://www.electronjs.org/)（集成 `electron-updater`）、[Capacitor 8](https://capacitorjs.com/)（Android）
+- **桌面与移动客户端**：[Electron](https://www.electronjs.org/)（集成 `electron-updater`）、[Capacitor 9](https://capacitorjs.com/)（Android）
 - **测试框架**：[Vitest](https://vitest.dev/)、React Testing Library、`:memory:` SQLite 集成测试套件
 
 ---

@@ -1,5 +1,5 @@
 import "./style.css";
-import type { DesktopThemeColors, PikaShell, Server } from "./host";
+import type { DesktopThemeColors, PikaShell, Server, ServerFailure } from "./host";
 import { t } from "./i18n";
 import {
   LOCAL_SERVER_ID,
@@ -488,6 +488,12 @@ async function mountShellPages() {
     );
   }
 
+  const errorKey = { unreachable: "unreachable", "not-pika": "notPika", "lan-denied": "lanDenied" } as const;
+
+  function appSettingsButton() {
+    return button(t("openAppSettings"), () => void host.openAppSettings?.());
+  }
+
   function renderForm(run: number, server?: Server, allowCancel = true) {
     let warned = false;
     const nameInput = el("input", { id: "name", value: server?.name ?? "", autocomplete: "off" });
@@ -530,12 +536,17 @@ async function mountShellPages() {
       }
       if (!warned) {
         submit.disabled = true;
-        const check = await host.checkServer(url);
-        if (run !== navigation) return;
+        const check = await host.checkServer(url, () => run === navigation && url === normalizeServerUrl(urlInput.value));
         submit.disabled = false;
+        if (!check || run !== navigation) return;
         if (!check.ok) {
+          if (check.reason === "lan-denied") {
+            message.replaceChildren(t("lanDeniedBody"), el("br"), appSettingsButton());
+            submit.textContent = t("retry");
+            return;
+          }
           warned = true;
-          message.textContent = check.reason === "unreachable" ? t("unreachableTitle") : t("notPikaTitle");
+          message.textContent = t(`${errorKey[check.reason]}Title`);
           submit.textContent = t("saveAnyway");
           return;
         }
@@ -557,8 +568,8 @@ async function mountShellPages() {
         button(t("cancel"), cancelOrBack, "ghost", true),
       ),
     );
-    const check = await host.checkServer(server.url);
-    if (run !== navigation) return;
+    const check = await host.checkServer(server.url, () => run === navigation);
+    if (!check || run !== navigation) return;
     if (!check.ok) {
       replaceAndRender({ kind: "error", serverId: server.id, reason: check.reason });
       return;
@@ -596,17 +607,15 @@ async function mountShellPages() {
     );
   }
 
-  function renderRemoteError(server: Server, reason: "unreachable" | "not-pika", detail?: string) {
-    const unreachable = reason === "unreachable";
+  function renderRemoteError(server: Server, reason: ServerFailure, detail?: string) {
+    const key = errorKey[reason];
     render(
-      heading(
-        unreachable ? t("unreachableTitle") : t("notPikaTitle"),
-        detail || (unreachable ? t("unreachableBody") : t("notPikaBody")),
-      ),
+      heading(t(`${key}Title`), detail || t(`${key}Body`)),
       el(
         "div",
-        { className: "actions" },
+        { className: reason === "lan-denied" ? "actions permission-actions" : "actions" },
         button(t("retry"), () => replaceAndRender({ kind: "connecting", serverId: server.id }), "primary", true),
+        ...(reason === "lan-denied" ? [appSettingsButton()] : []),
         button(t("back"), () => resetAndRender({ kind: "list" })),
       ),
     );

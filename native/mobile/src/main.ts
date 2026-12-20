@@ -1,11 +1,14 @@
-import { CapacitorHttp, registerPlugin } from "@capacitor/core";
+import { CapacitorHttp, registerPlugin, type PermissionState } from "@capacitor/core";
 import type { PikaShell, Server } from "@pika/shell-ui/host";
-import { classifyHealth, normalizeServerUrl } from "@pika/shell-ui/servers";
+import { classifyHealth } from "@pika/shell-ui/servers";
 
 interface PikaHostPlugin {
   listServers(): Promise<{ servers: Server[]; lastServerId: string | null; activeServerId: string | null }>;
   saveServer(input: { id?: string; name: string; url: string }): Promise<Server>;
   removeServer(input: { id: string }): Promise<void>;
+  needsLanPermission(input: { host: string }): Promise<{ required: boolean }>;
+  requestPermissions(input: { permissions: ["lan"] }): Promise<{ lan: PermissionState }>;
+  openAppSettings(): Promise<void>;
   connect(input: { id: string }): Promise<void>;
   returnToServer(): Promise<void>;
   setCanGoBack(input: { canGoBack: boolean }): Promise<void>;
@@ -29,12 +32,17 @@ window.pikaShell = {
   listServers: () => PikaHost.listServers(),
   saveServer: (input) => PikaHost.saveServer(input),
   removeServer: (id) => PikaHost.removeServer({ id }),
-  checkServer: async (raw) => {
-    const url = normalizeServerUrl(raw);
-    if (!url) throw new Error("invalid url");
+  checkServer: async (raw, isCurrent) => {
     try {
+      const url = new URL(raw);
+      const { required } = await PikaHost.needsLanPermission({ host: url.hostname });
+      if (!isCurrent()) return null;
+      if (required) {
+        const { lan } = await PikaHost.requestPermissions({ permissions: ["lan"] });
+        if (lan !== "granted") return { ok: false, reason: "lan-denied" };
+      }
       const res = await CapacitorHttp.get({
-        url: `${url}/api/health`,
+        url: `${url.origin}/api/health`,
         connectTimeout: 5000,
         readTimeout: 5000,
       });
@@ -43,6 +51,7 @@ window.pikaShell = {
       return { ok: false, reason: "unreachable" };
     }
   },
+  openAppSettings: () => PikaHost.openAppSettings(),
   connect: (id) => PikaHost.connect({ id }),
   returnToServer: () => PikaHost.returnToServer(),
   setCanGoBack: (canGoBack) => {
