@@ -3,6 +3,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { errorsTranslatorFor } from "@/i18n/server-translator";
 import {
   checkpointContentOf,
   ensureGenerationRunning,
@@ -17,7 +18,7 @@ import {
   createLiveStreamState,
   type ChatChunk,
 } from "@/server/ai/generation-stream";
-import { prepareRegenerateTurn, prepareSendTurn } from "@/server/ai/generation-turn";
+import { prepareRegenerateTurn, prepareSendTurn, runGenerationTurn } from "@/server/ai/generation-turn";
 import { getLiveGeneration } from "@/server/ai/generation-registry";
 import { getDb } from "@/server/db/client";
 import { chatGenerations, chatMessages, files, topics } from "@/server/db/schema";
@@ -30,6 +31,7 @@ import {
   claimGeneration,
   markGenerationStopping,
 } from "@/server/services/generation.service";
+import { saveMcpServer, setMcpGrants } from "@/server/services/mcp.service";
 import {
   listTopicMessages,
   writeAssistantTurnRow,
@@ -47,6 +49,7 @@ import {
   startFakeProvider,
   waitFor,
 } from "@/test-utils/generation-harness";
+import { call, mcpTool, search, startMcpServer } from "@/test-utils/mcp-harness";
 
 /**
  * Real executor behaviour (chat task §3/§5/R8/R9).
@@ -296,19 +299,35 @@ describe("generation executor", () => {
     await waitFor(() => provider.aborted === 1);
   });
 
-  it("boots once, closes leftover turns before accepting work and picks up queued rows", async () => {
+  it("boots once, closes leftover turns before accepting work and picks up queued rows", async ({ onTestFinished }) => {
     const { actor, assistantId, topicId } = await seedChat(provider.baseUrl);
+    const remote = await startMcpServer();
+    onTestFinished(() => { remote.close(); });
+    remote.pages = [[mcpTool("create", false)]];
+    const server = await saveMcpServer({ name: "Issues", url: remote.url }, actor);
+    setMcpGrants(assistantId, { serverId: server.id, revision: server.revision, names: ["create"] }, actor);
     // A turn the previous process claimed and never finished.
     const { generation: leftover } = await admitPrepared(
       preparedTurn({ assistantId, topicId, userMessageId: "u-leftover" }),
       actor,
     );
-    await claimGeneration(leftover.id);
-    await checkpointGeneration({
-      topicId,
-      messageId: leftover.assistantMessageId!,
-      parts: [{ type: "text", text: "saved before crash" }],
+    const claimed = await claimGeneration(leftover.id);
+    if (!claimed?.assistantMessageId) throw new Error("missing running generation");
+    const state = createLiveStreamState({
+      generationId: claimed.id, topicId, userId: actor.userId, assistantMessageId: claimed.assistantMessageId,
     });
+    provider.steps = [[search("create")], [call("mcp_issues_create", { title: "demo" })]];
+    provider.deltas = ["saved before crash"];
+    await runGenerationTurn(claimed, {
+      signal: new AbortController().signal, t: await errorsTranslatorFor("en"),
+      onContextSent() {}, onChunk: (chunk) => applyChunk(state, chunk),
+      // Simulate process loss after a real write, before the terminal commit.
+      async finalize() {},
+    });
+    expect(remote.calls).toHaveLength(1);
+    const checkpoint = checkpointContentOf(state, true);
+    await checkpointGeneration({ topicId, messageId: claimed.assistantMessageId, ...checkpoint });
+    provider.reset();
     // One topic may only have one active turn, so each case gets its own.
     const stoppingTopic = await createTopicForChat({ assistantId }, actor, "New topic");
     const { generation: stopping } = await admitPrepared(
@@ -335,7 +354,9 @@ describe("generation executor", () => {
     const recoveredAnswer = (await listTopicMessages({ topicId }, actor)).find(
       (message) => message.id === leftover.assistantMessageId,
     );
-    expect(recoveredAnswer?.parts).toEqual([{ type: "text", text: "saved before crash" }]);
+    expect(recoveredAnswer?.parts).toEqual(checkpoint.parts);
+    expect(recoveredAnswer?.parts).toContainEqual({ type: "text", text: "saved before crash" });
+    expect(recoveredAnswer?.parts).toContainEqual(expect.objectContaining({ type: "tool-mcpCall", state: "output-available" }));
     expect(recoveredAnswer?.metadata?.outcome).toBe("failed");
     expect(recoveredAnswer?.metadata?.errorMessage).toContain("interrupted");
     expect((await generationRow(stopping.id))?.status).toBe("stopped");
@@ -349,6 +370,7 @@ describe("generation executor", () => {
     // provider was called exactly once (for the queued turn, not the leftover).
     await waitFor(async () => (await generationRow(queued.id))?.status === "completed");
     expect(provider.calls).toHaveLength(1);
+    expect(remote.calls).toHaveLength(1);
   });
 
   it("settles a stop that races the claim without leaving a live turn", async () => {

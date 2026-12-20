@@ -360,6 +360,19 @@ export async function startFakeProvider() {
               },
             }),
           );
+          const calls = provider.steps.shift() ?? [];
+          if (calls.length) {
+            for (const [index, call] of calls.entries()) {
+              response.write(event("content_block_start", { index, content_block: {
+                type: "tool_use", id: call.id ?? `call-${index}`, name: call.name, input: {},
+              } }));
+              response.write(event("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: call.arguments } }));
+              response.write(event("content_block_stop", { index }));
+            }
+            response.write(event("message_delta", { delta: { stop_reason: "tool_use" }, usage: { output_tokens: 7 } }));
+            response.end(event("message_stop", {}));
+            return;
+          }
           response.write(
             event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
           );
@@ -388,6 +401,11 @@ export async function startFakeProvider() {
                 ? { usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 7, totalTokenCount: 12 } }
                 : {}),
             })}\n\n`;
+          const calls = provider.steps.shift() ?? [];
+          if (calls.length) {
+            response.end(event(calls.map((call) => ({ functionCall: { name: call.name, args: JSON.parse(call.arguments) } })), "STOP"));
+            return;
+          }
           for (const part of provider.googleParts) {
             response.write(event([part]));
           }

@@ -23,6 +23,7 @@ import {
   topics,
   type ChatGenerationInput,
 } from "@/server/db/schema";
+import { enabledMcpGrants } from "@/server/services/mcp.service";
 import { enabledSkillIds } from "@/server/services/skill.service";
 import { hasKnowledge } from "@/server/services/knowledge.service";
 import { memorySnapshot, withCommittedChanges } from "@/server/services/memory.service";
@@ -495,6 +496,8 @@ async function acceptTurn(
             throw new AppError("NOT_FOUND", 404, "skill.unavailable");
           }
           if (ids.length) input.skillIds = ids;
+          const grants = enabledMcpGrants(tx, prepared.assistantId, actor);
+          if (grants.length) input.mcpGrantIds = grants;
           if (prepared.skillId) input.skillId = prepared.skillId;
         } else if (prepared.skillId) {
           throw new AppError("FORBIDDEN", 403, "skill.unsupported");

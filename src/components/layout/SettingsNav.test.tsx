@@ -109,6 +109,7 @@ describe("SettingsNav", () => {
     expect(screen.getByRole("link", { name: "Files" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Account" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "MCP servers" })).toBeNull();
     expect(screen.getByRole("link", { name: "Providers" })).toHaveAttribute("href", "/settings/providers");
     expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/settings/search");
     expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
@@ -116,6 +117,7 @@ describe("SettingsNav", () => {
 
   it("hides the account tab in local mode", () => {
     renderNav(false, true);
+    expect(screen.getByRole("link", { name: "MCP servers" })).toHaveAttribute("href", "/settings/mcp");
     expect(screen.getByRole("link", { name: "General" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Providers" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About" })).toBeInTheDocument();

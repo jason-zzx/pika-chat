@@ -181,7 +181,7 @@ describe("table coverage", () => {
           (name) =>
             !name.startsWith("message_search") && !name.startsWith("knowledge_search") &&
             !name.startsWith("assistant_knowledge_") &&
-            !["message_file_refs", "postgres_import", "shares", "share_file_refs", "assistant_memories", "assistant_memory_changes", "skills", "assistant_skills", "skill_resources"].includes(name),
+            !["message_file_refs", "postgres_import", "shares", "share_file_refs", "assistant_memories", "assistant_memory_changes", "skills", "assistant_skills", "skill_resources", "mcp_servers", "assistant_mcp_tools"].includes(name),
         )
         .sort(),
     );
