@@ -142,7 +142,7 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 | Connection or local check throws before dispatch | `failed` / `connection`; no raw diagnostic |
 | MCP `isError: true` | `failed` / `tool-error`; bounded untrusted feedback for this turn only, not a result preview |
 | Explicit JSON-RPC rejection, HTTP 4xx except 408, or failed dispatched read-only call | `failed` / `request` for transport/protocol failures |
-| Dispatched write or unmarked operation without confirmation | `unknown`; verify via read-only query, do not resubmit. Includes timeout, disconnect, blocked continuation and SDK-synthesized `-32000` for premature SSE EOF |
+| Dispatched write or unmarked operation without confirmation | `unknown`; verify via a read-only query and do not resubmit. If still unconfirmed, ask the user to check the external service before retrying. Includes timeout, disconnect, blocked continuation and SDK-synthesized `-32000` for premature SSE EOF |
 
 ## 5. Good / Base / Bad Cases
 
@@ -165,7 +165,9 @@ Use loopback MCP and scripted provider endpoints with counted writes, not live a
 - `mcp-execution.integration.test.ts`, `generation-runner.integration.test.ts`: revoke
   during connection, parallel calls, regeneration vs edit, one write across duplicate
   POST/resume/restart, write then 400, lost response, business errors, UTF-8 preview
-  limits, over-budget receipts and a paginated report with Skills.
+  limits, over-budget receipts and a paginated report with Skills. For HTTP 401/403
+  on `tools/call` after initialization, assert one dispatch, `failed` / `request`,
+  an arguments-only preview and a successful later read from another service.
 - `ExtensionToolCall.test.tsx`, `extension-tools.integration.test.ts`: touch expansion,
   interrupted vs unknown, no private previews in replay or exports.
 
