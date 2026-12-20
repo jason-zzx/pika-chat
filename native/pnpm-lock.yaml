@@ -39,15 +39,15 @@ importers:
   mobile:
     dependencies:
       '@capacitor/android':
-        specifier: 8.7.1
-        version: 8.7.1(@capacitor/core@8.7.1)
+        specifier: 9.2.0
+        version: 9.2.0(@capacitor/core@9.2.0)
       '@capacitor/core':
-        specifier: 8.7.1
-        version: 8.7.1
+        specifier: 9.2.0
+        version: 9.2.0
     devDependencies:
       '@capacitor/cli':
-        specifier: 8.7.1
-        version: 8.7.1(supports-color@7.2.0)
+        specifier: 9.2.0
+        version: 9.2.0(supports-color@7.2.0)
       '@pika/shell-ui':
         specifier: workspace:*
         version: link:../shell-ui
@@ -72,18 +72,18 @@ importers:
 
 packages:
 
-  '@capacitor/android@8.7.1':
-    resolution: {integrity: sha512-SAEjhi2IbjTKpGKi/D2NPJViJnqtPsdo23kTotOHH4kLbxlrt5tyDyaItmsvodhLbbWScrx6dvIRHsIl7rpvwA==}
+  '@capacitor/android@9.2.0':
+    resolution: {integrity: sha512-vhBUIK8FPp2fMJdCUMoaEKw6Rc775360Jvyn8rUaY8HlB+sEdToPu1WHThWjivF4Xne7MkQigsMoQU+cZD+53w==}
     peerDependencies:
-      '@capacitor/core': ^8.7.0
+      '@capacitor/core': ^9.2.0
 
-  '@capacitor/cli@8.7.1':
-    resolution: {integrity: sha512-IhwtNxlLSV4b0fvIxjyslDzTBVuhJ6ocZ65x1ROURNW7l7emQeZlEkcrr/6d+xG4iwej4ddget7m9PJOdFIISA==}
-    engines: {node: '>=22.0.0'}
+  '@capacitor/cli@9.2.0':
+    resolution: {integrity: sha512-/TOfn66hinspi23kd/7+aVCDsW2R/SJ/J4Dm+sdhLPHx7GFEYePxwf3/BWsDHmIYlKNPbbke7AaZiQDaV5uzag==}
+    engines: {node: '>=24.0.0'}
     hasBin: true
 
-  '@capacitor/core@8.7.1':
-    resolution: {integrity: sha512-ysrJo4CG4ympkKotvSWLR1y/mDdJArUcIApVQcULGHWAc06fWwXK66kSFght9q/6Nmcdfr8yTzVn/tu2U9iMZQ==}
+  '@capacitor/core@9.2.0':
+    resolution: {integrity: sha512-9vQsUqeDrHHhfZPcqbgcg2X/0QEy3rzIlt6UxL2ozgSnET3ELJBDxJedMl9bHyfeCrOnEmdYBLDyuGPgEVUiWA==}
 
   '@electron-internal/extract-zip@1.0.8':
     resolution: {integrity: sha512-8iajeLFbzNwM0m3AsQZSZgYREWglAImyGvvFSWU34FgMW8sHlzdwj9QKvv9dgN7jMP591EFUF/sLOC3Jl9YIjQ==}
@@ -543,6 +543,11 @@ packages:
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
     engines: {node: '>= 14'}
+
+  agent-cli-detector@0.1.8:
+    resolution: {integrity: sha512-o9iM2eTePg7zrZQNoC80Dgljvz53u6MT0EPeBshRKipEl2K3825mthxQCGsYkHob7pFZ/VCwKXMJJ5qa8Z44EA==}
+    engines: {node: '>=18.18'}
+    hasBin: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -1856,15 +1861,16 @@ packages:
 
 snapshots:
 
-  '@capacitor/android@8.7.1(@capacitor/core@8.7.1)':
+  '@capacitor/android@9.2.0(@capacitor/core@9.2.0)':
     dependencies:
-      '@capacitor/core': 8.7.1
+      '@capacitor/core': 9.2.0
 
-  '@capacitor/cli@8.7.1(supports-color@7.2.0)':
+  '@capacitor/cli@9.2.0(supports-color@7.2.0)':
     dependencies:
       '@ionic/cli-framework-output': 2.2.8(supports-color@7.2.0)
       '@ionic/utils-subprocess': 3.0.1(supports-color@7.2.0)
       '@ionic/utils-terminal': 2.3.5(supports-color@7.2.0)
+      agent-cli-detector: 0.1.8
       commander: 12.1.0
       debug: 4.4.3(supports-color@7.2.0)
       env-paths: 2.2.1
@@ -1883,7 +1889,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@capacitor/core@8.7.1':
+  '@capacitor/core@9.2.0':
     dependencies:
       tslib: 2.9.1
 
@@ -2313,6 +2319,8 @@ snapshots:
   abbrev@4.0.0: {}
 
   agent-base@7.1.4: {}
+
+  agent-cli-detector@0.1.8: {}
 
   ajv@8.20.0:
     dependencies:

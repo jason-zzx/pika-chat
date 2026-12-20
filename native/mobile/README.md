@@ -1,17 +1,17 @@
 # Pika Chat Android shell
 
-Capacitor 8 app that bundles `native/shell-ui` (server list, connection checks) and loads the chosen server top-level in the WebView. Design and decisions: `.trellis/tasks/11-16-native-mobile/`; contracts: `.trellis/spec/guides/native-shell.md`.
+Capacitor 9 app (Android 8.0+, target API 37) that bundles `native/shell-ui` (server list, connection checks) and loads the chosen server top-level in the WebView. Design and decisions: `.trellis/tasks/11-16-native-mobile/`; contracts: `.trellis/spec/guides/native-shell.md`.
 
 ## Toolchain (no Android Studio)
 
-- JDK 21 (Temurin). Fedora has no `java-21` package and Gradle 8.14 cannot run on JDK 25: unpack the Temurin 21 tarball and point `JAVA_HOME` at it.
+- JDK 21 (set `JAVA_HOME` to the JDK directory). The Gradle wrapper uses 9.8.2 and AGP 9.4.1 provides Kotlin support.
 - Android SDK command-line tools in `~/Android/Sdk`:
 
 ```bash
 export ANDROID_HOME=$HOME/Android/Sdk
-sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
-avdmanager create avd -n pika-api36 -k "system-images;android-36;google_apis;x86_64"
-emulator -avd pika-api36
+sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "emulator" "system-images;android-37.2;google_apis;x86_64"
+avdmanager create avd -n pika-api37 -k "system-images;android-37.2;google_apis;x86_64"
+emulator -avd pika-api37
 ```
 
 ## Build and run
@@ -33,5 +33,7 @@ The Next dev server answers 403 to client chunks requested from an unlisted host
 ```bash
 adb reverse tcp:3000 tcp:3000
 ```
+
+Loopback does not exercise Android 17's local network permission. To test it, use a LAN server or `http://10.0.2.2:<port>` with a production build on the host. Deny **Nearby devices**, open app settings from the error, grant it under Permissions, then retry. Check the actual downloaded file, not just the app's initial HEAD request.
 
 Inspect the WebView through `adb forward tcp:9229 localabstract:webview_devtools_remote_<pid>` and `http://localhost:9229/json`.

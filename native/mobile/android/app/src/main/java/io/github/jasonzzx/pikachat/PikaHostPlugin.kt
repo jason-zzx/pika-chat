@@ -1,33 +1,45 @@
 package io.github.jasonzzx.pikachat
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
+import android.provider.Settings
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -39,7 +51,10 @@ data class ServerEntry(val id: String, val name: String, val url: String) {
     }
 }
 
-@CapacitorPlugin(name = "PikaHost")
+@CapacitorPlugin(
+    name = "PikaHost",
+    permissions = [Permission(alias = "lan", strings = [Manifest.permission.ACCESS_LOCAL_NETWORK])],
+)
 class PikaHostPlugin : Plugin() {
     @Volatile
     var connectedServer: ServerEntry? = null
@@ -57,6 +72,37 @@ class PikaHostPlugin : Plugin() {
             put("lastServerId", lastId ?: JSONObject.NULL)
             put("activeServerId", connectedServer?.id ?: JSONObject.NULL)
         })
+    }
+
+    @PluginMethod
+    fun needsLanPermission(call: PluginCall) {
+        val host = call.getString("host") ?: return call.reject("missing host")
+        if (Build.VERSION.SDK_INT < 37 || getPermissionState("lan") == PermissionState.GRANTED) {
+            return call.resolve(JSObject().put("required", false))
+        }
+        thread(name = "pika-dns") {
+            call.resolve(JSObject().put("required", isLanHost(host)))
+        }
+    }
+
+    private fun isLanHost(rawHost: String): Boolean {
+        val host = rawHost.lowercase().trimEnd('.')
+        if (host.isEmpty() || host == "localhost") return false
+        // .local resolution itself can require permission. Other names may use split DNS.
+        return host.endsWith(".local") || try {
+            InetAddress.getAllByName(host).any { address ->
+                address.isSiteLocalAddress || address.isLinkLocalAddress ||
+                    (address is Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc)
+            }
+        } catch (_: UnknownHostException) {
+            false // The HTTP proxy may resolve the name itself.
+        }
+    }
+
+    @PluginMethod
+    fun openAppSettings(call: PluginCall) {
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+        call.resolve()
     }
 
     @PluginMethod
@@ -301,29 +347,82 @@ class PikaHostPlugin : Plugin() {
     // re-send our cookie to the storage host, so probe first and decide per status.
     private fun download(url: String, cookie: String?) = thread(name = "pika-download") {
         runCatching {
+            val target: Uri
+            val targetCookie: String?
+            val disposition: String?
+            val mime: String?
             val conn = openConnection(url, "HEAD", cookie)
-            val code = conn.responseCode
-            val disposition = conn.getHeaderField("Content-Disposition")
-            val mime = conn.contentType
-            val location = conn.getHeaderField("Location")
-            conn.disconnect()
-
-            val target = when {
-                code in 200..299 -> url
-                code in 300..399 && location != null -> URL(URL(url), location).toString()
-                else -> return@runCatching toast(context.getString(R.string.download_failed))
+            try {
+                val code = conn.responseCode
+                mime = conn.contentType?.substringBefore(';')?.trim()
+                if (code in 200..299) {
+                    target = Uri.parse(url)
+                    targetCookie = cookie
+                    disposition = conn.getHeaderField("Content-Disposition")
+                } else {
+                    check(code in 300..399)
+                    val location = checkNotNull(conn.getHeaderField("Location"))
+                    target = Uri.parse(URL(conn.url, location).toString())
+                    targetCookie = null
+                    disposition = target.getQueryParameter("response-content-disposition")
+                }
+            } finally {
+                conn.disconnect()
             }
-            val fileName = dispositionFileName(
-                if (target == url) disposition else Uri.parse(target).getQueryParameter("response-content-disposition"),
-            ) ?: URLUtil.guessFileName(target, null, mime)
-            val request = DownloadManager.Request(Uri.parse(target))
-            if (target == url && !cookie.isNullOrEmpty()) request.addRequestHeader("Cookie", cookie)
+
+            val fileName = (dispositionFileName(disposition) ?: URLUtil.guessFileName(target.toString(), null, mime))
+                .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trimStart('.').ifEmpty { "file" }
+            // The system download provider doesn't inherit the app's LAN permission on Android 17.
+            if (Build.VERSION.SDK_INT >= 37 && isLanHost(target.host.orEmpty())) {
+                downloadLan(target.toString(), targetCookie, fileName)
+                return@runCatching toast(context.getString(R.string.download_done, fileName))
+            }
+            val request = DownloadManager.Request(target)
+            if (!targetCookie.isNullOrEmpty()) request.addRequestHeader("Cookie", targetCookie)
             request.setTitle(fileName)
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             if (!mime.isNullOrEmpty()) request.setMimeType(mime)
             pendingDownloads[context.getSystemService(DownloadManager::class.java).enqueue(request)] = fileName
         }.onFailure { toast(context.getString(R.string.download_failed)) }
+    }
+
+    @RequiresApi(37)
+    private fun downloadLan(url: String, cookie: String?, name: String) {
+        val conn = openConnection(url, "GET", cookie)
+        try {
+            // Keep Content-Length comparable to the bytes written to MediaStore.
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            // No Range was requested: require a full file, not a 204 or partial 206.
+            check(conn.responseCode == HttpURLConnection.HTTP_OK)
+            saveDownload(conn, name)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    @RequiresApi(37)
+    private fun saveDownload(conn: HttpURLConnection, name: String) {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val mime = MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val item = checkNotNull(resolver.insert(collection, values))
+        runCatching {
+            val copied = conn.inputStream.use { input ->
+                checkNotNull(resolver.openOutputStream(item)).use { input.copyTo(it) }
+            }
+            val expected = conn.contentLengthLong
+            check(expected < 0 || copied == expected)
+            val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            check(resolver.update(item, published, null, null) == 1)
+        }.onFailure { resolver.delete(item, null, null) }.getOrThrow()
     }
 
     // Fetches the file into cacheDir/open (session cookie to the app server only, never to a redirect

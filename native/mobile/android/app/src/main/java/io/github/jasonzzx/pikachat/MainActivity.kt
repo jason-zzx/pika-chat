@@ -347,7 +347,7 @@ class MainActivity : BridgeActivity() {
             saveToMediaStore(name, bytes)
             return
         }
-        // Android 7–9 saves through the system picker: writing shared folders there needs a storage permission.
+        // Android 8–9 saves through the system picker: writing shared folders there needs a storage permission.
         thread(name = "pika-share") {
             val file = File(File(cacheDir, "share").apply { mkdirs() }, name)
             if (runCatching { file.writeBytes(bytes) }.isFailure) {

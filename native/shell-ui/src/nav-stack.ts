@@ -1,4 +1,4 @@
-import type { Server } from "./host";
+import type { Server, ServerFailure } from "./host";
 
 export const LOCAL_SERVER_ID = "local";
 
@@ -8,7 +8,7 @@ export type ShellScreen =
   | { kind: "form"; server?: Server; allowCancel: boolean }
   | { kind: "connecting"; serverId: string; skipVersionCheck?: boolean }
   | { kind: "versionWarning"; server: Server; serverVersion: string | null }
-  | { kind: "error"; serverId: string; reason: "unreachable" | "not-pika"; detail?: string };
+  | { kind: "error"; serverId: string; reason: ServerFailure; detail?: string };
 
 export type InitialStackInput = {
   search: string;
