@@ -139,7 +139,7 @@ docker compose -f docker-compose.rustfs.yml up -d
 ### 方案 3：本地开发环境搭建
 
 #### 环境要求
-- **Node.js**：开发和测试请使用 22.x（至少 22.22.2）、24.x（至少 24.15.0）或 26 及以上版本。
+- **Node.js**：开发和测试请使用 24.x（至少 24.15.0，推荐）或 26 及以上版本。
 - **pnpm**：使用 [`package.json`](./package.json) 中锁定的版本。启用 Corepack 后会自动选择该版本。
 
 #### 操作步骤

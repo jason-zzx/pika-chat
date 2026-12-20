@@ -10,7 +10,7 @@ import { errorMessage, truncateText } from "./truncate";
 import type { ExtractionResult } from "./types";
 
 declare global {
-  /** Remaining decoded bytes, debited by the patched pdf.js (patches/unpdf@1.9.1.patch). */
+  /** Remaining decoded bytes, debited by the patched pdf.js (patches/unpdf@3.1.0.patch). */
   var __pikaPdfInflateBudget: number | undefined;
 }
 

@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@pika/shell-ui": "workspace:*",
-    "@types/node": "22.20.8",
+    "@types/node": "24.19.5",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",

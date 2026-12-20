@@ -139,7 +139,7 @@ Then open **`http://localhost:3000/setup`** to create the first administrator ac
 ### Option 3: Local Development
 
 #### Prerequisites
-- **Node.js**: For development and testing, use Node.js 22.22.2+ on the 22.x line, 24.15.0+ on the 24.x line, or 26+.
+- **Node.js**: For development and testing, use Node.js 24.15.0+ on the 24.x line (recommended) or 26+.
 - **pnpm**: Use the version pinned in [`package.json`](./package.json). Corepack selects it automatically when enabled.
 
 #### Step-by-Step
