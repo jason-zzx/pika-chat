@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import type { ProviderApiFormat } from "@/lib/provider-format";
 import type { AvailableModel } from "@/lib/schemas/provider";
 import { resolveAvailableModels } from "@/server/ai/model-resolution";
-import { describeProviderError } from "@/server/ai/provider-error";
+import { describeProviderError, type ProviderCall } from "@/server/ai/provider-error";
 import {
   createFilesApi,
   createLanguageModel,
@@ -21,7 +21,7 @@ import { AppError } from "@/server/errors";
 
 export type ChatModelHandle = {
   model: LanguageModel;
-  describeError: (error: unknown, omitResponseBody?: boolean) => ReturnType<typeof describeProviderError>;
+  describeError: (error: unknown, call: ProviderCall, omitResponseBody?: boolean) => ReturnType<typeof describeProviderError>;
   /** Endpoint format of the config the model was built from. */
   apiFormat: ProviderApiFormat;
   /** Config the model belongs to — attachments namespace references by it. */
@@ -115,11 +115,11 @@ export async function createChatModelHandle(
   const model = createLanguageModel(endpoint, pair.modelId, options);
   return {
     model,
-    describeError: (error, omitResponseBody) =>
+    describeError: (error, call, omitResponseBody) =>
       describeProviderError(error, {
         apiKey: endpoint.apiKey,
         baseUrl: endpoint.baseUrl,
-      }, omitResponseBody),
+      }, { ...call, providerConfigId: pair.providerConfigId }, omitResponseBody),
     apiFormat: endpoint.apiFormat,
     providerConfigId: pair.providerConfigId,
     filesApi: createFilesApi(endpoint),

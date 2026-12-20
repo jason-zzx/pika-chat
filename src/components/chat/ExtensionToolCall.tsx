@@ -29,6 +29,16 @@ export default function ExtensionToolCall({ part, streaming }: { part: Extension
   const state = !toolPartFinished(part) ? (streaming ? "running" : "interrupted") : output?.status ?? error ?? "failed";
   const status: ToolStatus = state === "running" || state === "interrupted" ? state
     : state === "success" ? "done" : state === "budget" ? "limited" : "failed";
+  const call = output && "durationMs" in output ? output : undefined;
+  const http = call?.httpStatus;
+  const diagnostic = [
+    call?.status === "failed" && call.reason && t(call.reason),
+    http && `HTTP ${http}`,
+    call?.rpcCode !== undefined && `RPC ${call.rpcCode}`,
+  ].filter(Boolean).join(" · ");
+  const hint = state === "unknown" || (state === "interrupted" && part.type === "tool-mcpCall") ? "verify"
+    : http === 401 ? "authentication" : http === 403 ? "permission" : http === 429 ? "rateLimit"
+    : http && http >= 500 ? "serverError" : undefined;
   return (
     <ToolCallShell
       icon={card.icon}
@@ -40,13 +50,14 @@ export default function ExtensionToolCall({ part, streaming }: { part: Extension
       {name && <p>{name}</p>}
       {output && "path" in output && <p>{output.path}</p>}
       {output && "count" in output && <p>{t("matches", { count: output.count })}</p>}
-      {output && "durationMs" in output && <>
-        <p>{t("duration", { ms: output.durationMs })}</p>
-        {output.arguments && <Preview label={t("arguments")} value={output.arguments} />}
-        {output.result && <Preview label={t("result")} value={output.result} />}
+      {hint && <p>{t(hint)}</p>}
+      {call && <>
+        {diagnostic && <p>{diagnostic}</p>}
+        <p>{t("duration", { ms: call.durationMs })}</p>
+        {call.arguments && <Preview label={t("arguments")} value={call.arguments} />}
+        {call.result && <Preview label={t("result")} value={call.result} />}
       </>}
-      {state === "unknown" || (state === "interrupted" && part.type === "tool-mcpCall")
-        ? <p>{t("verify")}</p> : !name && !(output && "count" in output) && <p>{t(state)}</p>}
+      {!hint && !name && !(output && "count" in output) && <p>{t(state)}</p>}
     </ToolCallShell>
   );
 }

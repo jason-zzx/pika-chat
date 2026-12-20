@@ -31,6 +31,9 @@ export const mcpCallCardSchema = z.union([
   z.object({
     status: z.enum(["success", "failed", "unknown"]),
     durationMs: z.int().nonnegative(),
+    reason: z.enum(["connection", "request", "tool-error"]).optional(),
+    httpStatus: z.int().min(400).max(599).optional(),
+    rpcCode: z.int().optional(),
     arguments: preview.optional(),
     result: preview.optional(),
   }),

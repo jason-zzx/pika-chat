@@ -1,6 +1,7 @@
 import "server-only";
 
 import { browserChannel } from "./browser-channel";
+import { errorLogFields } from "./diagnostics";
 import { fileIdFromUrl } from "@/lib/files/media-types";
 import type { ChatUIMessage, ChatUsage } from "@/lib/schemas/chat";
 import { errorsTranslatorFor } from "@/i18n/server-translator";
@@ -707,10 +708,9 @@ async function executeTurn(
     // close: treat the current state as the outcome.
     await finish({ outcome: "failed", errorMessage: null });
   } catch (error) {
-    logger.error(
-      { errorName: error instanceof Error ? error.name : undefined, generationId: row.id },
-      "generation turn failed",
-    );
+    if (!entry.controller.signal.aborted) {
+      logger.error({ generationId: row.id, ...errorLogFields(error) }, "generation turn failed");
+    }
     await finish({
       outcome: entry.controller.signal.aborted ? "stopped" : "failed",
       // Non-stream errors include storage/DB exceptions whose message can

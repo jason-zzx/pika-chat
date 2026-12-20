@@ -294,7 +294,7 @@ const providerDefaults = () => ({
   /** Keep the answer open after the deltas until released or disconnected. */
   holdOpen: false,
   failWithStatus: null as number | null,
-  failures: new Map<number, { status: number; error: { message: string; param?: string; code?: string } }>(),
+  failures: new Map<number, { status: number; error: { message: string; type?: string; param?: string; code?: string }; echo?: string }>(),
   searchSnippet: "public result",
   /** Every chat-completions body received, in order. */
   calls: [] as ChatCall[],
@@ -439,7 +439,7 @@ export async function startFakeProvider() {
         const failure = provider.failures.get(provider.calls.length);
         if (failure) {
           response.writeHead(failure.status, { "content-type": "application/json" });
-          response.end(JSON.stringify({ error: failure.error }));
+          response.end(JSON.stringify({ error: failure.error, echo: failure.echo }));
           return;
         }
         if (script.failWithStatus !== null) {

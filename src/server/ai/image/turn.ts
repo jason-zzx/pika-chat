@@ -107,6 +107,7 @@ export async function runImageTurn(
     prompt,
     references,
     topicId,
+    generationId,
     messageId,
     signal,
   }: {
@@ -119,21 +120,23 @@ export async function runImageTurn(
     /** Reference images resolved from the user message's file parts. */
     references?: GeneratedImage[];
     topicId: string;
+    generationId: string;
     /** Pre-allocated assistant row this turn fills. */
     messageId: string;
     signal: AbortSignal;
   },
   hooks: TurnHooks,
 ): Promise<void> {
-  const abortSignal = signal;
   const t = hooks.t;
-  const failure = createStreamFailureTracker(handle.describeError, t);
+  const failure = createStreamFailureTracker(
+    (error) => handle.describeError(error, { operation: "image", generationId, signal }), t,
+  );
   // Captured before generation so the persisted createdAt matches the
   // finish metadata, like streamStartedAt on the streaming path.
   const generatedAt = new Date();
 
-  logger.info(
-    { userId: actor.userId, topicId, model: modelId, providerConfigId },
+  logger.debug(
+    { userId: actor.userId, generationId, topicId, model: modelId, providerConfigId },
     "image generation started",
   );
 
@@ -167,12 +170,12 @@ export async function runImageTurn(
             ? { imageSize: image.imageSize }
             : {}),
         },
-        abortSignal,
+        signal,
       );
       for (const [index, generated] of result.images.entries()) {
         // A stop can land between generation and the upload loop. The runner
         // reclaims the files reported in `generatedFileUrls`.
-        if (abortSignal.aborted) break;
+        if (signal.aborted) break;
         // The upload service owns validation, quota, storage and the row —
         // a generated image is just an attachment written from bytes. The
         // per-file upload cap is skipped (a 4K render outgrows it); the
@@ -235,7 +238,7 @@ export async function runImageTurn(
   } finally {
     reader.releaseLock();
   }
-  const outcome: ChatMessageOutcome = abortSignal.aborted
+  const outcome: ChatMessageOutcome = signal.aborted
     ? "stopped"
     : failure.sawFailure ? "failed" : "completed";
   const final: TurnFinalizeInput = {

@@ -19,10 +19,11 @@ const defaults = () => ({
   modern: false,
   advertiseTools: true,
   callStatus: 0,
+  callRpcCode: undefined as number | undefined,
   requiredCallHeaders: new Headers(),
   endCallStream: false,
   redirect: "",
-  onInitialize: () => {},
+  onInitialize: (): void | Promise<void> => {},
   respond: (({ name }: Params) => ({ content: [{ type: "text", text: name }] })) as (input: Params) => unknown,
 });
 
@@ -40,14 +41,14 @@ export async function startMcpServer() {
     remote.requests.push({ method, headers: request.headers });
     if (remote.redirect) return response.writeHead(307, { location: remote.redirect }).end();
     const send = (result: unknown) => response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
-    const fail = () => response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "PRIVATE-protocol-error" } }));
+    const fail = (code = -32601) => response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message: "PRIVATE-protocol-error" } }));
     response.setHeader("content-type", "application/json");
     const capabilities = remote.advertiseTools ? { tools: {} } : {};
     switch (method) {
       case "server/discover":
         return remote.modern ? send({ resultType: "complete", supportedVersions: ["2026-07-28"], capabilities }) : fail();
       case "initialize":
-        remote.onInitialize();
+        await remote.onInitialize();
         response.setHeader("mcp-session-id", "session");
         return send({ protocolVersion: "2025-11-25", capabilities,
           serverInfo: { name: "Fixture", version: "1" }, instructions: "PRIVATE-initialize" });
@@ -63,11 +64,14 @@ export async function startMcpServer() {
         for (const [name, value] of remote.requiredCallHeaders) {
           if (request.headers[name] !== value) return response.writeHead(400).end();
         }
-        if (remote.callStatus) return response.writeHead(remote.callStatus).end();
+        if (remote.callStatus) {
+          response.statusCode = remote.callStatus;
+          return remote.callRpcCode === undefined ? response.end() : fail(remote.callRpcCode);
+        }
         if (remote.endCallStream) return response.writeHead(200, { "content-type": "text/event-stream" }).end(": open\n\n");
         const result = await remote.respond(params);
         if (result === null) return response.destroy();
-        if (result === undefined) return fail();
+        if (result === undefined) return fail(remote.callRpcCode);
         return send(result);
       }
       default: return fail();

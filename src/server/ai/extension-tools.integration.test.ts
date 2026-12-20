@@ -117,7 +117,9 @@ async function run(options: {
     contextTokens: options.contextTokens ?? 32_000,
   });
   const failure = createStreamFailureTracker(
-    (error) => describeProviderError(error, {}, plan.hasPrivateContext()), await errorsTranslatorFor("en"),
+    (error) => describeProviderError(error, {}, {
+      operation: "chat", providerConfigId: "local", generationId: "g",
+    }, plan.hasPrivateContext()), await errorsTranslatorFor("en"),
   );
   const stream = await turnStream({
     ...plan, messages: routed, assistantMessageId: "answer", startedAt: new Date(),

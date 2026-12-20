@@ -10,6 +10,7 @@ import type {
 } from "@/lib/api/error-contract";
 import { logger } from "@/server/logger";
 import { AppError } from "@/server/errors";
+import { errorLogFields, httpErrorStatus } from "./diagnostics";
 
 /**
  * Hard ceiling on stored error text. The transcript renders it inside a
@@ -209,37 +210,31 @@ function unwrapRetryError(error: unknown): unknown {
   return RetryError.isInstance(error) ? (error.lastError ?? error) : error;
 }
 
+export type ProviderCall = {
+  operation: "chat" | "image" | "translation";
+  generationId?: string;
+  messageId?: string;
+  signal?: AbortSignal;
+};
+
 export function describeProviderError(
   error: unknown,
   secrets: ProviderErrorSecrets,
+  call: ProviderCall & { providerConfigId: string },
   omitResponseBody = false,
 ): ProviderErrorDescription {
   const failure = unwrapRetryError(error);
-  let status: number | undefined;
-  let responseBody: string | undefined;
-  let data: unknown;
-
-  if (APICallError.isInstance(failure)) {
-    status = failure.statusCode;
-    // A provider can echo private context in either representation. Do not
-    // send it to the transcript or even to the scrubbed diagnostic log.
-    if (!omitResponseBody) {
-      responseBody = failure.responseBody;
-      data = failure.data;
-    }
+  const isApiCall = APICallError.isInstance(failure);
+  if (!call.signal?.aborted) {
+    logger.error({
+      operation: call.operation, providerConfigId: call.providerConfigId,
+      generationId: call.generationId, messageId: call.messageId,
+      statusCode: isApiCall ? httpErrorStatus(failure.statusCode) : undefined,
+      ...errorLogFields(failure),
+    }, "provider call failed");
   }
 
-  logger.error(
-    {
-      statusCode: status,
-      responseBody: responseBody
-        ? scrubSecrets(responseBody, secrets)
-        : undefined,
-    },
-    "provider call failed",
-  );
-
-  if (!APICallError.isInstance(failure)) {
+  if (!isApiCall) {
     // Our own typed errors (e.g. `provider.unexpectedResponse` from the image
     // adapters when a gateway answers 200 with an unparseable body) carry
     // their catalog key through verbatim — folding them into "unreachable"
@@ -253,23 +248,21 @@ export function describeProviderError(
         ...(failure.params ? { params: failure.params } : {}),
       };
     }
-    if (isTimeoutError(failure)) {
-      return {
-        code: "PROVIDER_ERROR",
-        kind: "key",
-        messageKey: "provider.timedOut",
-      };
-    }
     return {
       code: "PROVIDER_ERROR",
       kind: "key",
-      messageKey: "provider.unreachable",
+      messageKey: isTimeoutError(failure) ? "provider.timedOut" : "provider.unreachable",
     };
   }
 
-  const fallback = fallbackForStatus(status);
-  const payload = data ?? parseJsonBody(responseBody);
-  const errorField = extractProviderErrorField(payload);
+  // Only the transcript may include upstream detail, and never after the
+  // provider has seen private context (in either response representation).
+  const { code, messageKey } = fallbackForStatus(failure.statusCode);
+  const fallback: ProviderErrorDescription = { code, kind: "key", messageKey };
+  if (omitResponseBody) return fallback;
+
+  const { responseBody, data } = failure;
+  const errorField = extractProviderErrorField(data ?? parseJsonBody(responseBody));
   // A gateway that returns something other than a structured `error` — an
   // HTML error page, a bare string — still says more than our generic copy,
   // so the (scrubbed) body itself is the fallback. Only an empty body leaves
@@ -279,8 +272,6 @@ export function describeProviderError(
       ? scrubSecrets(responseBody ?? "", secrets)
       : formatProviderErrorField(errorField, secrets);
   const message = clampErrorMessage(text);
-  if (message.length === 0) {
-    return { code: fallback.code, kind: "key", messageKey: fallback.messageKey };
-  }
-  return { code: fallback.code, kind: "verbatim", message };
+  if (message.length === 0) return fallback;
+  return { code, kind: "verbatim", message };
 }

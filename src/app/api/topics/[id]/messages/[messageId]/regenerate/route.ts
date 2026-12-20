@@ -9,7 +9,6 @@ import {
   regenerateRequestHash,
 } from "@/server/ai/generation-turn";
 import { requireActor } from "@/server/auth/actor";
-import { logger } from "@/server/logger";
 import { admitTurn } from "@/server/services/generation.service";
 
 /**
@@ -53,18 +52,6 @@ export const POST = withErrorHandling(async (request, context) => {
         actor,
       ),
     actor,
-  );
-
-  logger.info(
-    {
-      userId: actor.userId,
-      generationId: generation.id,
-      topicId,
-      messageId,
-      kind: generation.kind,
-      duplicate,
-    },
-    "chat regeneration accepted",
   );
 
   return respondWithGeneration({
