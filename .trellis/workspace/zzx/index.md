@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 73
+- **Total Sessions**: 74
 - **Last Active**: 2026-12-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1931 | Active |
+| `journal-1.md` | ~1954 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 74 | 2026-12-19 | 远程 MCP：按助手授权、按需发现与调用 | `01614d7`, `72e02bb` | `main` |
 | 73 | 2026-12-19 | 助手 Skills：在线编辑、本轮选择、ZIP 导入与按需读取资料 | `208e751`, `b0f9c07`, `0ac9ae9`, `1d4c0d8`, `9a78791` | `main` |
 | 72 | 2026-12-19 | Skills 与远程 MCP 规划及扩展工具基础 | `5860e49`, `1cae1cd` | `main` |
 | 71 | 2026-12-18 | Assistant memory: compact aliases and model distillation | `c048ae4`, `65a9cad`, `f3711e5` | `feat/memory-distillation` |
