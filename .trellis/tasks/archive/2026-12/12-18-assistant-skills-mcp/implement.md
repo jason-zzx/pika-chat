@@ -2,9 +2,9 @@
 
 ## 子任务独立验收
 
-- [x] [扩展工具基础](../archive/2026-12/12-18-extension-tools/implement.md)：用测试工具验证分类、步数、预算及私有卡片。
-- [x] [Skills](../archive/2026-12/12-18-assistant-skills/implement.md)：A1、A2 通过；A3、A4、A7、A8 仅验证了 Skills 部分。
-- [x] [MCP](../archive/2026-12/12-18-mcp-client/implement.md)：协议回环、执行与本地模式交互通过。`mcp-execution.integration.test.ts` 已用脚本化模型覆盖大目录问候和两种周报路径，未验证模型自主决策。
+- [x] [扩展工具基础](../12-18-extension-tools/implement.md)：用测试工具验证分类、步数、预算及私有卡片。
+- [x] [Skills](../12-18-assistant-skills/implement.md)：A1、A2 通过；A3、A4、A7、A8 仅验证了 Skills 部分。
+- [x] [MCP](../12-18-mcp-client/implement.md)：协议回环、执行与本地模式交互通过。`mcp-execution.integration.test.ts` 已用脚本化模型覆盖大目录问候和两种周报路径，未验证模型自主决策。
 
 ## Skills 联调样例
 
@@ -89,7 +89,7 @@ PY
 
 ### 验收矩阵
 
-除 A6 补测外，复用子任务与真实联调记录。8 项通过，A7、A8 接受分层验证，A4 单列模型表现限制，A12 单列协议与真实供应商覆盖。下表的消息编号对应上方真实联调；[执行](../../../src/server/ai/mcp-execution.integration.test.ts)、[发现](../../../src/server/ai/mcp-discovery.integration.test.ts)、[扩展](../../../src/server/ai/extension-tools.integration.test.ts)、[授权](../../../src/server/services/mcp.service.integration.test.ts)均为本地测试，不证明模型会主动选择工具。
+除 A6 补测外，复用子任务与真实联调记录。8 项通过，A7、A8 接受分层验证，A4 单列模型表现限制，A12 单列协议与真实供应商覆盖。下表的消息编号对应上方真实联调；[执行](../../../../../src/server/ai/mcp-execution.integration.test.ts)、[发现](../../../../../src/server/ai/mcp-discovery.integration.test.ts)、[扩展](../../../../../src/server/ai/extension-tools.integration.test.ts)、[授权](../../../../../src/server/services/mcp.service.integration.test.ts)均为本地测试，不证明模型会主动选择工具。
 
 | ID | 结论 | 证据与边界 |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ PY
 | A9 只读重生成 | 通过 | 执行回环：创建后重生成读到新状态，累计创建 1 次；编辑重发可再写。仅有未标注项时提示不可用及重新发送，Web 和知识库工具仍可用。 |
 | A10 成员与隔离 | 通过（本机回环） | 授权、执行及 `demo-mode.integration.test.ts`：普通成员可测试、保存、刷新和调用；其他账号 404 且无远端请求，访客测试与保存均 403。回环已验证应用允许本机地址，不评估跨主机网络可达性。 |
 | A11 批量授权 | 通过 | `McpScreen.test.tsx`、授权及触屏模拟：全部启用 → 仅只读 → 全部禁用，混合目录 3→1→0，全未标注 35→0→0；刷新不自动授权新增或降级项，助手间互不影响。 |
-| A12 格式与预算 | 三格式协议通过，真实模型仅 OpenAI 兼容 | [P0](../archive/2026-12/12-18-mcp-client/research/p0.md)及发现回环：三格式复杂 Schema 保真，排除非对象根；同前缀排序、逐步开销、超长截断、超预算保留回执及写后 400 不重发由专项用例覆盖。真实 4 号仅验证 OpenAI 兼容 `oneOf`，Claude、Google 未做真实联调。 |
+| A12 格式与预算 | 三格式协议通过，真实模型仅 OpenAI 兼容 | [P0](../12-18-mcp-client/research/p0.md)及发现回环：三格式复杂 Schema 保真，排除非对象根；同前缀排序、逐步开销、超长截断、超预算保留回执及写后 400 不重发由专项用例覆盖。真实 4 号仅验证 OpenAI 兼容 `oneOf`，Claude、Google 未做真实联调。 |
 
 ### 验收依据与最终检查 · 2026-12-20
 
@@ -115,4 +115,4 @@ PY
 - [x] **最终回归**：撤回通用补查提示、补充 A6 后，`pnpm typecheck`、`pnpm lint`、`pnpm test`（242 个文件、2,511 个用例）和 `git diff --check` 均通过。未追加真实推理。
 - [x] **生产构建**：核对工作区源码副本与原件一致，在隔离目录按 CI 配置（`DOCKER_BUILD=1`、内存 SQLite、构建占位密钥）运行 `pnpm build`，standalone 构建成功，51/51 个静态页面生成完成。
 - [x] **依赖边界**：扫描 485 个浏览器及 2 个 Edge JS 文件，未发现 MCP 传输、`yauzl` 或 `better-sqlite3` 的实现标记。浏览器中唯一的 `node:async_hooks` 引用来自 AI SDK 的 Node 运行时判断分支。Edge 源映射中项目代码仅 `src/instrumentation.ts`。Node 产物含 `unknown` 核对提示，无已撤回的通用补查提示。
-- [x] **父任务评审**：按矩阵范围接受，无阻塞项。确认[错误分类](../../spec/backend/mcp-client.md#4-validation--error-matrix)与实现一致；`unknown` 的用户核对提示已通过联调及产物核对，自动化仅断言只读核对与禁止重提。回退见[设计](design.md)。
+- [x] **父任务评审**：按矩阵范围接受，无阻塞项。确认[错误分类](../../../../spec/backend/mcp-client.md#4-validation--error-matrix)与实现一致；`unknown` 的用户核对提示已通过联调及产物核对，自动化仅断言只读核对与禁止重提。回退见[设计](design.md)。

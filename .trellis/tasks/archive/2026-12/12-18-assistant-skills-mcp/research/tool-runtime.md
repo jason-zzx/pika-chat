@@ -9,4 +9,4 @@
 | `@ai-sdk/mcp/tool/mcp-client.ts`、`mcp-http-transport.ts` | 已建连接沿用初始化请求头。`maxRetries: 0` 不阻止 `input_required` 续传，写入次数要在服务端计数。 |
 | `ai/ui/process-ui-message-stream.ts` 与项目 `generation-stream.ts` | 客户端按 `dynamic`、服务端按首个工具名建卡。只在 UI 流固定卡名并去掉动态标记，不能改模型侧调用配对。 |
 
-现行契约：[工具循环](../../../spec/backend/chat-search-tools.md#shared-tool-loop) · [MCP](../../../spec/backend/mcp-client.md)。
+现行契约：[工具循环](../../../../../spec/backend/chat-search-tools.md#shared-tool-loop) · [MCP](../../../../../spec/backend/mcp-client.md)。
