@@ -137,7 +137,7 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
     using `IS_PENDING` 1 → write → 0 (row deleted on failure) and toasts the destination. The
     MIME type is derived from the file extension (`MimeTypeMap`, fallback
     `application/octet-stream`), never the web-sent type: a mismatching type makes MediaStore
-    append its own extension. Android 7–9 (writing shared folders needs
+    append its own extension. Android 8–9 (writing shared folders needs
     `WRITE_EXTERNAL_STORAGE`, not declared) save through `ActivityResultContracts.CreateDocument("*/*")`
     (SAF; launcher registered as an activity field) from a copy in `cacheDir/share/` (cleared in
     `onCreate`). `share` writes the same cache copy → `FileProvider` Uri (existing
@@ -266,7 +266,10 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
 
 ## Android shell (`native/mobile`, remote mode only)
 
-- Capacitor 8 (minSdk 24, target/compileSdk 36, JDK 21). Capacitor provides the
+- Capacitor 9 (minSdk 26, target/compileSdk 37, JDK 21, AGP 9 built-in Kotlin). The app
+  depends directly on `androidx.core:core` at the shared `androidxCoreVersion` for
+  `WindowCompat.enableEdgeToEdge(window)`; Capacitor's implementation dependency is not
+  on the app's compile classpath. Capacitor provides the
   shell-ui bridge, the WebView file chooser / camera permissions and build tooling;
   everything the remote page needs is hand-written Kotlin, because remote pages never
   get the Capacitor bridge. Package `io.github.jasonzzx.pikachat`; `versionName` is the
@@ -280,6 +283,19 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   crashed the app at launch before the user could see that error; without them the shell
   keeps the default theme. `connect` additionally requires `MULTI_PROFILE` (same rejection); the
   shell installs do not, so the shell keeps its theme on a WebView that only lacks profiles.
+- **LAN health checks** (add/edit, manual and automatic connect): `checkServer(url, isCurrent)`
+  asks `PikaHost.needsLanPermission({ host })` for `{ required: boolean }` before `CapacitorHttp`.
+  Below API 37 or with `ACCESS_LOCAL_NETWORK` granted, skip DNS and permission prompts.
+  Otherwise `.local` needs permission before resolution; for other hosts, resolve off the
+  Capacitor handler and check for site-local, link-local or IPv6 ULA addresses (including
+  split DNS). Public and loopback addresses do not prompt. Inconclusive DNS leaves the
+  decision to HTTP (e.g. proxy resolution). If the screen or submitted URL changed during
+  resolution, return `null` instead of opening a stale permission dialog.
+  `requestPermissions({ permissions: ["lan"] })` returning a non-granted `lan` produces
+  `lan-denied`, not `unreachable` or a save-anyway warning. Retry must recheck permission;
+  `openAppSettings()` opens the app details page for **Permissions → Nearby devices**.
+  Verify twice-denied → settings → grant → retry → cold launch, and a public connection
+  while permission is denied. Electron does not request or return this permission state.
 - **One WebView `Profile` per server origin**: the default `CookieManager` is process-wide and
   cookies are host- not port-scoped, so two servers on one host but different ports would share
   (and overwrite) one session. `createRemoteWebView` calls `WebViewCompat.setProfile(wv, server.url)`
@@ -293,6 +309,11 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   URL edit leaves the old origin's profile behind, and two entries with one origin share a session.
   Sessions from app versions before profiles stay in the default profile, so upgrading signs every
   server out once.
+- **Native HTTP cookies**: `plugins.CapacitorCookies.disabled: true` in `capacitor.config.ts`
+  prevents Capacitor from installing its process-wide `CookieHandler`. Disabling only the JS patch
+  (`enabled: false`) still lets `HttpURLConnection` replay `Set-Cookie` across ports, even with
+  `openConnection(target, "GET", null)`. Health checks use no session; attachment requests and
+  temporary-topic DELETE explicitly pass the origin profile's cookie, never to redirect targets.
 - **Dual WebViews & `pikaNative` injection**: Capacitor's `bridge.webView` stays exclusively
   on `https://localhost` (`shell-ui`) so `PikaHostPlugin` and `CapacitorHttp` never lose the
   bridge. Each `connect` destroys any previous `remoteWebView` (guaranteeing empty history and
@@ -312,17 +333,32 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   (`openAttachment`: GET with the session cookie, no redirects; on 3xx GET `Location` without the cookie; saved to
   `cacheDir/open` (cleared on start), then an `ACTION_VIEW` "Open with" chooser on a FileProvider Uri;
   `<queries>` for `VIEW content:*/*` is needed or `resolveActivity` is null; no `REQUEST_INSTALL_PACKAGES`),
-  while the `download` message and the `DownloadListener` **download** (`PikaHostPlugin.download`: `HEAD` probe with
-  the session cookie and no redirects; 2xx enqueues the URL with the cookie and the `Content-Disposition` filename,
-  3xx enqueues the presigned `Location` without the cookie and takes the name from its
-  `response-content-disposition`; the system notification stays and an `ACTION_DOWNLOAD_COMPLETE` receiver toasts
-  "Downloaded <name>" / "Download failed"; probe failures toast too),
+  while the `download` message and the `DownloadListener` **download** through `PikaHostPlugin.download` (below),
   other http(s) goes to `ACTION_VIEW`. A click on `a[download]` to `/api/files/<id>` never reaches
   that hook (WebView follows the 302 straight to the storage host), so the injected `pikaNative` script captures it
   and posts `{type:"download", url}`; native re-checks with `PikaHostPlugin.downloadAttachment`. The
   `DownloadListener` also downloads only connected-origin URLs. Main-frame load errors on the connected
   origin (except `net::ERR_ABORTED`) load shell-ui `?failed=<id>` with `dropRemote = true` (or silently
   drop `remoteWebView` if `shell-ui` is already foregrounded); a lost foreground renderer calls `recreate()`.
+- **Attachment downloads**: probe with `HEAD` (profile cookie, redirects disabled). On 2xx use the
+  original URL, cookie and `Content-Disposition`; on 3xx resolve `Location`, use its
+  `response-content-disposition` and never forward the cookie, even for a redirect back to the same URL.
+  - On API 37+ classify the **final target** with `isLanHost`, not `needsLanPermission`: the latter
+    short-circuits when the app has permission, but the system download provider does not inherit it.
+    On API 37.2 its LAN `GET` timed out even after a successful in-app `HEAD`.
+  - For LAN targets on API 37+, `downloadLan` uses `openConnection(url, "GET", cookie)` with
+    redirects disabled and `Accept-Encoding: identity` so the streamed byte count can be compared
+    with `Content-Length` without mixing decoded and compressed sizes.
+    Require a full HTTP 200 before inserting into `MediaStore.Downloads` at `Download/` (images too,
+    unlike `saveFile`). Infer MIME from the sanitized filename extension, falling back to
+    `application/octet-stream`. Set `IS_PENDING=1`, stream and check any declared length, then publish
+    with `IS_PENDING=0`; delete the row on copy or publication failure.
+  - All other targets use `DownloadManager` with its system notification and `ACTION_DOWNLOAD_COMPLETE`
+    receiver. Both paths use `download_done` / `download_failed` toasts.
+  - Verify saved bytes on API 36 and 37 with stock provider permissions and a gzip-capable server.
+    Set probe cookies on health and on attachment redirects (HEAD for download, GET for open). Check
+    that neither cross-port target receives any Cookie, direct requests retain the profile session only,
+    public redirects use system download, and failed or interrupted GETs leave no file or pending row.
 - **Back & predictive back**: `AndroidManifest.xml` enables `android:enableOnBackInvokedCallback="true"`.
   `MainActivity.updateBackEnabled()` dynamically toggles a single `OnBackPressedCallback` from
   `(serverMenuDialog?.isShowing -> false; isShellVisible -> shellCanGoBack; remoteWebView != null -> if (webNavReady) webCanGoBack else canGoBack())`.
@@ -362,7 +398,7 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
 - **Release**: `release.yml` `build-android` signs with `ANDROID_KEYSTORE_BASE64` (decoded to a
   PKCS12 file) and `ANDROID_KEYSTORE_PASSWORD` (key password = store password, alias
   `pika-chat`), uploads `Pika-Chat-<version>.apk`; `create-release` needs and attaches it.
-  `ci.yml` `android` builds the unsigned debug APK.
+  `ci.yml` `android` builds a debug-signed APK.
 
 ## Local mode (`LOCAL_MODE=1`, desktop only)
 
