@@ -557,7 +557,7 @@ return { ...result, text: sanitizeExtractedText(result.text) };
 ### 1. Scope / Trigger
 
 Any change to `src/server/files/extract/pdf.ts`, an `unpdf` version bump,
-`patches/unpdf@1.9.1.patch`, the `patchedDependencies` entry in
+`patches/unpdf@3.1.0.patch`, the `patchedDependencies` entry in
 `pnpm-workspace.yaml`, or the Dockerfile `deps` stage. pdf.js (bundled in
 `unpdf/dist/pdfjs.mjs`) decodes every stream whole with no size cap and has no
 option or hook to add one: a 1.5 MB one-page PDF inflated 1.5 GB (4.8 GB RSS,
@@ -571,8 +571,7 @@ rejected options: task `12-11-review-round-2-fixes`, `research/pdf-bomb.md`.
 ```ts
 // pnpm-workspace.yaml
 patchedDependencies:
-  unpdf@1.9.1: patches/unpdf@1.9.1.patch   // ~790 KB: the bundle is a few very long
-                                           // lines, so the one hunk carries whole lines
+  unpdf@3.1.0: patches/unpdf@3.1.0.patch
 
 // extract/pdf.ts
 declare global { var __pikaPdfInflateBudget: number | undefined }  // remaining decoded bytes
@@ -585,9 +584,10 @@ extractPdf(buffer: Buffer): Promise<ExtractionResult>              // chained on
 - **Two debit points in the patch** (`dist/pdfjs.mjs`), each throwing
   `Error("PDF inflates beyond the extraction limit")` once
   `(globalThis.__pikaPdfInflateBudget -= n) < 0`:
-  - native Flate path, `asyncGetBytesFromDecompressionStream`: every
-    `DecompressionStream` chunk debits `e.byteLength` in the
-    `for await (let e of n)` loop before it is pushed. pdf.js collects the
+  - native Flate/Brotli path, `asyncGetBytesFromDecompressionStream`: every
+    `DecompressionStream` chunk debits `e.byteLength` after `await s.read()`
+    and before it is pushed. On exhaustion, cancel the reader before throwing
+    (the explicit reader no longer has `for await` cleanup). pdf.js collects the
     whole stream there (and decodes a `/Contents` array's streams in parallel),
     never passing through `ensureBuffer`;
   - sync pure-JS path, `DecodeStream.ensureBuffer`: debits the growth
@@ -627,11 +627,12 @@ extractPdf(buffer: Buffer): Promise<ExtractionResult>              // chained on
   patch.
 - **Upgrading unpdf.** The patch is keyed to the exact version and matches
   minified text, so pnpm refuses to install once unpdf changes (unused or
-  non-applying patch). Regenerate it: `pnpm patch unpdf@<new>`, re-apply both
-  debit points in `dist/pdfjs.mjs` (find the `for await` chunk loop in
+  non-applying patch). Install the new version in a temporary project, run
+  `pnpm patch unpdf@<new>`, re-apply both debit points in `dist/pdfjs.mjs`
+  (find the reader loop in
   `asyncGetBytesFromDecompressionStream` and `ensureBuffer`'s
-  `new Uint8Array(n)`), `pnpm patch-commit`, update the `patchedDependencies`
-  key and the comment on `__pikaPdfInflateBudget`, then run
+  `new Uint8Array(n)`), then run `pnpm patch-commit`. Replace the patch, update
+  the exact dependency, `patchedDependencies` and the budget comment, then run
   `pdf-bomb.test.ts` and a Docker build. Never drop the patch to get an upgrade
   through: the budget would then never move, the post-check would pass, and
   extraction would be unbounded again.

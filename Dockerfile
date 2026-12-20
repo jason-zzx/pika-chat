@@ -1,11 +1,11 @@
-FROM docker.io/library/node:22-alpine AS deps
+FROM docker.io/library/node:24-alpine AS deps
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.29.1 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
-FROM docker.io/library/node:22-alpine AS builder
+FROM docker.io/library/node:24-alpine AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DOCKER_BUILD=1
@@ -20,7 +20,7 @@ RUN DATABASE_PATH=":memory:" \
     BETTER_AUTH_SECRET="build-dummy-better-auth-secret-min-32-chars" \
     pnpm build
 
-FROM docker.io/library/node:22-alpine AS runner
+FROM docker.io/library/node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
