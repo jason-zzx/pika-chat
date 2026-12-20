@@ -81,6 +81,8 @@ export function createMcpTurn(actor: Actor, assistantId: string, grantIds: strin
       }
       const client = await pending;
       if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) return unavailable;
+      // The SDK stores x-mcp-header bindings per client; restore them without another tools/list.
+      client.toolsFromDefinitions({ tools: [entry.tool] });
       preview = toolPreview(args);
       const result = await callMcpTool(client, { name: entry.tool.name, arguments: args, options: { signal, timeout: 20_000 } }, dispatch);
       const receipt = { durationMs: duration(), arguments: preview };

@@ -19,6 +19,7 @@ const defaults = () => ({
   modern: false,
   advertiseTools: true,
   callStatus: 0,
+  requiredCallHeaders: new Headers(),
   endCallStream: false,
   redirect: "",
   onInitialize: () => {},
@@ -55,10 +56,13 @@ export async function startMcpServer() {
         const page = Number(params?.cursor ?? 0);
         if (remote.failPage === page) return fail();
         const nextCursor = remote.repeatCursor ? "1" : remote.pages[page + 1] ? `${page + 1}` : undefined;
-        return send({ tools: remote.pages[page] ?? [], nextCursor });
+        return send({ resultType: remote.modern ? "complete" : undefined, tools: remote.pages[page] ?? [], nextCursor });
       }
       case "tools/call": {
         remote.calls.push(params);
+        for (const [name, value] of remote.requiredCallHeaders) {
+          if (request.headers[name] !== value) return response.writeHead(400).end();
+        }
         if (remote.callStatus) return response.writeHead(remote.callStatus).end();
         if (remote.endCallStream) return response.writeHead(200, { "content-type": "text/event-stream" }).end(": open\n\n");
         const result = await remote.respond(params);

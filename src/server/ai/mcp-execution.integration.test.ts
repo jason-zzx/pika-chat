@@ -255,6 +255,29 @@ it("keeps credentials on an established session but resolves the newest credenti
     .toEqual(["Bearer SECRET-token", "Bearer SECRET-token", "Bearer SECRET-new"]);
 });
 
+it("restores x-mcp-header bindings from the cached tool on a fresh client without listing tools again", async () => {
+  remote.modern = true;
+  const { send } = await setup([{
+    ...mcpTool("get_latest_release", true),
+    inputSchema: {
+      type: "object", required: ["owner", "repo"],
+      properties: {
+        owner: { type: "string", "x-mcp-header": "repository-owner" },
+        repo: { type: "string", "x-mcp-header": "repo" },
+      },
+    },
+  }]);
+  const repository = { owner: "demo", repo: "weekly" };
+  remote.requiredCallHeaders = new Headers({ "Mcp-Param-repository-owner": repository.owner, "Mcp-Param-repo": repository.repo });
+  remote.respond = () => ({ resultType: "complete", structuredContent: { tag_name: "v1.2.1" } });
+  provider.steps = [[search("latest release")], [call("mcp_github_get_latest_release", repository)]];
+  await finish(await send("What is the latest release of demo/weekly?"));
+
+  expect(remote.requests.map(({ method }) => method)).toEqual(["server/discover", "tools/call"]);
+  expect(remote.calls).toMatchObject([{ name: "get_latest_release", arguments: repository }]);
+  expect(JSON.parse(results(2).at(-1) ?? "null")).toMatchObject({ status: "success", data: { tag_name: "v1.2.1" } });
+});
+
 it.each([401, 403])("treats HTTP %i as a rejected write without retrying and reads another service in a later step", async (status) => {
   const { actor, assistantId, send, history } = await setup([mcpTool("create_issue", false)]);
   second.pages = [[mcpTool("get_issue", true)]];
