@@ -1929,3 +1929,26 @@ Reviewed the assistant memory system for prompt, category and injection improvem
 ### Status
 
 [OK] **Completed**
+
+
+## Session 74: 远程 MCP：按助手授权、按需发现与调用
+<!-- trellis-session: v=2 fp=5ced28bacec8f54d -->
+
+**Date**: 2026-12-19
+**Task**: 远程 MCP：按助手授权、按需发现与调用
+**Branch**: `main`
+
+### Summary
+
+完成 Streamable HTTP 服务管理、凭证加密、助手逐项授权、按需发现与执行、只读重生成及私有调用卡片。验证撤权、写入响应丢失、重复派发防护和预算超限回执；同步规范，精简父子任务研究材料。类型检查、Lint、全量测试（242 文件 / 2,509 例）、本地协议回环与桌面及模拟触屏验收通过。真实模型行为、供应商兼容性与费用、Skills + MCP 综合验收和生产构建留给父任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `01614d7` | feat(mcp): add remote servers, assistant grants and deferred tool execution |
+| `72e02bb` | docs(trellis): document MCP contracts and streamline task research |
+
+### Status
+
+[OK] **Completed**
