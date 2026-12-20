@@ -11,7 +11,7 @@ import type { ToolBudget } from "./tool-budget";
 import { toolPreview } from "./tool-preview";
 
 const unavailable = { status: "not-executed", model: { status: "not-executed" } };
-const unknown = { status: "unknown", guidance: "Verify with a read-only query first. Do not resubmit." };
+const unknown = { status: "unknown", guidance: "Verify with a read-only query first. Do not resubmit. If still unconfirmed, ask the user to check the external service before retrying." };
 const toolError = { status: "failed", reason: "tool-error" };
 
 /** Never forward _meta, binary content or embedded resources. Structured
