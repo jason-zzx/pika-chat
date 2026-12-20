@@ -255,6 +255,35 @@ it("keeps credentials on an established session but resolves the newest credenti
     .toEqual(["Bearer SECRET-token", "Bearer SECRET-token", "Bearer SECRET-new"]);
 });
 
+it.each([401, 403])("treats HTTP %i as a rejected write without retrying and reads another service in a later step", async (status) => {
+  const { actor, assistantId, send, history } = await setup([mcpTool("create_issue", false)]);
+  second.pages = [[mcpTool("get_issue", true)]];
+  const mirror = await mcp.saveMcpServer({ name: "Mirror", url: second.url }, actor);
+  mcp.setMcpGrants(assistantId, { serverId: mirror.id, revision: mirror.revision, names: ["get_issue"] }, actor);
+  const issue = { id: 21, state: "closed" };
+  second.respond = () => ({ structuredContent: issue });
+  remote.callStatus = status;
+  provider.steps = [[search("issue")], [create], [call("mcp_mirror_get_issue", { id: 21 })]];
+  await finish(await send("Create a GitHub issue, then check issue #21 on Mirror."));
+
+  expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
+  expect(remote.requests.find(({ method }) => method === "tools/call")?.headers.authorization).toBe("Bearer SECRET-token");
+  expect(remote.calls).toEqual([{ name: "create_issue", arguments: args }]);
+  expect(JSON.parse(results(2).at(-1) ?? "null")).toMatchObject({ status: "failed", reason: "request" });
+  expect(second.calls).toEqual([{ name: "get_issue", arguments: { id: 21 } }]);
+  expect(JSON.parse(results(3).at(-1) ?? "null")).toMatchObject({ status: "success", data: issue });
+  expect(provider.calls).toHaveLength(4);
+
+  const cards = (await history()).at(-1)?.parts.filter(isExtensionPart).filter((p) => p.type === "tool-mcpCall");
+  expect(cards).toMatchObject([
+    { input: { serviceName: "GitHub", toolName: "create_issue" },
+      output: { status: "failed", arguments: { text: JSON.stringify(args), truncated: false } } },
+    { input: { serviceName: "Mirror", toolName: "get_issue" },
+      output: { status: "success", result: { text: JSON.stringify(issue) } } },
+  ]);
+  expect(cards?.[0]?.output).not.toHaveProperty("result");
+});
+
 it("returns a structured-only business error once but withholds protocol and connection errors without retrying a lost write", async () => {
   const { actor, assistantId, send, history } = await setup([
     mcpTool("read_issue", true), mcpTool("create_issue"), mcpTool("edit_issue", false), mcpTool("list_issues", true),

@@ -18,6 +18,7 @@ const defaults = () => ({
   repeatCursor: false,
   modern: false,
   advertiseTools: true,
+  callStatus: 0,
   endCallStream: false,
   redirect: "",
   onInitialize: () => {},
@@ -58,6 +59,7 @@ export async function startMcpServer() {
       }
       case "tools/call": {
         remote.calls.push(params);
+        if (remote.callStatus) return response.writeHead(remote.callStatus).end();
         if (remote.endCallStream) return response.writeHead(200, { "content-type": "text/event-stream" }).end(": open\n\n");
         const result = await remote.respond(params);
         if (result === null) return response.destroy();
