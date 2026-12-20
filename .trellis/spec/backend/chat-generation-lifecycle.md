@@ -228,7 +228,7 @@ index for queued/running/stopping). `chat_messages` gains nullable
 
 ### Client recovery and account boundary
 
-- SDK baseline: `ai@7.0.170`, `@ai-sdk/react@4.0.174`. Keep POST SSE,
+- SDK baseline: `ai@7.1.15`, `@ai-sdk/react@4.0.211`. Keep POST SSE,
   `useChat`, the chat pool and regenerate placement; no custom UI state machine.
 - Seed history **before** resume. Use `resumeStreamIsReplay: true` to replace
   the same message ID in place. A 204 resume requires canonical history

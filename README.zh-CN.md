@@ -17,7 +17,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/React-19-61dafb?logo=react" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38bdf8?logo=tailwindcss" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Drizzle_ORM-SQLite-c5f74f?logo=drizzle" alt="Drizzle ORM" />
   <img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker" alt="Docker Ready" />
@@ -139,8 +139,8 @@ docker compose -f docker-compose.rustfs.yml up -d
 ### 方案 3：本地开发环境搭建
 
 #### 环境要求
-- **Node.js**: >= 22
-- **pnpm**: 11.9+
+- **Node.js**：开发和测试请使用 22.x（至少 22.22.2）、24.x（至少 24.15.0）或 26 及以上版本。
+- **pnpm**：使用 [`package.json`](./package.json) 中锁定的版本。启用 Corepack 后会自动选择该版本。
 
 #### 操作步骤
 

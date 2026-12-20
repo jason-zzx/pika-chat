@@ -9,13 +9,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@capacitor/android": "8.6.2",
-    "@capacitor/core": "8.6.2"
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.6.2",
+    "@capacitor/cli": "8.7.1",
     "@pika/shell-ui": "workspace:*",
-    "typescript": "5.9.3",
-    "vite": "8.3.8"
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
   }
 }
