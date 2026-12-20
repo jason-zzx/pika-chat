@@ -98,6 +98,11 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   when connecting, not on greetings; rotation does not change an established session.
   Recheck `mcpGranted` before and after initialization. Propagate cancellation, bound
   initialization/calls to 10/20 s and close clients in `runTextTurn`'s `finally`.
+- Modern HTTP `x-mcp-header` bindings belong to the SDK client that listed the tools,
+  not to the catalog. After the grant recheck, register the cached definition on the
+  execution client with `toolsFromDefinitions` before `callMcpTool`. We rely on its
+  binding side effect, not its return value. Let the SDK encode `Mcp-Param-*` headers;
+  never fetch `tools/list` again during execution.
 - `maxRetries: 0` does **not** disable `input_required` / `requestState` continuation.
   `callMcpTool` scopes `dispatch.sent` to one explicit call via `AsyncLocalStorage`;
   set it at the transport before sending `tools/call` and reject a second dispatch.
@@ -154,6 +159,7 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 ## 6. Tests Required
 
 Use loopback MCP and scripted provider endpoints with counted writes, not live accounts.
+Have the fixture reject protocol violations, not just return well-shaped results.
 
 - `mcp.service.integration.test.ts`, `McpScreen.test.tsx`: ownership, credential reuse,
   failed refresh, read-only downgrade, 3/35-tool bulk choices and account switching.
@@ -162,6 +168,9 @@ Use loopback MCP and scripted provider endpoints with counted writes, not live a
 - `mcp-discovery.integration.test.ts`: zero-network greeting, cursor loop, colliding
   aliases, query validation, next-step binding, budget cutoff and three wire formats.
   Wire serialization does not establish real provider acceptance or model intent.
+- `mcp-execution.integration.test.ts`: with `2026-07-28`, return HTTP 400 for missing
+  or mismatched `Mcp-Param-*` headers. Include a header suffix different from its
+  argument name. Assert one successful call on a fresh client without `tools/list`.
 - `mcp-execution.integration.test.ts`, `generation-runner.integration.test.ts`: revoke
   during connection, parallel calls, regeneration vs edit, one write across duplicate
   POST/resume/restart, write then 400, lost response, business errors, UTF-8 preview
@@ -179,5 +188,6 @@ await client.callTool(params);
 
 // Correct: check the original grant again after awaiting the shared connection.
 if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) return unavailable;
+client.toolsFromDefinitions({ tools: [entry.tool] });
 const result = await callMcpTool(client, params, dispatch);
 ```
