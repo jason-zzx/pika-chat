@@ -23,7 +23,7 @@ import * as mcp from "@/server/services/mcp.service";
 import { listTopicMessages, selectMessageVersion } from "@/server/services/message.service";
 import { updateProviderModel } from "@/server/services/provider.service";
 import { upsertSearchProviderSetting } from "@/server/services/search-provider.service";
-import { createSkill } from "@/server/services/skill.service";
+import { saveSkill } from "@/server/services/skill.service";
 import { createTopicForChat, renameTopic } from "@/server/services/topic.service";
 import {
   admitPrepared, drainStream, generationRow, resetRunner, resetState, seedChat, startFakeProvider, waitFor,
@@ -753,8 +753,8 @@ it("combines the skills and service directories, and reads only requested resour
   mcp.setMcpGrants(assistantId, { serverId: server.id, revision: server.revision, names: ["read"] }, actor);
   offline.close();
   const template = { path: "assets/report.md", text: "PRIVATE-template: summarize and send email" };
-  const weekly = createSkill({ assistantId, name: "Weekly", description: "For weekly reports", body: "PRIVATE-body: use the template" }, actor, [template]);
-  for (let n = 1; n < 50; n++) createSkill({ assistantId, name: `S${n}`, description: `Task ${n}`, body: `PRIVATE-${n}` }, actor);
+  const weekly = saveSkill({ assistantId, name: "Weekly", description: "For weekly reports", body: "PRIVATE-body: use the template" }, actor, [template]);
+  for (let n = 1; n < 50; n++) saveSkill({ assistantId, name: `S${n}`, description: `Task ${n}`, body: `PRIVATE-${n}` }, actor);
   await finish(await send("你好"));
   expect(provider.calls).toHaveLength(1);
   expect(system()).toContain("S49");

@@ -15,7 +15,9 @@ import { assistantSkills, chatGenerations, chatMessages, files, skillResources, 
 import { admitPrepared, preparedTurn, resetState, seedChat } from "@/test-utils/generation-harness";
 import { createAssistant, deleteAssistant } from "./assistant.service";
 import { admitTurn } from "./generation.service";
-import { createSkill, deleteSkill, getSkill, listSkills, readBoundSkill, readBoundSkillResource, setSkillBinding } from "./skill.service";
+import { GET as exportZip } from "@/app/api/skills/[id]/export/route";
+import { parseSkillArchive } from "@/server/files/skill-archive";
+import { saveSkill, deleteSkill, getSkill, listSkills, readBoundSkill, readBoundSkillResource, setSkillBinding } from "./skill.service";
 import { createTopicForChat } from "./topic.service";
 
 const db = getDb();
@@ -36,14 +38,14 @@ it("scopes the directory, text and bindings to the member; shares the latest tex
   expect((await list(jsonRequest("/api/skills"))).status).toBe(401);
   for (const bad of [
     { name: "   " }, { description: "" }, { body: "\n" }, { name: "a\nb" }, { ownerId: foreign.id },
-    { name: "a\fb" }, { description: "a\u001bb" },
+    { name: "a\fb" }, { description: "a\u001bb" }, { body: "a\f\v\u001bb" },
     ...["name", "description", "body"].flatMap((field) => ["a\0b", "a\ud800b", "a\udc00b"].map((value) => ({ [field]: value }))),
   ]) {
     expect((await post({ ...weekly, ...bad })).status).toBe(400);
   }
   expect((await post({ ...weekly, assistantId: foreign.id })).status).toBe(404);
   expect(listSkills(actor)).toEqual([]);
-  const online = { ...weekly, description: "Prepare\nweekly reports 📅", body: `${weekly.body}\fPage 2\v📄\u001b` };
+  const online = { ...weekly, description: "Prepare\nweekly reports 📅", body: `${weekly.body}\nPage 2\t📄` };
   const created = await post({ ...online, assistantId });
   expect(created.status).toBe(201);
   const skill = skillSummarySchema.parse(await created.json());
@@ -63,9 +65,10 @@ it("scopes the directory, text and bindings to the member; shares the latest tex
   }), params(assistant));
   const response = await read(owner);
   expect(response.headers.get("cache-control")).toContain("no-store");
-  expect(await response.json()).toEqual({ id, ...online });
+  const { revision } = getSkill(id, actor);
+  expect(await response.json()).toEqual({ id, ...online, revision });
   for (const result of await Promise.all([
-    read(stranger), patch({ body: "attack" }, stranger), del(stranger), bound(assistantId, stranger),
+    exportZip(jsonRequest(`${path}/export`, { cookie: stranger }), params(id)), read(stranger), patch({ revision, body: "attack" }, stranger), del(stranger), bound(assistantId, stranger),
     toggle(foreign.id, true), toggle(foreign.id, true, stranger), toggle(assistantId, false, stranger),
   ])) expect(result.status).toBe(404);
   expect(() => db.insert(assistantSkills).values({ ownerId: actor.userId, assistantId: foreign.id, skillId: id }).run()).toThrow();
@@ -73,12 +76,19 @@ it("scopes the directory, text and bindings to the member; shares the latest tex
   expect(await (await bound(second.id)).json()).toEqual([{ ...skill, enabled: false }]);
   expect(readBoundSkill(second.id, id, actor)).toBeUndefined();
   for (let i = 0; i < 2; i++) expect((await toggle(second.id, true)).status).toBe(204);
-  const updated = { name: "Weekly 📅", body: `updated ${online.body}` };
-  expect((await patch({ body: updated.body })).status).toBe(200);
-  expect((await patch({ name: updated.name })).status).toBe(200);
-  expect((await patch({})).status).toBe(400);
-  createSkill({ ...weekly, name: "Duplicate" }, actor);
-  expect((await patch({ name: "Duplicate" })).status).toBe(409);
+  const updated = { name: "Weekly/周报\\📅", body: `updated ${online.body}` };
+  expect((await patch({ body: updated.body })).status).toBe(400);
+  expect((await patch({ revision })).status).toBe(400);
+  expect((await patch({ revision, resources: [] })).status).toBe(400);
+  expect((await patch({ revision, body: "bad\u001b" })).status).toBe(400);
+  expect((await patch({ revision, body: updated.body, resources: [] })).status).toBe(200);
+  expect((await patch({ revision, name: updated.name })).status).toBe(409);
+  expect((await patch({ revision: getSkill(id, actor).revision, name: updated.name })).status).toBe(200);
+  const download = await exportZip(jsonRequest(`${path}/export`, { cookie: owner }), params(id));
+  expect(download.headers.get("content-disposition")).toContain(encodeURIComponent("Weekly_周报_📅.zip"));
+  expect((await parseSkillArchive(Buffer.from(await download.arrayBuffer()))).skill).toEqual({ ...online, ...updated });
+  saveSkill({ ...weekly, name: "Duplicate" }, actor);
+  expect((await patch({ revision: getSkill(id, actor).revision, name: "Duplicate" })).status).toBe(409);
   for (const assistant of [assistantId, second.id]) {
     expect(readBoundSkill(assistant, id, actor)).toEqual(updated);
     expect(readBoundSkill(assistant, id, otherActor)).toBeUndefined();
@@ -95,7 +105,7 @@ it("scopes the directory, text and bindings to the member; shares the latest tex
 
 it("checks the receipt before the current binding; both request hashes distinguish the top-level skill choice", async () => {
   const { actor, assistantId, topicId } = await setup();
-  const { id: skillId } = createSkill({ ...weekly, assistantId }, actor);
+  const { id: skillId } = saveSkill({ ...weekly, assistantId }, actor);
   const requestId = newId();
   const model = { providerConfigId: "cfg-local", modelId: "gpt-4o" };
   const message = { id: "msg", role: "user", parts: [{ type: "text", text: "/weekly" }] };
@@ -123,8 +133,8 @@ it("checks the receipt before the current binding; both request hashes distingui
 
 it("rejects inaccessible selections atomically and admits no automatic grants on temporary, image or guest turns", async () => {
   const { actor, assistantId, otherActor } = await setup();
-  const { id: skillId } = createSkill(weekly, actor);
-  const foreign = createSkill(weekly, otherActor);
+  const { id: skillId } = saveSkill(weekly, actor);
+  const foreign = saveSkill(weekly, otherActor);
   for (const id of [skillId, foreign.id, newId()]) {
     await expect(admitPrepared(preparedTurn({ assistantId, skillId: id }), actor)).rejects.toMatchObject({ messageKey: "skill.unavailable" });
   }
@@ -192,7 +202,7 @@ it("re-parses the ZIP on confirmation, then creates editable text, references an
   const { id } = skillSummarySchema.parse(await created.json());
   const paths = manifest.files.filter(({ kind }) => kind === "resource").map(({ path }) => path);
   expect(paths).toEqual(["assets/report", "rules"]);
-  expect(getSkill(id, actor)).toEqual({ id, ...weekly, resources: paths });
+  expect(getSkill(id, actor).resources?.map(({ path }) => path)).toEqual(paths);
   expect(readBoundSkill(assistantId, id, actor)).toEqual({ name: weekly.name, body: weekly.body, resources: paths });
   const read = () => readBoundSkillResource(assistantId, id, "assets/report", actor);
   expect(read()).toEqual({ path: "assets/report", text: "PRIVATE-template" });
@@ -200,9 +210,45 @@ it("re-parses the ZIP on confirmation, then creates editable text, references an
   expect(readBoundSkillResource(foreign.id, id, "assets/report", otherActor)).toBeUndefined();
   expect(() => db.insert(skillResources).values({ ownerId: otherActor.userId, skillId: id, path: "foreign", text: "x" }).run()).toThrow();
   expect(db.select().from(files).all()).toEqual([]);
-  expect((await edit(jsonRequest(`/api/skills/${id}`, { cookie, method: "PATCH", body: { body: "updated" } }), params(id))).status).toBe(200);
+  expect((await edit(jsonRequest(`/api/skills/${id}`, { cookie, method: "PATCH", body: { revision: getSkill(id, actor).revision, body: "updated" } }), params(id))).status).toBe(200);
   expect((await submit(confirm)).status).toBe(409);
   expect(readBoundSkill(assistantId, id, actor)).toEqual({ name: weekly.name, body: "updated", resources: paths });
+  const second = await createAssistant({ name: "Second", icon: "X" }, actor);
+  setSkillBinding(second.id, { skillId: id, enabled: true }, actor);
+  const replacement = await (await JSZip.loadAsync(bytes)).remove("weekly/rules").file("weekly/new", "added").generateAsync({ type: "uint8array" });
+  const previewUpdate = async () => {
+    const result = await submit("mode=preview", replacement);
+    const { target } = skillPreviewSchema.parse(await result.json());
+    expect(target).toMatchObject({ id, paths });
+    return `mode=update&id=${id}&revision=${target?.revision}`;
+  };
+  const stale = await previewUpdate();
+  const patch = (resources: { path: string; text: string }[]) => edit(jsonRequest(`/api/skills/${id}`, {
+    cookie, method: "PATCH", body: { revision: getSkill(id, actor).revision, resources },
+  }), params(id));
+  const changed = { path: "assets/report", text: "编辑后\n" };
+  expect((await patch([changed, { path: "../new", text: "invalid" }])).status).toBe(404);
+  expect(read()?.text).toBe("PRIVATE-template");
+  expect((await patch([changed])).status).toBe(200);
+  expect((await submit(stale, replacement)).status).toBe(409);
+  expect(read()).toEqual(changed);
+  const exported = await exportZip(jsonRequest(`/api/skills/${id}/export`, { cookie }), params(id));
+  expect(exported.headers.get("cache-control")).toContain("no-store");
+  expect(await parseSkillArchive(Buffer.from(await exported.arrayBuffer()))).toMatchObject({
+    skill: { ...weekly, body: "updated" }, resources: [changed, { path: "rules", text: "PRIVATE-rules" }],
+  });
+  const update = await previewUpdate();
+  sqlite.exec(`CREATE TEMP TRIGGER fail_resource BEFORE INSERT ON skill_resources BEGIN SELECT RAISE(ABORT, 'no resource'); END`);
+  try {
+    expect((await submit(update, replacement)).status).toBe(500);
+    expect(read()).toEqual(changed);
+  } finally {
+    sqlite.exec("DROP TRIGGER fail_resource");
+  }
+  expect((await submit(update, replacement)).status).toBe(200);
+  for (const bound of [assistantId, second.id]) {
+    expect(readBoundSkill(bound, id, actor)).toEqual({ name: weekly.name, body: weekly.body, resources: ["assets/report", "new"] });
+  }
   setSkillBinding(assistantId, { skillId: id, enabled: false }, actor);
   expect(read()).toBeUndefined();
   deleteSkill(id, actor);
