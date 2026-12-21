@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 77
-- **Last Active**: 2026-12-20
+- **Total Sessions**: 78
+- **Last Active**: 2026-12-21
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~30 | Active |
+| `journal-2.md` | ~53 | Active |
 | `journal-1.md` | ~2000 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 78 | 2026-12-21 | 远程 MCP OAuth 授权与按需续期 | `990d1da`, `2fe48d7` | `dev-v1.3` |
 | 77 | 2026-12-20 | Capacitor 9 升级与 Android 17 局域网适配 | `657bb8c`, `e9eaee9` | `dev-v1.3` |
 | 76 | 2026-12-20 | 生成日志降噪与 MCP 结构化错误诊断 | `c8f9a0f`, `d59c3eb` | `main` |
 | 75 | 2026-12-20 | Skills 与远程 MCP：真实模型联调和父任务验收 | `7deb7ac`, `c9aca22` | `main` |
