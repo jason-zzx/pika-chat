@@ -296,11 +296,11 @@
         "builtinDescription": "让模型使用其自带的网络搜索。不支持内置搜索的服务商将正常回答。",
         "tool": "搜索工具",
         "toolDescription": "应用通过你配置的服务商搜索网络。",
-        "toggleLabel": "工具 · 网络搜索模式：{mode}",
         "noProviders": "未配置搜索服务商。",
         "addProvider": "在设置中添加"
       },
       "tools": {
+        "label": "工具",
         "back": "返回",
         "manage": "管理",
         "settings": "设置",
@@ -316,11 +316,7 @@
         "mcpNoneShort": "清空",
         "mcpAutoRunHint": "启用后可自动执行，建议使用只读工具。",
         "mcpReauthorizeHint": "此服务需要重新授权后才能使用。",
-        "mcpReauthorizeAction": "前往设置重新授权",
-        "tooltipWeb": "网络搜索：{mode}",
-        "tooltipSkill": "技能：{name}",
-        "tooltipMcp": "MCP：已启 {count} 项",
-        "tooltipReauthorize": "MCP 需要重新授权"
+        "mcpReauthorizeAction": "前往设置重新授权"
       }
     },
     "Skills": {

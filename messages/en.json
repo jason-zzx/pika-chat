@@ -296,11 +296,11 @@
         "builtinDescription": "Ask the model to use its own web search. Vendors without built-in search answer normally.",
         "tool": "Search tool",
         "toolDescription": "The app searches the web via your configured providers.",
-        "toggleLabel": "Tools · Web search mode: {mode}",
         "noProviders": "No search providers configured.",
         "addProvider": "Add one in settings"
       },
       "tools": {
+        "label": "Tools",
         "back": "Back",
         "manage": "Manage",
         "settings": "Settings",
@@ -316,11 +316,7 @@
         "mcpNoneShort": "Clear",
         "mcpAutoRunHint": "Enabled tools run automatically. Read-only tools are recommended.",
         "mcpReauthorizeHint": "Reauthorize this server before using its tools.",
-        "mcpReauthorizeAction": "Reauthorize in settings",
-        "tooltipWeb": "Web search: {mode}",
-        "tooltipSkill": "Skill: {name}",
-        "tooltipMcp": "MCP: {count} enabled",
-        "tooltipReauthorize": "MCP needs reauthorization"
+        "mcpReauthorizeAction": "Reauthorize in settings"
       }
     },
     "Skills": {
