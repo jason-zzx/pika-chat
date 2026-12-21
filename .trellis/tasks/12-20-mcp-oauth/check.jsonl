@@ -1,0 +1,6 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"集成环境及质量检查命令"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"设置交互与回归验证"}
+{"file":".trellis/spec/backend/mcp-client.md","reason":"授权快照、工具重发、错误分类和敏感信息隔离"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"凭据迁移和并发刷新条件写入"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"检查 OAuth 敏感值与未筛选异常不会记录"}
+{"file":".trellis/tasks/12-20-mcp-oauth/research/sdk-and-admission.md","reason":"核对 issuer、跨源端点、握手与工具 401 差异、原生回跳及 native-shell.md 来源隔离规则"}

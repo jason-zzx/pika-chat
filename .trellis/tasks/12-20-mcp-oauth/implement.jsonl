@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/mcp-client.md","reason":"连接、目录提交、授权与单次工具派发的现有契约"}
+{"file":".trellis/spec/backend/auth-guidelines.md","reason":"成员身份、访客限制及会话边界"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"SQLite 迁移、短事务、归属和凭据加密"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"授权回调和 MCP 失败诊断的安全字段"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"账号隔离的设置查询与失效"}
+{"file":".trellis/spec/frontend/i18n.md","reason":"设置和聊天的双语操作提示"}
+{"file":".trellis/tasks/12-20-mcp-oauth/research/sdk-and-admission.md","reason":"SDK 跨源传输与 issuer 约束、原生回跳锚点及执行前必读的 native-shell.md 章节"}

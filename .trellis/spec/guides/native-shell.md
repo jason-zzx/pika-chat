@@ -34,6 +34,7 @@ interface PikaNative {
   shareLink?(input: { title: string; url: string }): void; // system share sheet (Android, macOS desktop)
   shareFile?(file: PikaNativeFile): void; // system share sheet for a generated file (Android*, macOS desktop)
   saveFile?(file: PikaNativeFile): void; // "Save as" for a generated file (Android* only)
+  mcpOAuth?: PikaNativeMcpOAuth; // external authorization; see MCP OAuth below
   navigation?: PikaNativeNavigation; // logical Back bridge (optional for older shells/servers)
   desktop?: PikaNativeDesktop; // desktop-only settings, storage, updates, diagnostics
 }
@@ -195,6 +196,30 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   clear the flag while the page, which never re-sends `navState`, stays.
 - Adding a method: extend the type in `src/global.d.ts`, the remote preload,
   and the main-process handler (with its origin check) together.
+
+### MCP OAuth
+
+- Follow the [MCP OAuth contract](../backend/mcp-client.md#oauth-identity-and-handoff)
+  and `PikaNativeMcpOAuth` in `src/global.d.ts`. An existing shell without this
+  capability needs an upgrade, not a WebView sign-in. Never export Pika cookies.
+- `prepare()` precedes start and returns `{ kind: "desktop", port }` or
+  `{ kind: "android" }`. The provider's registered callback is always the site
+  callback, **not** the temporary listener. `open({ authorizationUrl, requestId })`
+  resolves **on return**, with `{ ticket, requestId }` only for the initiating
+  main frame, site/profile and request. Cancellation or timeout resolves `null`;
+  `cancel()` is idempotent and also releases a prepared channel before open.
+- Desktop preload exposes only the new `mcpOAuth` capability conditionally on the
+  configured origin and top frame. Keep the main-process sender check. Closing to
+  the tray or hiding on macOS keeps the listener alive so a valid return can restore
+  the window. Release it on actual quit, site switch, document or renderer loss.
+- Desktop uses the system browser and `http://127.0.0.1:<port>/mcp/oauth/return`
+  with `ticket` and `requestId` in the **query**. A fragment never reaches HTTP.
+  Android uses Custom Tabs and `io.github.jasonzzx.pikachat://mcp/oauth/return`
+  with the same query. Reply through the original `JavaScriptReplyProxy`; never
+  navigate the WebView to the intent URI or deliver to a replacement document.
+- Check `mcp-oauth.test.ts` and `McpOAuthRequestTest.kt`, then exercise the
+  actual shell with a logged-out external browser. Verify cancellation, late return
+  after site/profile switch or process loss, and desktop listener cleanup.
 
 ## `/api/health` and compatibility
 
