@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 
 import { openSqlite } from "./client";
 
-it.each([10, 11, 13, 15, 16, 17])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
+it.each([10, 11, 13, 15, 16, 17, 18])("upgrades a populated database with %i migrations without renumbering versions or losing FTS triggers", (count) => {
   const sqlite = openSqlite(":memory:");
   const config = { migrationsFolder: "./src/server/db/migrations" };
   const existing = readMigrationFiles(config).slice(0, count);
@@ -35,12 +35,18 @@ it.each([10, 11, 13, 15, 16, 17])("upgrades a populated database with %i migrati
     insert into skills(id,owner_id,name,description,body) values ('s','u','Weekly','Reports','Draft');
     insert into assistant_skills(owner_id,assistant_id,skill_id) values ('u','a','s');
   `);
+  if (count >= 18) sqlite.exec(`
+    insert into mcp_servers(id,owner_id,name,url,encrypted_headers,catalog) values ('srv','u','Example','http://localhost','ciphertext','[]');
+    insert into assistant_mcp_tools(id,owner_id,assistant_id,server_id,tool_name) values ('g1','u','a','srv','read');
+  `);
   migrate(drizzle(sqlite), config);
   expect(sqlite.pragma("foreign_key_check")).toEqual([]);
   expect(sqlite.pragma("quick_check", { simple: true })).toBe("ok");
   expect(sqlite.prepare("select count(*) from assistant_skills").pluck().get()).toBe(count >= 16 ? 1 : 0);
   expect(sqlite.prepare("select count(*) from skill_resources").pluck().get()).toBe(0);
-  expect(sqlite.prepare("select count(*) from assistant_mcp_tools").pluck().get()).toBe(0);
+  expect(sqlite.prepare("select id from assistant_mcp_tools").pluck().all()).toEqual(count >= 18 ? ["g1"] : []);
+  if (count >= 18) expect(sqlite.prepare("select encrypted_headers, encrypted_oauth, oauth_status from mcp_servers").get())
+    .toEqual({ encrypted_headers: "ciphertext", encrypted_oauth: null, oauth_status: null });
   expect(sqlite.prepare("select knowledge_enabled from assistants").pluck().get()).toBe(1);
   expect(sqlite.prepare("select memory_revision from assistants").pluck().get()).toBe(0);
   expect(sqlite.prepare("select rowid from knowledge_search where knowledge_search match 'hello'").pluck().all()).toEqual(count === 13 ? [8] : []);

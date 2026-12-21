@@ -1,4 +1,5 @@
 import type { locales } from "@/i18n/locales";
+import type { McpOAuthStart } from "@/lib/schemas/mcp";
 
 import messages from "../messages/en.json";
 
@@ -49,6 +50,14 @@ declare global {
     onBack(listener: () => void): () => void;
   }
 
+  interface PikaNativeMcpOAuth {
+    prepare(): Promise<NonNullable<McpOAuthStart["returnMode"]>>;
+    /** Resolves on return to the initiating view, not on browser launch. Null on cancellation or timeout. */
+    open(input: { authorizationUrl: string; requestId: string }): Promise<{ ticket: string; requestId: string } | null>;
+    /** Release the prepared return channel, including any pending open. Idempotent. */
+    cancel(): void;
+  }
+
   interface PikaNativeFile {
     name: string;
     type: string;
@@ -75,6 +84,7 @@ declare global {
     shareFile?(file: PikaNativeFile): void;
     /** Save a generated file through the shell's save dialog. Optional: without it blob downloads are used. */
     saveFile?(file: PikaNativeFile): void;
+    mcpOAuth?: PikaNativeMcpOAuth;
     navigation?: PikaNativeNavigation;
     desktop?: PikaNativeDesktop;
   }

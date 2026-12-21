@@ -2,7 +2,7 @@
 
 import { PlusIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import SettingsBadge from "@/components/settings/SettingsBadge";
 import SettingsCard from "@/components/settings/SettingsCard";
@@ -16,8 +16,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAssistantTree } from "@/hooks/use-assistant-tree";
-import { useMcpChange, useMcpGrants, useMcpServers } from "@/hooks/use-mcp";
-import { apiErrorMessage } from "@/lib/api/error-message";
+import { useMcpChange, useMcpGrants, useMcpOAuthFinish, useMcpServers } from "@/hooks/use-mcp";
+import { apiErrorCode, apiErrorMessage } from "@/lib/api/error-message";
 import type { McpServer } from "@/lib/schemas/mcp";
 import { useComposerStore } from "@/stores/composer-store";
 import McpEditor from "./McpEditor";
@@ -34,24 +34,51 @@ function Picker({ label, items, selected, onChange }: {
   );
 }
 
-export default function McpScreen() {
+export default function McpScreen({ redirectUri }: { redirectUri: string }) {
   const t = useTranslations("Settings.Mcp");
   const tCommon = useTranslations("Common");
   const tErrors = useTranslations("Errors");
   const list = useMcpServers();
   const change = useMcpChange();
+  const { mutate: finish, isPending: finishing, error: finishError, reset: resetFinish } = useMcpOAuthFinish();
   const [selected, setSelected] = useState<string>();
-  const [editor, setEditor] = useState<{ server?: McpServer } | null>(null);
+  const [editor, setEditor] = useState<{ server?: McpServer; oauth?: boolean } | null>(null);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
+  const submitTicket = useCallback((ticket: string) => {
+    finish(ticket, { onSuccess: ({ id }) => setSelected(id) });
+  }, [finish]);
+  useEffect(() => {
+    const { hash, pathname, search } = window.location;
+    if (!hash.startsWith("#ticket=")) return;
+    // Let Next's parent effect install its history wrapper first, otherwise
+    // the router can restore the fragment on its next render.
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      window.history.replaceState(null, "", pathname + search);
+      if (!window.pikaNative) submitTicket(hash.slice("#ticket=".length));
+    });
+    return () => { active = false; };
+  }, [submitTicket]);
+
   const servers = list.data ?? [];
   const server = servers.find(({ id }) => id === selected) ?? servers[0];
+  const challenged = apiErrorCode(change.error) === "MCP_OAUTH_CHALLENGE";
+  const oauthTone = server?.oauthStatus === "connected" ? "success" : "destructive";
+  const edit = (server?: McpServer, oauth = false) => {
+    resetFinish();
+    change.reset();
+    setEditor({ server, oauth });
+  };
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <fieldset disabled={finishing} className="flex min-w-0 flex-col gap-5">
+      {finishing && <p role="status">{t("oauthFinishing")}</p>}
+      {finishError && <p role="alert" className="text-destructive">{apiErrorMessage(finishError, tErrors, "mcp.action")}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {server && <div className="min-w-0 flex-auto sm:max-w-80">
-          <Picker label={t("server")} items={servers} selected={server.id} onChange={(id) => { change.reset(); setSelected(id); }} />
+          <Picker label={t("server")} items={servers} selected={server.id} onChange={(id) => { change.reset(); resetFinish(); setSelected(id); }} />
         </div>}
-        <Button onClick={() => setEditor({})}><PlusIcon aria-hidden="true" />{t("create")}</Button>
+        <Button onClick={() => edit()}><PlusIcon aria-hidden="true" />{t("create")}</Button>
       </div>
       {list.isError ? <div role="alert">{apiErrorMessage(list.error, tErrors, "mcp.action")}
         <Button variant="link" onClick={() => void list.refetch()}>{t("retry")}</Button>
@@ -60,20 +87,26 @@ export default function McpScreen() {
           <div className="min-w-0 flex-auto wrap-anywhere">
             <p className="font-medium">{server.name}</p>
             <p className="text-sm text-muted-foreground">{server.url}</p>
-            <p className="text-xs text-muted-foreground">{t(server.configured ? "configured" : "none")}</p>
+            {server.oauthStatus ? <SettingsBadge tone={oauthTone}>
+              {t(server.oauthStatus === "connected" ? "oauthConnected" : "oauthExpired")}
+            </SettingsBadge> : <p className="text-xs text-muted-foreground">{t(server.configured ? "configured" : "none")}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ refresh: server.id })}>
+            {(server.oauthStatus || challenged) && <Button disabled={change.isPending} onClick={() => edit(server, true)}>
+              {t(challenged ? "useOAuth" : "reauthorize")}
+            </Button>}
+            {server.oauthStatus !== "reauthorize" && <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ refresh: server.id })}>
               {t(change.isPending ? "loading" : "refresh")}
-            </Button>
-            <Button variant="outline" disabled={change.isPending} onClick={() => setEditor({ server })}>{t("edit")}</Button>
+            </Button>}
+            <Button variant="outline" disabled={change.isPending} onClick={() => edit(server)}>{t("edit")}</Button>
             <Button variant="destructive" disabled={change.isPending} onClick={() => setDeleting(server)}>{t("delete")}</Button>
           </div>
         </SettingsCard>
         {change.isError && <p role="alert" className="text-destructive">{apiErrorMessage(change.error, tErrors, "mcp.action")}</p>}
         <Permissions server={server} />
       </>}
-      {editor && <McpEditor server={editor.server} onClose={(id) => {
+      {editor && <McpEditor server={editor.server} oauth={editor.oauth} redirectUri={redirectUri}
+        onTicket={(ticket) => { setEditor(null); submitTicket(ticket); }} onClose={(id) => {
         if (id) { setSelected(id); change.reset(); }
         setEditor(null);
       }} />}
@@ -81,7 +114,7 @@ export default function McpScreen() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="wrap-anywhere">{t("deleteTitle", { name: deleting?.name ?? "" })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deleteHint")}</AlertDialogDescription>
+            <AlertDialogDescription>{t("deleteHint")}{deleting?.oauthStatus && <> {t("oauthDeleteHint")}</>}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
@@ -91,7 +124,7 @@ export default function McpScreen() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </fieldset>
   );
 }
 

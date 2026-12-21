@@ -1,5 +1,6 @@
 const en = {
   localName: "This computer",
+  mcpOAuthReturn: "Return to Pika Chat to see the authorization result. You can close this tab.",
   show: "Show Pika Chat",
   hide: "Hide Pika Chat",
   switchServer: "Switch server",
@@ -27,6 +28,7 @@ const en = {
 
 const zhCN: typeof en = {
   localName: "此电脑",
+  mcpOAuthReturn: "请返回 Pika Chat 查看授权结果。你可以关闭此标签页。",
   show: "显示 Pika Chat",
   hide: "隐藏 Pika Chat",
   switchServer: "切换服务器",

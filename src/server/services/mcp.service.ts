@@ -1,11 +1,13 @@
 import "server-only";
 
+import { aborted } from "node:util";
+
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 
 import { newId } from "@/lib/id";
 import type { McpFields, McpGrants, McpServer } from "@/lib/schemas/mcp";
 import { errorLogFields } from "@/server/ai/diagnostics";
-import { discoverMcp, excludedMcpFormats, mcpFailure, type McpTool } from "@/server/ai/mcp-client";
+import { connectMcp, discoverMcp, excludedMcpFormats, mcpFailure, type McpConnection, type McpTool } from "@/server/ai/mcp-client";
 import type { McpCandidate } from "@/server/ai/mcp-tools";
 import type { Actor } from "@/server/auth/actor";
 import { decryptSecret, encryptSecret } from "@/server/crypto";
@@ -13,6 +15,7 @@ import { getDb, type DbExecutor } from "@/server/db/client";
 import { assistants, assistantMcpTools as grants, mcpServers as servers } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
+import { bearerChallenge, issueOAuthTokens, readOAuth, reauthorize, type OAuthCredentials } from "./mcp-oauth";
 
 type ServerRow = typeof servers.$inferSelect;
 const owned = (id: string, actor: Actor) => and(eq(servers.ownerId, actor.userId), eq(servers.id, id));
@@ -23,6 +26,13 @@ const stale = () => new AppError("CONFLICT", 409, "mcp.stale");
 function requireServer(id: string, actor: Actor, db: DbExecutor = getDb()) {
   const row = db.select().from(servers).where(owned(id, actor)).get();
   if (!row) throw notFound();
+  return row;
+}
+
+export function mcpOAuthTarget(input: { id?: string; revision?: number }, actor: Actor) {
+  if (!input.id) return;
+  const row = requireServer(input.id, actor);
+  if (row.updatedAt.getTime() !== input.revision) throw stale();
   return row;
 }
 
@@ -39,32 +49,44 @@ function toolSummary(tool: McpTool) {
 }
 
 function summary(row: ServerRow): McpServer {
-  return { id: row.id, name: row.name, url: row.url, configured: row.encryptedHeaders !== null,
-    revision: row.updatedAt.getTime(), tools: row.catalog.map(toolSummary) };
+  return { id: row.id, name: row.name, url: row.url, configured: row.encryptedHeaders !== null || row.encryptedOAuth !== null,
+    ...(row.oauthStatus && { oauthStatus: row.oauthStatus }), revision: row.updatedAt.getTime(), tools: row.catalog.map(toolSummary) };
 }
 
 export function listMcpServers(actor: Actor) {
   return getDb().select().from(servers).where(eq(servers.ownerId, actor.userId)).orderBy(servers.name).all().map(summary);
 }
 
-function headers(encrypted: string | null): Record<string, string> | undefined {
-  return encrypted === null ? undefined : JSON.parse(decryptSecret(encrypted));
-}
-
-async function discover({ url, auth }: McpFields, actor: Actor, previous?: ServerRow) {
+async function discover({ url, auth }: McpFields, actor: Actor, previous?: ServerRow, oauth?: OAuthCredentials) {
   const started = Date.now();
+  let challenged = false;
   try {
-    const values = auth === undefined && previous?.url === url ? headers(previous.encryptedHeaders)
+    if (oauth) {
+      const catalog = await discoverMcp({ url, headers: { Authorization: `Bearer ${oauth.tokens.access_token}` } });
+      return { catalog, credentials: { encryptedHeaders: null, encryptedOAuth: encryptSecret(JSON.stringify(oauth)), oauthStatus: "connected" as const } };
+    }
+    const reuse = auth === undefined && previous?.url === url;
+    if (reuse && previous.encryptedOAuth) {
+      // A catalog-only edit must not write back a superseded refresh token.
+      return { catalog: await discoverMcp(mcpConnection(previous.id, actor)), credentials: {} };
+    }
+    const encrypted = reuse ? previous.encryptedHeaders : null;
+    const values: Record<string, string> | undefined = encrypted ? JSON.parse(decryptSecret(encrypted))
       : !auth ? undefined : "token" in auth ? { Authorization: `Bearer ${auth.token}` }
       : Object.fromEntries(auth.headers.map(({ name, value }) => [name, value]));
-    return { catalog: await discoverMcp({ url, headers: values }), values };
+    const catalog = await discoverMcp({ url, headers: values, onUnauthorized: values ? undefined : (header) => {
+      challenged = !!bearerChallenge(header);
+    } });
+    const encryptedHeaders = values ? encrypted ?? encryptSecret(JSON.stringify(values)) : null;
+    return { catalog, credentials: { encryptedHeaders, encryptedOAuth: null, oauthStatus: null } };
   } catch (error) {
-    logger[error instanceof AppError ? "error" : "warn"]({
+    if (challenged) throw new AppError("MCP_OAUTH_CHALLENGE", 422, "mcp.oauthChallenge");
+    logger[error instanceof AppError && error.code === "INTERNAL" ? "error" : "warn"]({
       phase: "discovery", userId: actor.userId, serverId: previous?.id, durationMs: Math.max(0, Date.now() - started),
       ...errorLogFields(error), ...mcpFailure(error).codes,
     }, "MCP discovery failed");
     if (error instanceof AppError) throw error;
-    throw new AppError("PROVIDER_ERROR", 502, "mcp.connection");
+    throw new AppError("PROVIDER_ERROR", 502, oauth ? "mcp.oauthTools" : "mcp.connection");
   }
 }
 
@@ -75,17 +97,19 @@ export async function testMcpServer(input: McpFields & { id?: string }, actor: A
 
 /** Complete discovery before taking the write lock. A slow refresh cannot
  * overwrite a concurrent edit or bring a deleted service back to life. */
-export async function saveMcpServer(input: McpFields | { id: string; fields?: McpFields }, actor: Actor) {
-  const { previous, draft } = "id" in input
-    ? { previous: requireServer(input.id, actor), draft: input.fields }
-    : { previous: undefined, draft: input };
+export async function saveMcpServer(input: McpFields | { id: string; fields?: McpFields } |
+  { id?: string; revision?: number; fields: McpFields; oauth: OAuthCredentials }, actor: Actor) {
+  const { previous, draft, oauth } = "oauth" in input
+    ? { previous: mcpOAuthTarget(input, actor), draft: input.fields, oauth: input.oauth }
+    : "id" in input
+      ? { previous: requireServer(input.id, actor), draft: input.fields }
+      : { previous: undefined, draft: input };
   const fields = previous ? draft ?? { name: previous.name, url: previous.url } : draft;
   const { name, url } = fields;
-  const { catalog, values } = await discover(fields, actor, previous);
-  const encryptedHeaders = values ? encryptSecret(JSON.stringify(values)) : null;
+  const { catalog, credentials } = await discover(fields, actor, previous, oauth);
   try {
     return getDb().transaction((tx) => {
-      const changes = { name, url, encryptedHeaders, catalog };
+      const changes = { name, url, ...credentials, catalog };
       if (!previous) {
         return summary(tx.insert(servers).values({ ...changes, id: newId(), ownerId: actor.userId }).returning().get());
       }
@@ -170,9 +194,77 @@ export function mcpGranted(assistantId: string, entry: McpCandidate, actor: Acto
     eq(grants.id, entry.grantId), eq(grants.serverId, entry.serverId), eq(grants.toolName, entry.tool.name))).get();
 }
 
-export function mcpConnection(id: string, actor: Actor) {
-  const row = getDb().select({ url: servers.url, encrypted: servers.encryptedHeaders }).from(servers)
+type Renewal = { encrypted: string; task: Promise<void> };
+const shared = globalThis as { mcpRenewals?: Map<string, Renewal> };
+const renewals = shared.mcpRenewals ??= new Map<string, Renewal>();
+
+/** A refresh may outlive its caller, a reauthorization or even the server.
+ * Only its own credential generation can change; catalog revisions stay put. */
+async function refreshOAuth(id: string, actor: Actor, url: string, encrypted: string, current: OAuthCredentials) {
+  const condition = and(owned(id, actor), eq(servers.encryptedOAuth, encrypted), eq(servers.oauthStatus, "connected"));
+  try {
+    const next = await issueOAuthTokens(url, current);
+    getDb().update(servers).set({ encryptedOAuth: encryptSecret(JSON.stringify(next)) }).where(condition).run();
+  } catch (error) {
+    if (!(error instanceof AppError && error.code === "MCP_REAUTHORIZE")) throw error;
+    getDb().update(servers).set({ oauthStatus: "reauthorize" }).where(condition).run();
+  }
+}
+
+export function mcpConnection(id: string, actor: Actor): McpConnection {
+  const row = getDb().select({ url: servers.url, headers: servers.encryptedHeaders, encrypted: servers.encryptedOAuth }).from(servers)
     .where(owned(id, actor)).get();
   if (!row) throw notFound();
-  return { url: row.url, headers: headers(row.encrypted) };
+  const { url } = row;
+  if (!row.encrypted) return { url, headers: row.headers === null ? undefined : JSON.parse(decryptSecret(row.headers)) };
+
+  function latest() {
+    const current = getDb().select({ url: servers.url, encrypted: servers.encryptedOAuth, status: servers.oauthStatus })
+      .from(servers).where(owned(id, actor)).get();
+    if (!current) throw notFound();
+    if (!current.encrypted || current.url !== url) throw stale();
+    if (current.status === "reauthorize") throw reauthorize();
+    return { encrypted: current.encrypted, credentials: readOAuth(current.encrypted) };
+  }
+
+  return async (signal) => {
+    async function renew({ encrypted, credentials }: ReturnType<typeof latest>, retry = false) {
+      signal.throwIfAborted();
+      if (retry || !credentials.tokens.refresh_token) {
+        getDb().update(servers).set({ oauthStatus: "reauthorize" })
+          .where(and(owned(id, actor), eq(servers.encryptedOAuth, encrypted))).run();
+        return latest();
+      }
+      let pending = renewals.get(id);
+      if (pending?.encrypted !== encrypted) {
+        const task = refreshOAuth(id, actor, url, encrypted, credentials).finally(() => {
+          if (renewals.get(id)?.task === task) renewals.delete(id);
+        });
+        pending = { encrypted, task };
+        renewals.set(id, pending);
+      }
+      // Stopping one turn must not cancel another topic's rotating refresh.
+      await Promise.race([pending.task, aborted(signal, pending.task)]);
+      signal.throwIfAborted();
+      return latest();
+    }
+
+    let current = latest();
+    const { expiresAt, tokens } = current.credentials;
+    if (expiresAt !== undefined && expiresAt <= Date.now() + (tokens.refresh_token ? 30_000 : 0)) {
+      current = await renew(current);
+    }
+    for (let attempt = 0; ; attempt++) {
+      let rejected = false;
+      try {
+        return await connectMcp({ url, headers: { Authorization: `Bearer ${current.credentials.tokens.access_token}` },
+          onUnauthorized: () => { rejected = true; } }, signal);
+      } catch (error) {
+        if (!rejected || signal.aborted) throw error;
+        const next = latest();
+        current = next.encrypted !== current.encrypted ? next : await renew(current, attempt > 0);
+        if (attempt > 0) throw error;
+      }
+    }
+  };
 }

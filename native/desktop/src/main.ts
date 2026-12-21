@@ -30,6 +30,7 @@ import { classifyHealth, normalizeServerUrl } from "@pika/shell-ui/servers";
 import { loadStrings } from "./i18n";
 import { hotkeySchema } from "./hotkey";
 import { createLocalServer, localPaths } from "./local-server";
+import { createMcpOAuth } from "./mcp-oauth";
 import { clearStorageCategory, desktopLogPath, measureStorageUsage } from "./storage";
 import { appearanceSchema, closeActionSchema, loadConfig, saveConfig } from "./store";
 import { createUpdater } from "./updater";
@@ -217,6 +218,7 @@ function start() {
     view: WebContentsView;
     server: Server;
     partition: string;
+    mcpOAuth: ReturnType<typeof createMcpOAuth>;
     webNavReady: boolean;
     theme: DesktopThemeColors | null;
     temporaryTopicId: string | null;
@@ -373,6 +375,7 @@ function start() {
   const closeRemote = (): Promise<void> => {
     closeServerMenu();
     if (!remote) return Promise.resolve();
+    remote.mcpOAuth.cancel();
     const pendingDelete = deleteTemporaryTopic();
     const view = remote.view;
     remote = null;
@@ -390,6 +393,7 @@ function start() {
   const showShell = (query: string, { dropRemote = false }: { dropRemote?: boolean } = {}) => {
     connectToken++;
     if (!shellAttached) {
+      remote?.mcpOAuth.cancel();
       // The detached shell view still holds its previous document's last frame, painted with the appearance
       // the shell had then, and would show it until the new document paints. A fresh view shows only its
       // background meanwhile. shell-ui mirrors this server's appearance, so keep the server's palette until
@@ -622,6 +626,7 @@ function start() {
         partition,
         additionalArguments: [
           `--pika-server-name=${encodeURIComponent(server.name)}`,
+          `--pika-origin=${server.url}`,
           `--pika-connected-since=${config.connectedSince}`,
         ],
         // A reply must be able to finish, and notify, while the window sits in the tray.
@@ -631,7 +636,11 @@ function start() {
     secureSession(view.webContents.session);
     guardRemote(view.webContents, server);
     attachNavInput(view.webContents);
-    remote = { view, server, partition, webNavReady: false, theme: null, temporaryTopicId: null };
+    const mcpOAuth = createMcpOAuth((url) => shell.openExternal(url), t.mcpOAuthReturn);
+    view.webContents.on("did-navigate", mcpOAuth.cancel);
+    view.webContents.on("render-process-gone", mcpOAuth.cancel);
+    view.webContents.on("destroyed", mcpOAuth.cancel);
+    remote = { view, server, partition, mcpOAuth, webNavReady: false, theme: null, temporaryTopicId: null };
     shellAttached = false;
     void view.webContents.loadURL(url);
     attach(view);
@@ -684,7 +693,10 @@ function start() {
   };
 
   // Local mode needs its server to answer the temporary chat's delete, so the delete comes first.
-  const beforeQuit = () => deleteTemporaryTopic().then(localServer.shutdown);
+  const beforeQuit = () => {
+    remote?.mcpOAuth.cancel();
+    return deleteTemporaryTopic().then(localServer.shutdown);
+  };
   // A failed install does not quit, and beforeQuit already stopped the local server. Reconnect through
   // the shell like a server switch: the restart may pick another port, and connect() only signs in and
   // attaches a fresh view while the shell is shown (a restart failure then lands on its error view).
@@ -848,6 +860,25 @@ function start() {
       if (!fromRemote(event)) throw new Error("forbidden sender");
       return run(schema.parse(raw));
     });
+
+  const oauthFor = (event: IpcMainEvent | IpcMainInvokeEvent) =>
+    !shellAttached && !event.sender.isDestroyed() && fromRemote(event) && event.senderFrame === event.sender.mainFrame
+      ? remote?.mcpOAuth : undefined;
+
+  ipcMain.handle("native:mcpOAuth:prepare", (event) => {
+    const oauth = oauthFor(event);
+    if (!oauth) throw new Error("forbidden sender");
+    return oauth.prepare();
+  });
+  ipcMain.handle("native:mcpOAuth:open", async (event, raw: unknown) => {
+    const oauth = oauthFor(event);
+    if (!oauth) throw new Error("forbidden sender");
+    const result = await oauth.open(raw);
+    if (!result || oauthFor(event) !== oauth) return null;
+    showWindow();
+    return result;
+  });
+  ipcMain.on("native:mcpOAuth:cancel", (event) => oauthFor(event)?.cancel());
 
   handleRemote("native:desktop:getSettings", z.undefined(), () => ({
     closeAction: config.closeAction,

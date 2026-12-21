@@ -16,6 +16,13 @@ contextBridge.exposeInMainWorld("pikaNative", {
     shareLink: (input: { title: string; url: string }) => ipcRenderer.send("native:shareLink", input),
     shareFile: (file: { name: string; type: string; data: ArrayBuffer }) => ipcRenderer.send("native:shareFile", file),
   }),
+  ...(window === window.top && location.origin === argument("--pika-origin=") && {
+    mcpOAuth: {
+      prepare: () => ipcRenderer.invoke("native:mcpOAuth:prepare"),
+      open: (input: { authorizationUrl: string; requestId: string }) => ipcRenderer.invoke("native:mcpOAuth:open", input),
+      cancel: () => ipcRenderer.send("native:mcpOAuth:cancel"),
+    },
+  }),
   navigation: {
     setCanGoBack: (canGoBack: boolean) => ipcRenderer.send("native:navState", { canGoBack }),
     onBack: (listener: () => void) => {

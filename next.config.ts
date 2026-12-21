@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   allowedDevOrigins: ['192.168.99.203'],
+  // Next's dev request logger prints the full query, including the authorization code and state.
+  logging: { incomingRequests: { ignore: [/^\/api\/mcp-servers\/oauth\/callback\/?(?:\?|$)/] } },
   // Redirect /settings before RSC rendering so direct visits skip SettingsIndexPage's
   // thrown NEXT_REDIRECT (which trips React Flight dev performance.measure under clock skew).
   async redirects() {

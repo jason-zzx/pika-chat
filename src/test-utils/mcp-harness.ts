@@ -1,4 +1,4 @@
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createServer, type IncomingHttpHeaders, type RequestListener } from "node:http";
 
 import type { McpTool } from "@/server/ai/mcp-client";
 
@@ -23,6 +23,7 @@ const defaults = () => ({
   requiredCallHeaders: new Headers(),
   endCallStream: false,
   redirect: "",
+  oauth: undefined as { handle: RequestListener; challenge: string; challengeOnList?: boolean; accepts: (authorization?: string) => boolean } | undefined,
   onInitialize: (): void | Promise<void> => {},
   respond: (({ name }: Params) => ({ content: [{ type: "text", text: name }] })) as (input: Params) => unknown,
 });
@@ -31,6 +32,7 @@ const defaults = () => ({
  * hosted service. A null result simulates a lost response after a write. */
 export async function startMcpServer() {
   const server = createServer(async (request, response) => {
+    if (remote.oauth && request.url !== "/mcp") return remote.oauth.handle(request, response);
     if (request.method !== "POST") {
       response.writeHead(request.method === "DELETE" ? 204 : 405).end();
       return;
@@ -40,6 +42,10 @@ export async function startMcpServer() {
     const { method, id, params } = JSON.parse(body);
     remote.requests.push({ method, headers: request.headers });
     if (remote.redirect) return response.writeHead(307, { location: remote.redirect }).end();
+    const protectedMethod = remote.oauth?.challengeOnList ? "tools/list" : remote.modern ? "server/discover" : "initialize";
+    if (remote.oauth && method === protectedMethod && !remote.oauth.accepts(request.headers.authorization)) {
+      return response.writeHead(401, { "www-authenticate": remote.oauth.challenge }).end("PRIVATE-challenge");
+    }
     const send = (result: unknown) => response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
     const fail = (code = -32601) => response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message: "PRIVATE-protocol-error" } }));
     response.setHeader("content-type", "application/json");

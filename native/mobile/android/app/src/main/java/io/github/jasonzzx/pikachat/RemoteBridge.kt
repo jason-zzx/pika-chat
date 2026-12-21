@@ -3,7 +3,9 @@ package io.github.jasonzzx.pikachat
 import android.graphics.Color
 import android.net.Uri
 import android.webkit.WebView
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.graphics.ColorUtils
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -49,6 +51,56 @@ class RemoteBridge(
         private set
     private var pendingFile: JSONObject? = null
 
+    // A reply proxy belongs to one JS object in one frame. Never deliver a ticket via evaluateJavascript
+    // to whatever document happens to occupy the WebView after the browser returns.
+    private var oauthFrame: JavaScriptReplyProxy? = null
+    private var oauthRequest: McpOAuthRequest? = null
+    private var oauthCall = 0
+    private val oauthTimeout = Runnable { cancelMcpOAuth() }
+
+    private fun isOAuthView() = activity.isCurrentRemoteBridge(this) && !activity.isShellVisible &&
+        PikaHostPlugin.originOf(webView.url?.let { Uri.parse(it) }) == origin && WebViewCompat.getProfile(webView).name == origin
+
+    private fun JavaScriptReplyProxy.reply(call: Int, result: JSONObject? = null, failed: Boolean = false) {
+        postMessage(JSONObject().put("call", call).put("result", result ?: JSONObject.NULL).put("failed", failed).toString())
+    }
+
+    private fun openMcpOAuth(frame: JavaScriptReplyProxy, json: JSONObject) {
+        val call = json.optInt("call")
+        if (oauthFrame !== frame || oauthRequest != null || !isOAuthView()) return frame.reply(call)
+        val request = McpOAuthRequest.parse(json.opt("authorizationUrl") as? String, json.opt("requestId") as? String)
+        if (request == null) {
+            cancelMcpOAuth()
+            return frame.reply(call, failed = true)
+        }
+        oauthRequest = request
+        oauthCall = call
+        runCatching {
+            CustomTabsIntent.Builder().build().launchUrl(activity, Uri.parse(request.authorizationUrl))
+        }.onFailure { finishMcpOAuth(failed = true) }
+    }
+
+    fun receiveMcpOAuth(uri: String) {
+        val request = oauthRequest ?: return
+        val ticket = request.ticket(uri) ?: return
+        if (!isOAuthView()) return cancelMcpOAuth()
+        finishMcpOAuth(JSONObject().put("ticket", ticket).put("requestId", request.requestId))
+    }
+
+    fun onCustomTabReturn() {
+        // singleTask delivers onNewIntent before resuming; Back from the tab has no intent.
+        if (oauthRequest != null) cancelMcpOAuth()
+    }
+
+    fun cancelMcpOAuth() = finishMcpOAuth()
+
+    private fun finishMcpOAuth(result: JSONObject? = null, failed: Boolean = false) {
+        webView.removeCallbacks(oauthTimeout)
+        if (oauthRequest != null) oauthFrame?.reply(oauthCall, result, failed)
+        oauthRequest = null
+        oauthFrame = null
+    }
+
     fun resetNavState() {
         webNavReady = false
         webCanGoBack = false
@@ -60,7 +112,7 @@ class RemoteBridge(
 
     fun install(onTheme: (ThemePalette, ShellAppearance?) -> Unit) {
         val rules = setOf(origin)
-        WebViewCompat.addWebMessageListener(webView, NATIVE_HOST, rules) { _, message, sourceOrigin, isMainFrame, _ ->
+        WebViewCompat.addWebMessageListener(webView, NATIVE_HOST, rules) { _, message, sourceOrigin, isMainFrame, frame ->
             if (!isMainFrame || sourceOrigin.toString() != origin) return@addWebMessageListener
             // The listener runs on the UI thread, so a file header and its ArrayBuffer are handled in post order.
             if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) {
@@ -91,6 +143,16 @@ class RemoteBridge(
             activity.runOnUiThread {
                 if (!activity.isCurrentRemoteBridge(this)) return@runOnUiThread
                 when (json.optString("type")) {
+                    "mcpOAuthPrepare" -> {
+                        val call = json.optInt("call")
+                        if (!isOAuthView()) return@runOnUiThread frame.reply(call, failed = true)
+                        cancelMcpOAuth()
+                        oauthFrame = frame
+                        webView.postDelayed(oauthTimeout, 10 * 60_000L)
+                        frame.reply(call, JSONObject().put("kind", "android"))
+                    }
+                    "mcpOAuthOpen" -> openMcpOAuth(frame, json)
+                    "mcpOAuthCancel" -> if (oauthFrame === frame) cancelMcpOAuth()
                     "notify" -> {
                         val title = json.optString("title", "")
                         val body = json.optString("body", "")
@@ -151,6 +213,21 @@ class RemoteBridge(
                 post({ type: "file", action, name: f.name, mimeType: f.type });
                 $NATIVE_HOST.postMessage(f.data);
               };
+              const oauthCalls = new Map();
+              let nextCall = 0;
+              const callOAuth = (input) => new Promise((resolve, reject) => {
+                const call = ++nextCall;
+                oauthCalls.set(call, { resolve, reject });
+                post({ call, ...input });
+              });
+              $NATIVE_HOST.onmessage = ({ data }) => {
+                const { call, result, failed } = JSON.parse(data);
+                const pending = oauthCalls.get(call);
+                if (!pending) return;
+                oauthCalls.delete(call);
+                if (failed) pending.reject(new Error("Could not start MCP OAuth"));
+                else pending.resolve(result);
+              };
               const backListeners = new Set();
               Object.defineProperty(window, "__pikaDispatchBack", {
                 value: () => {
@@ -180,6 +257,11 @@ class RemoteBridge(
                 setTemporaryTopic: (topicId) => post({ type: "temporaryTopic", topicId: topicId ?? null }),
                 setGenerating: (active) => post({ type: "generating", active: Boolean(active) }),
                 shareLink: (i) => post({ type: "shareLink", ...i }),
+                mcpOAuth: Object.freeze({
+                  prepare: () => callOAuth({ type: "mcpOAuthPrepare" }),
+                  open: ({ authorizationUrl, requestId }) => callOAuth({ type: "mcpOAuthOpen", authorizationUrl, requestId }),
+                  cancel: () => post({ type: "mcpOAuthCancel" }),
+                }),
                 $fileMethods
                 navigation,
               });

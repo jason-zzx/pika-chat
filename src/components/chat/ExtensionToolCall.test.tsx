@@ -51,10 +51,14 @@ it.each(["en", "zh-CN"] as const)("shows MCP diagnostics only on expansion, prio
   expect(screen.getByText(t.verify)).toBeVisible();
   expect(screen.getByText("HTTP 503")).toBeVisible();
   expect(screen.queryByText(t.serverError)).toBeNull();
-  for (const reason of ["connection", "request", "tool-error"] as const) {
+  for (const reason of ["connection", "request", "tool-error", "reauthorize"] as const) {
     rerender(wrapWithIntl(show({ reason }), { locale }));
     expect(screen.getByText(t[reason])).toBeVisible();
   }
+  fireEvent.click(screen.getByRole("button"));
+  expect(screen.getByRole("button")).toHaveTextContent(t.authorizationRequired);
+  expect(screen.queryByText(t.reauthorize)).toBeNull();
+  fireEvent.click(screen.getByRole("button"));
   rerender(wrapWithIntl(show({}), { locale }));
   expect(screen.getByText(/42 (ms|毫秒)/)).toBeVisible();
   expect(screen.queryByText(t["tool-error"])).toBeNull();
