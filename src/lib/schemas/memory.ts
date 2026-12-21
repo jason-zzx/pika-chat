@@ -42,7 +42,7 @@ export function serializeMemories(entries: readonly { content: string }[]) {
   return JSON.stringify(Object.fromEntries(entries.map(({ content }, i) => [memoryAlias(i), content])));
 }
 
-const content = z.string().trim().min(1).max(MEMORY_CONTENT_LIMIT).regex(/^[^\0]+$/);
+const content = z.string().trim().min(1).max(MEMORY_CONTENT_LIMIT).refine((value) => !value.includes("\0"));
 export const memoryVersionSchema = z.object({ version: z.number().int().positive() });
 export const editMemorySchema = memoryVersionSchema.extend({ content });
 const memoryEntrySchema = editMemorySchema.extend({ id: z.string() });
