@@ -9,6 +9,7 @@ import { getDb, type DbExecutor } from "@/server/db/client";
 import { assistants, assistantSkills, skillResources, skills } from "@/server/db/schema";
 import { isUniqueViolation } from "@/server/db/unique-violation";
 import { AppError } from "@/server/errors";
+import { serializeSkillEntry } from "@/server/files/skill-archive";
 
 const summary = { id: skills.id, name: skills.name, description: skills.description };
 const owned = (id: string, actor: Actor) => and(eq(skills.ownerId, actor.userId), eq(skills.id, id));
@@ -27,19 +28,35 @@ export function listSkills(actor: Actor) {
   return getDb().select(summary).from(skills).where(eq(skills.ownerId, actor.userId)).orderBy(skills.name).all();
 }
 
-export function getSkill(id: string, actor: Actor) {
-  const db = getDb();
-  const row = db.select({ ...summary, body: skills.body }).from(skills).where(owned(id, actor)).get();
-  if (!row) throw notFound();
-  const resources = db.select({ path: skillResources.path }).from(skillResources)
-    .where(and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, id)))
+const resourceOwner = (id: string, actor: Actor) => and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, id));
+const stale = () => new AppError("CONFLICT", 409, "skill.stale");
+
+function resourcePaths(id: string, actor: Actor) {
+  return getDb().select({ path: skillResources.path }).from(skillResources).where(resourceOwner(id, actor))
     .orderBy(skillResources.path).all().map(({ path }) => path);
-  return { ...row, ...(resources.length && { resources }) };
 }
 
-function writeSkill<T>(write: () => T) {
+export function skillImportTarget(name: string, actor: Actor) {
+  const row = getDb().select({ id: skills.id, updatedAt: skills.updatedAt }).from(skills)
+    .where(and(eq(skills.ownerId, actor.userId), eq(skills.name, name))).get();
+  if (!row) return;
+  return { id: row.id, revision: row.updatedAt.getTime(), paths: resourcePaths(row.id, actor) };
+}
+
+export function getSkill(id: string, actor: Actor, db: DbExecutor = getDb()) {
+  const row = db.select({ ...summary, body: skills.body, updatedAt: skills.updatedAt }).from(skills).where(owned(id, actor)).get();
+  if (!row) throw notFound();
+  const resources = db.select({ path: skillResources.path, text: skillResources.text }).from(skillResources)
+    .where(resourceOwner(id, actor)).orderBy(skillResources.path).all();
+  const { updatedAt, ...skill } = row;
+  return { ...skill, revision: updatedAt.getTime(), ...(resources.length && { resources }) };
+}
+
+const nextUpdatedAt = (revision: number) => new Date(Math.max(Date.now(), revision + 1));
+
+function writeSkill<T>(write: (tx: DbExecutor) => T) {
   try {
-    return write();
+    return getDb().transaction(write, { behavior: "immediate" });
   } catch (error) {
     if (error instanceof AppError) throw error;
     if (isUniqueViolation(error)) throw new AppError("CONFLICT", 409, "skill.duplicate");
@@ -48,13 +65,19 @@ function writeSkill<T>(write: () => T) {
   }
 }
 
-export function createSkill(
+export function saveSkill(
   { assistantId, name, description, body }: CreateSkill, actor: Actor, resources: { path: string; text: string }[] = [],
+  target?: { id: string; revision: number },
 ) {
-  return writeSkill(() => getDb().transaction((tx) => {
+  return writeSkill((tx) => {
     if (assistantId) checkAssistant(tx, assistantId, actor);
-    const row = tx.insert(skills).values({ id: newId(), ownerId: actor.userId, name, description, body })
-      .returning(summary).get();
+    const row = target
+      ? tx.update(skills).set({ description, body, updatedAt: nextUpdatedAt(target.revision) })
+        .where(and(owned(target.id, actor), eq(skills.name, name), eq(skills.updatedAt, new Date(target.revision))))
+        .returning(summary).get()
+      : tx.insert(skills).values({ id: newId(), ownerId: actor.userId, name, description, body }).returning(summary).get();
+    if (!row) throw stale();
+    if (target) tx.delete(skillResources).where(resourceOwner(row.id, actor)).run();
     if (resources.length) {
       tx.insert(skillResources).values(resources.map(({ path, text }) => ({
         ownerId: actor.userId, skillId: row.id, path, text,
@@ -64,14 +87,22 @@ export function createSkill(
       tx.insert(assistantSkills).values({ ownerId: actor.userId, assistantId, skillId: row.id }).run();
     }
     return row;
-  }, { behavior: "immediate" }));
+  });
 }
 
-export function updateSkill(id: string, { name, description, body }: UpdateSkill, actor: Actor) {
-  const row = writeSkill(() => getDb().update(skills).set({ name, description, body, updatedAt: new Date() })
-    .where(owned(id, actor)).returning(summary).get());
-  if (!row) throw notFound();
-  return row;
+export function updateSkill(id: string, { resources, revision, ...fields }: UpdateSkill, actor: Actor) {
+  return writeSkill((tx) => {
+    const current = getSkill(id, actor, tx);
+    if (current.revision !== revision) throw stale();
+    for (const { path, text } of resources ?? []) {
+      const file = current.resources?.find((item) => item.path === path);
+      if (!file) throw notFound();
+      file.text = text;
+      tx.update(skillResources).set({ text }).where(and(resourceOwner(id, actor), eq(skillResources.path, path))).run();
+    }
+    serializeSkillEntry({ ...current, ...fields });
+    return tx.update(skills).set({ ...fields, updatedAt: nextUpdatedAt(revision) }).where(owned(id, actor)).returning(summary).get();
+  });
 }
 
 export function deleteSkill(id: string, actor: Actor) {
@@ -121,15 +152,12 @@ export function readBoundSkill(assistantId: string, id: string, actor: Actor) {
     .innerJoin(skills, eq(skills.id, assistantSkills.skillId))
     .where(and(bindings(assistantId, actor), owned(id, actor))).get();
   if (!skill) return;
-  const resources = db.select({ path: skillResources.path }).from(skillResources)
-    .where(and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, id)))
-    .orderBy(skillResources.path).all().map(({ path }) => path);
+  const resources = resourcePaths(id, actor);
   return { ...skill, ...(resources.length && { resources }) };
 }
 
 export function readBoundSkillResource(assistantId: string, id: string, path: string, actor: Actor) {
   return getDb().select({ path: skillResources.path, text: skillResources.text }).from(skillResources)
     .innerJoin(assistantSkills, eq(assistantSkills.skillId, skillResources.skillId))
-    .where(and(bindings(assistantId, actor), eq(skillResources.ownerId, actor.userId),
-      eq(skillResources.skillId, id), eq(skillResources.path, path))).get();
+    .where(and(bindings(assistantId, actor), resourceOwner(id, actor), eq(skillResources.path, path))).get();
 }

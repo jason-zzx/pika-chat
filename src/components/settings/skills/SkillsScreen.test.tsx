@@ -7,7 +7,7 @@ import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 import SkillsScreen from "./SkillsScreen";
 
 const summary = { id: "weekly", name: "周报", description: "写工作周报" };
-const full = { ...summary, body: "  私有正文\n", resources: ["assets/template.md"] };
+const full = { ...summary, body: "  私有正文\n", revision: 123, resources: [{ path: "assets/template.md", text: "模板" }] };
 const tree = { assistants: [{
   id: "a1", name: "助手", icon: "X", systemPrompt: null, defaultProviderConfigId: null,
   defaultModelId: null, temperature: null, topP: null, contextMessageLimit: null,
@@ -46,6 +46,9 @@ it("creates an online skill with optional assistant binding and keeps the editor
   change("名称", "重复");
   change("适用场景", full.description);
   expect(button("保存")).toBeDisabled();
+  change("正文（Markdown）", "带控制字符\u001b");
+  expect(screen.getByRole("alert")).toHaveTextContent("控制字符");
+  expect(button("保存")).toBeDisabled();
   change("正文（Markdown）", full.body);
   const enable = await screen.findByRole("checkbox", { name: "为「助手」启用" });
   expect(enable).not.toBeChecked();
@@ -59,6 +62,20 @@ it("creates an online skill with optional assistant binding and keeps the editor
   expect(posted[1]).toEqual({ name: full.name, description: full.description, body: full.body, assistantId: "a1" });
 });
 
+it("keeps one dialog mounted across a pending detail request, a failure and retry", async () => {
+  const pending = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json([summary]))
+    .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json(full)));
+  renderScreen();
+  fireEvent.click(await screen.findByRole("button", { name: /周报/ }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("status")).toBeVisible();
+  pending.resolve(Response.json({ error: { code: "INTERNAL" } }, { status: 500 }));
+  fireEvent.click(await within(dialog).findByRole("button", { name: "重试" }));
+  await screen.findByRole("textbox", { name: "正文（Markdown）" });
+  expect(screen.getByRole("dialog")).toBe(dialog);
+});
+
 it("opens the edit dialog directly from the row, reads the body and attached resources lazily, deletes from edit, and never reuses a list across accounts", async () => {
   const requests: string[] = [];
   let other = false;
@@ -66,7 +83,12 @@ it("opens the edit dialog directly from the row, reads the body and attached res
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url === "/api/skills") return Response.json(other ? [] : [summary]);
     if (init?.method === "DELETE") return new Response(null, { status: 204 });
-    if (init?.method === "PATCH") return Response.json(summary);
+    if (init?.method === "PATCH") {
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        revision: 123, body: "新正文", resources: [{ path: "assets/template.md", text: "新模板" }],
+      });
+      return Response.json(summary);
+    }
     return Response.json(full);
   }));
   const switchTo = renderScreen();
@@ -74,8 +96,23 @@ it("opens the edit dialog directly from the row, reads the body and attached res
   expect(requests).toEqual(["GET /api/skills"]);
   fireEvent.click(row);
   expect(await screen.findByRole("textbox", { name: "正文（Markdown）" })).toHaveValue(full.body);
-  expect(screen.getByText("assets/template.md")).toBeVisible();
+  fireEvent.click(button("assets/template.md"));
+  expect(screen.getByRole("textbox", { name: "assets/template.md" })).toHaveValue("模板");
+  change("assets/template.md", "新模板");
+  expect(button("导出")).toBeDisabled();
+  fireEvent.click(button("取消"));
+  const discard = await screen.findByRole("alertdialog");
+  fireEvent.click(within(discard).getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  fireEvent.click(button("SKILL.md"));
   change("正文（Markdown）", "新正文");
+  fireEvent.click(button("删除 周报"));
+  const deletion = await screen.findByRole("alertdialog");
+  fireEvent.click(within(deletion).getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(field("正文（Markdown）")).toHaveValue("新正文");
+  fireEvent.change(screen.getByRole("combobox", { name: "选择文件" }), { target: { value: "1" } });
+  expect(screen.getByRole("textbox", { name: "assets/template.md" })).toHaveValue("新模板");
   fireEvent.click(button("保存"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(requests).toContain("PATCH /api/skills/weekly");
@@ -101,7 +138,9 @@ it.each(["en", "zh-CN"] as const)("previews each ZIP decision, then confirms onl
     if (url === "/api/skills") return Response.json(saved ? [summary] : []);
     posts.push({ url, body: init?.body });
     if (init?.body === bad) return Response.json({ error: { code: "VALIDATION_FAILED", messageKey: "skill.invalidEntry" } }, { status: 400 });
-    if (url.endsWith("mode=preview")) return Response.json({ name: summary.name, description: summary.description, files: [
+    if (url.endsWith("mode=preview")) return Response.json({
+      target: saved ? { id: summary.id, revision: 123, paths: ["old.md", "image.png"] } : undefined,
+      name: summary.name, description: summary.description, files: [
       { path: "SKILL.md", kind: "entry" }, { path: "template", kind: "resource" },
       { path: ".env", kind: "hidden" }, { path: "scripts/go", kind: "script" }, { path: "image.png", kind: "nonText" },
     ] });
@@ -135,4 +174,14 @@ it.each(["en", "zh-CN"] as const)("previews each ZIP decision, then confirms onl
   expect(posts).toHaveLength(4);
   expect(posts.at(-1)?.url).toBe("/api/skills/import?mode=confirm&assistantId=a1");
   expect(posts.at(-1)?.body).toBe(file);
+  fireEvent.click(button(/Import ZIP|导入 ZIP/));
+  pick(file);
+  await screen.findByText(/This update will overwrite the existing content\.|此次更新将覆盖现有内容。/);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByText("old.md").closest("li")).toHaveTextContent(/Remove|移除/);
+  expect(screen.getByText("image.png").closest("li")).toHaveTextContent(/binary|二进制/);
+  expect(screen.getByText("template").closest("li")).toHaveTextContent(/Add|新增/);
+  fireEvent.click(button(/Confirm update|确认更新/));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(posts.at(-1)).toEqual({ url: "/api/skills/import?mode=update&id=weekly&revision=123", body: file });
 });

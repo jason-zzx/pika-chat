@@ -82,7 +82,7 @@ export default function SkillsScreen() {
           ))}
         </SettingsCard>
       )}
-      {editor && !deleting && (
+      {editor && (
         <SkillEditor
           id={editor.id}
           importing={editor.importing}

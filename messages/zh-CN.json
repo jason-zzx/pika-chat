@@ -768,6 +768,13 @@
       "chooseZip": "选择 ZIP 文件",
       "previewing": "正在读取文件清单…",
       "confirmImport": "确认导入",
+      "update": "更新技能",
+      "confirmUpdate": "确认更新",
+      "updateHint": "已有同名技能，更新后将保留所有助手绑定。",
+      "overwrite": "此次更新将覆盖现有内容。",
+      "updated": "更新",
+      "added": "新增",
+      "removed": "移除",
       "files": {
         "entry": "导入 · 技能正文",
         "resource": "导入 · 参考资料",
@@ -790,8 +797,11 @@
       "enableFor": "为「{name}」启用",
       "empty": "还没有技能。创建一个技能，复用你的做事方法或模板。",
       "emptyTitle": "还没有技能",
-      "detailResources": "附带参考文件（{count}）",
-      "detailResourcesHint": "来自 ZIP 导入，编辑技能正文时会自动保留。",
+      "chooseFile": "选择文件",
+      "export": "导出",
+      "saveBeforeExport": "请先保存修改再导出。",
+      "discard": "放弃未保存的修改？",
+      "discardAction": "放弃修改",
       "loading": "正在加载…",
       "retry": "重试"
     },
@@ -1284,6 +1294,7 @@
       "invalidText": "请将 SKILL.md 保存为 UTF-8 文本，并移除制表符和换行符以外的控制字符。",
       "packageLimit": "技能包超出限制：上传不超过 2 MiB，最多 128 个条目，解压后不超过 4 MiB，文本不超过 50 万字符。",
       "duplicate": "已存在同名技能。",
+      "stale": "技能已被修改或删除，请重新打开或重新预览。",
       "unavailable": "指定的技能已被删除或未为此助手启用。请重新启用或取消指定。",
       "unsupported": "仅登录成员的普通文本对话可以使用技能。"
     },
@@ -1319,6 +1330,7 @@
     "actions": {
       "loadSkills": "无法加载技能。",
       "importSkill": "无法导入此技能。",
+      "exportSkill": "无法导出此技能。",
       "saveSkill": "无法保存技能。",
       "deleteSkill": "无法删除技能。",
       "bindSkill": "无法保存此助手的技能设置。",

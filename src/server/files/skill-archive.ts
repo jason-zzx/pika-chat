@@ -2,21 +2,39 @@ import "server-only";
 
 import { isUtf8 } from "node:buffer";
 import { crc32 } from "node:zlib";
-import { parseDocument } from "yaml";
+import { parseDocument, stringify } from "yaml";
 import { fromBufferPromise, type Entry } from "yauzl";
 
-import { SKILL_NON_TEXT, SKILL_PATH_LIMIT, skillFieldsSchema, type SkillPreview } from "@/lib/schemas/skill";
+import {
+  SKILL_ENTRY_LIMIT, SKILL_NON_TEXT, SKILL_PATH_LIMIT, SKILL_TEXT_LIMIT, skillFieldsSchema, type Skill, type SkillPreview,
+} from "@/lib/schemas/skill";
 import { AppError } from "@/server/errors";
 import { isZipContainer } from "./extract/zip";
 
-const MAX_ENTRIES = 128;
 const MAX_INFLATED = 4 * 1024 * 1024;
-const MAX_TEXT = 500_000;
 const MAX_FRONT_MATTER = 8192;
 const ENTRY = "SKILL.md";
 const invalid = () => new AppError("VALIDATION_FAILED", 400, "skill.invalidArchive");
 const invalidEntry = () => new AppError("VALIDATION_FAILED", 400, "skill.invalidEntry");
 const tooLarge = () => new AppError("QUOTA_EXCEEDED", 413, "skill.packageLimit");
+
+export function serializeSkillEntry({ name, description, body, resources }: Omit<Skill, "id" | "revision">) {
+  const yaml = stringify({ name, description }, { lineWidth: 0 });
+  const text = `---\n${yaml}---\n${body}`;
+  if (text.length + (resources?.reduce((total, file) => total + file.text.length, 0) ?? 0) > SKILL_TEXT_LIMIT) throw tooLarge();
+  return text;
+}
+
+export async function exportSkillArchive(skill: Skill) {
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  zip.file(ENTRY, serializeSkillEntry(skill));
+  for (const { path, text } of skill.resources ?? []) {
+    // Implicit directory entries would count against the import limit.
+    zip.file(path, text, { createFolders: false });
+  }
+  return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+}
 
 function parseEntry(text: string) {
   const front = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n/.exec(text);
@@ -56,7 +74,7 @@ export async function parseSkillArchive(bytes: Buffer) {
   if (!isZipContainer(bytes)) throw invalid();
   try {
     const zip = await fromBufferPromise(bytes, { strictFileNames: true });
-    if (zip.entryCount > MAX_ENTRIES) throw tooLarge();
+    if (zip.entryCount > SKILL_ENTRY_LIMIT) throw tooLarge();
     const entries = new Map<string, ReturnType<typeof entryPath>>();
     let directoryBytes = 0;
     let inflated = 0;
@@ -106,7 +124,7 @@ export async function parseSkillArchive(bytes: Buffer) {
         continue;
       }
       characters += text.length;
-      if (characters > MAX_TEXT) throw tooLarge();
+      if (characters > SKILL_TEXT_LIMIT) throw tooLarge();
       preview.push({ path, kind: path === ENTRY ? "entry" : "resource" });
       if (path === ENTRY) skill = parseEntry(text);
       else resources.push({ path, text });

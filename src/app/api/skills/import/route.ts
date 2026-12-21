@@ -3,7 +3,7 @@ import { SKILL_ZIP_BYTES, skillImportSchema } from "@/lib/schemas/skill";
 import { requireMember } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
 import { parseSkillArchive } from "@/server/files/skill-archive";
-import { createSkill } from "@/server/services/skill.service";
+import { saveSkill, skillImportTarget } from "@/server/services/skill.service";
 
 const headers = { "Cache-Control": "private, no-store" };
 const tooLarge = () => new AppError("QUOTA_EXCEEDED", 413, "skill.packageLimit");
@@ -31,7 +31,12 @@ export const POST = withErrorHandling(async (request) => {
   const actor = await requireMember(request.headers);
   const input = skillImportSchema.parse(Object.fromEntries(new URL(request.url).searchParams));
   const { skill, resources, preview } = await parseSkillArchive(await readArchive(request));
-  if (input.mode === "preview") return Response.json(preview, { headers });
-  const row = createSkill({ ...skill, assistantId: input.assistantId }, actor, resources);
+  if (input.mode === "preview") {
+    return Response.json({ ...preview, target: skillImportTarget(skill.name, actor) }, { headers });
+  }
+  if (input.mode === "update") {
+    return Response.json(saveSkill(skill, actor, resources, input), { headers });
+  }
+  const row = saveSkill({ ...skill, assistantId: input.assistantId }, actor, resources);
   return Response.json(row, { status: 201, headers });
 });

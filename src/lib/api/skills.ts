@@ -1,9 +1,10 @@
 import { AppError } from "@/lib/api/app-error";
 import { parseEmpty, parseJson } from "@/lib/api/parse";
 import {
-  assistantSkillSchema, SKILL_ZIP_BYTES, skillPreviewSchema, skillSchema, skillSummarySchema,
-  type CreateSkill, type SkillBinding, type UpdateSkill,
+  assistantSkillSchema, SKILL_ZIP_BYTES, skillArchiveName, skillPreviewSchema, skillSchema, skillSummarySchema,
+  type CreateSkill, type SkillBinding, type SkillPreview, type SkillSummary, type UpdateSkill,
 } from "@/lib/schemas/skill";
+import { saveBlob } from "@/lib/share/delivery";
 
 const headers = { "content-type": "application/json" };
 const skillUrl = (id: string) => `/api/skills/${encodeURIComponent(id)}`;
@@ -17,9 +18,15 @@ export async function getSkill(id: string, signal: AbortSignal) {
   return parseJson(await fetch(skillUrl(id), { signal }), (value) => skillSchema.parse(value));
 }
 
-function sendArchive(file: File, mode: "preview" | "confirm", assistantId?: string) {
+export async function exportSkill(skill: SkillSummary) {
+  const response = await fetch(`${skillUrl(skill.id)}/export`);
+  await parseEmpty(response);
+  await saveBlob(skillArchiveName(skill.name), await response.blob());
+}
+
+function sendArchive(file: File, mode: "preview" | "confirm", assistantId?: string, target?: SkillPreview["target"]) {
   if (file.size > SKILL_ZIP_BYTES) throw new AppError("QUOTA_EXCEEDED", 413, "skill.packageLimit");
-  const query = new URLSearchParams({ mode });
+  const query = new URLSearchParams(target ? { mode: "update", id: target.id, revision: String(target.revision) } : { mode });
   if (assistantId) query.set("assistantId", assistantId);
   return fetch(`/api/skills/import?${query}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
 }
@@ -29,11 +36,11 @@ export async function previewSkill(file: File) {
 }
 
 type SkillChange = { create: CreateSkill } | { id: string; update: UpdateSkill } | { remove: string }
-  | { archive: File; assistantId?: string };
+  | { archive: File; assistantId?: string; target?: SkillPreview["target"] };
 
 export async function mutateSkill(change: SkillChange) {
   if ("remove" in change) return parseEmpty(await fetch(skillUrl(change.remove), { method: "DELETE" }));
-  const response = "archive" in change ? await sendArchive(change.archive, "confirm", change.assistantId)
+  const response = "archive" in change ? await sendArchive(change.archive, "confirm", change.assistantId, change.target)
     : "create" in change ? await fetch("/api/skills", { method: "POST", headers, body: JSON.stringify(change.create) })
     : await fetch(skillUrl(change.id), { method: "PATCH", headers, body: JSON.stringify(change.update) });
   await parseJson(response, (value) => skillSummarySchema.parse(value));
