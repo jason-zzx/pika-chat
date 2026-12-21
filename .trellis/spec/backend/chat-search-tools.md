@@ -13,16 +13,29 @@ services → routes → `streamText` → stored parts → UI.
 | Endpoint | Contract |
 | --- | --- |
 | `GET/POST /api/skills` | List summaries / create with `{name, description, body, assistantId?}` |
-| `GET/PATCH/DELETE /api/skills/[id]` | Detail / partial edit / delete. Only detail returns the Markdown body and, when present, sorted `resources?: string[]` paths (no resource contents). |
+| `GET/PATCH/DELETE /api/skills/[id]` | Owner detail includes `body`, `revision` (updated_at in ms), sorted `resources?: {path,text}[]`. PATCH requires `revision` and at least one field or resource edit. Omitted paths and `resources: []` preserve existing resources. |
+| `GET /api/skills/[id]/export` | Private no-store ZIP attachment: regenerated SKILL.md (YAML name and description plus saved body) and saved text resources at relative paths. No bindings, discarded metadata, skipped files or implicit directories. |
 | `GET/PATCH /api/assistants/[id]/skills` | Summaries with `enabled` / set `{skillId, enabled}` |
-| `POST /api/skills/import?mode=preview` | 200 `{name, description, files: [{path, kind}]}`; one row per file, no contents or writes |
-| `POST /api/skills/import?mode=confirm` | Optional `&assistantId=…`; 201 summary |
+| `POST /api/skills/import?mode=preview` | 200 `{name, description, files: [{path, kind}], target?: {id, revision, paths}}`; only same-owner name matches have a target. No contents or writes. |
+| `POST /api/skills/import?mode=confirm` | Create only. Optional `&assistantId=…`; 201 summary |
+| `POST /api/skills/import?mode=update&id=…&revision=…` | 200 summary. Match owner, target ID, revision and parsed name. Replace body, description and all resources atomically. No assistantId. |
 
-Both imports take raw `application/zip` and return `private, no-store` on success.
+All import modes take raw `application/zip` and return `private, no-store` on success.
 `SkillEditor` resends only the current successful preview's `File`. Run
 `parseSkillArchive(bytes)` each time; never stage the ZIP or trust a client manifest.
 
-`createSkill(input, actor, resources = [])` writes the skill, `{path, text}` rows
+Never delete and recreate the skill on update: that would cascade away its bindings.
+ZIP updates replace the entire resource set with accepted text files. If an old text
+path becomes binary, show it once as skipped, but do not retain its previous text.
+PATCH instead edits existing paths only, checks combined serialized text size and
+rolls back all edits on unknown paths. Model reads still require separate resource grants.
+
+Both writes advance `updatedAt` to `max(Date.now(), revision + 1)` in the transaction.
+`SkillEditor` freezes the initial detail and its revision together: never submit an
+old draft with a newer revision from a background refetch. Export reads the saved
+package, so disable it while the draft is dirty or saving.
+
+`saveSkill(input, actor, resources = [], target?)` writes the skill, `{path, text}` rows
 and optional binding in one SQLite `immediate` transaction. `0015` enforces unique
 names per owner and owner-scoped `assistant_skills` FKs. Deleting an assistant
 removes only its bindings. `0016` keys `skill_resources` by `(owner_id, skill_id, path)`, cascading
@@ -99,7 +112,7 @@ from legacy PostgreSQL import.
   including after a compatibility fallback. Regenerate inherits the composer's
   current web mode; old versions keep their own persisted parts.
 
-#### Skill ZIP import
+#### Skill ZIP import and export
 
 `src/server/files/skill-archive.ts` parses in memory only. Never extract to disk,
 store in `files`, run code or install dependencies. String limits use UTF-16 units.
@@ -124,8 +137,8 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
   aliases or honor `allowed-tools`.
 - **Shared `skillFieldsSchema`**: trim name (1–100, no CR/LF) and description
   (1–1,024); preserve nonblank Markdown (≤100,000). Reject NUL and unpaired
-  surrogates everywhere. Only metadata and imported text restrict other control
-  characters to TAB, CR and LF; pasted bodies may include form feeds.
+  surrogates everywhere. All text, including pasted bodies, permits only TAB,
+  CR and LF among control characters. Validate on write, not during export.
 
 #### Skill loading
 
@@ -352,7 +365,9 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 | Missing, misplaced or multiple `SKILL.md` files, invalid front matter or fields | 400 `skill.invalidEntry` |
 | Invalid UTF-8 or disallowed controls in `SKILL.md` / ordinary resource | 400 `skill.invalidText` / skip as `nonText` |
 | Upload, entry count, total inflation or total text above limit | 413 `skill.packageLimit` |
-| Duplicate owner/name / failed binding insert | 409 `skill.duplicate` / 500 `unexpected`; roll back all writes |
+| Duplicate owner/name on create, confirm or rename / failed binding insert | 409 `skill.duplicate` / 500 `unexpected`; roll back all writes |
+| Stale update target or mismatched PATCH revision / unknown resource path | 409 `skill.stale` / 404 `skill.notFound`; no partial writes |
+| Invalid pasted body on create or PATCH / missing PATCH revision or no edits | 400; never silently strip content |
 | Explicit skill on guest, temporary or image turn / unbound selection | 403 `skill.unsupported` / 404 `skill.unavailable` |
 | Automatic catalog plus definitions do not fit | Omit catalog, `loadSkill` and `readSkillResource`; retain ordinary chat limits |
 | Oversized explicit selection / automatic load or resource result | `generation.extensionTooLarge` without substitution / `budget` without text |
@@ -391,14 +406,19 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 - `skill-archive.test.ts`: both layouts, Finder, unflagged UTF-8, collisions,
   invalid YAML, links, CRC, entry counts and limits.
 - `skill.service.integration.test.ts`: isolation, confirm reparses, paths match
-  preview, failed binding rolls back all three tables. `memory-migration.test.ts`
+  preview, failed binding rolls back all three tables. Check stale update rejection,
+  replacement rollback, preserved multi-assistant grants and export/reparse after edits.
+  `memory-migration.test.ts`
   and `import-postgres.test.ts`: preserve bindings, skip legacy resource import.
 - `skill-tools.integration.test.ts`: grant timing, parallel guesses, rename,
   revocation, same-name replacement, smaller read after `budget`, fallback,
   explicit memory limits and no private cards in replay, compression or shares.
 - `SkillsScreen`, `ExtensionsScreen` and `ChatView`: both locales, invalid file replaces valid preview,
   confirm only the previewed file and chosen binding; under `/settings/extensions?tab=skills`,
-  row click opens `SkillEditor` directly and lazily loads body and attached `resources` paths;
+  row click opens `SkillEditor` directly and lazily loads body and attached text files;
+  keep one dialog mounted across loading, retry and success. Drafts survive file switching,
+  canceled discard and canceled deletion. Update preview hides binding controls and marks
+  only paths absent from the incoming ZIP as removed, not files already listed as skipped;
   acceptance, rejection and a newer selection while pending.
 
 - Service: CRUD/reorder/isolation integration tests; raw key never in any
