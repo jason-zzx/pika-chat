@@ -31,7 +31,7 @@ export default function MemoryManager({ assistantId, onNavigate }: ManagerProps)
         <BrainIcon aria-hidden="true" className="text-icon" />
         <span className="group-data-[collapsible=icon]:hidden">{t("memory")}</span>
       </SidebarMenuButton>
-      <DialogContent className="flex h-[min(80dvh,32rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className="flex h-[min(80dvh,32rem)] max-h-[calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom)))] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogHeader className="mx-5 shrink-0 border-b pt-5 pb-4 sm:mx-6">
           <DialogTitle className="pr-6">{t("manage")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
@@ -126,7 +126,7 @@ function Entries({ assistantId, onNavigate }: ManagerProps) {
       )}
       {selection ? (
         <Dialog open onOpenChange={(open) => { if (!open) setSelection(null); }}>
-          <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg">
+          <DialogContent className="flex max-h-[calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom)))] flex-col overflow-hidden sm:max-w-lg">
             <ChangeEntry
               entry={selection.entry}
               deleting={selection.deleting}

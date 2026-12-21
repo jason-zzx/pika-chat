@@ -5,9 +5,11 @@ const DISMISSIBLE_OVERLAY_SELECTOR = [
   '[data-open][data-slot="dropdown-menu-sub-content"]',
   '[data-open][data-slot="popover-content"]',
   '[data-open][data-slot="select-content"]',
+  '[data-streamdown="table-fullscreen"]',
+  '[data-streamdown="mermaid-fullscreen"]',
 ].join(", ");
 
-/** True when any dismissible Base UI modal/sheet/menu/popover/select is open. */
+/** True when any dismissible Base UI modal/sheet/menu/popover/select or Streamdown fullscreen overlay is open. */
 export function hasOpenOverlay(): boolean {
   return document.querySelector(DISMISSIBLE_OVERLAY_SELECTOR) !== null;
 }

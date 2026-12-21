@@ -4,10 +4,13 @@ import {
   cleanup,
   fireEvent,
   render,
+  screen,
   waitFor,
 } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import Markdown from "@/components/chat/Markdown";
 
 import {
   AlertDialog,
@@ -53,9 +56,28 @@ import {
   observeOpenOverlay,
 } from "./overlay-dismiss";
 
+const mockStreamdownPlugins = vi.hoisted(() => ({
+  mermaid: {
+    name: "mermaid" as const,
+    type: "diagram" as const,
+    language: "mermaid",
+    getMermaid: () => ({
+      render: async () => ({ svg: "<svg></svg>" }),
+    }),
+  },
+}));
+
+vi.mock("@/components/chat/markdown-plugins", () => ({
+  textNeedsMermaid: () => false,
+  useStreamdownPlugins: () => mockStreamdownPlugins,
+}));
+
 const h = React.createElement;
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function ControlledDialog() {
   const [open, setOpen] = React.useState(true);
@@ -223,5 +245,44 @@ describe("overlay-dismiss", () => {
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(false));
 
     stop();
+  });
+
+  it("detects, observes, and dismisses Streamdown table and mermaid fullscreen", async () => {
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+
+    for (const [text, attr] of [
+      ["| A | B |\n| --- | --- |\n| 1 | 2 |", "table-fullscreen"],
+      ["```mermaid\ngraph TD\n  A-->B\n```", "mermaid-fullscreen"],
+    ] as const) {
+      const onChange = vi.fn();
+      const stop = observeOpenOverlay(onChange);
+      const view = renderWithIntl(h(Markdown, { text }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "View fullscreen" }),
+      );
+
+      await waitFor(() => {
+        expect(
+          document.querySelector(`[data-streamdown="${attr}"]`),
+        ).not.toBeNull();
+        expect(onChange).toHaveBeenLastCalledWith(true);
+      });
+      if (attr === "mermaid-fullscreen") {
+        const toolbar = document.querySelector(
+          '[data-streamdown="mermaid-fullscreen"] > .absolute',
+        );
+        const exitBtn = await screen.findByRole("button", {
+          name: "Exit fullscreen",
+        });
+        expect(toolbar?.contains(exitBtn)).toBe(true);
+      }
+
+      await expectSingleDismiss();
+      await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(false));
+      expect(document.querySelector(`[data-streamdown="${attr}"]`)).toBeNull();
+
+      stop();
+      view.unmount();
+    }
   });
 });

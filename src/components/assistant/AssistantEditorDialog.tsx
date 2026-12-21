@@ -139,7 +139,7 @@ export default function AssistantEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom)))] overflow-y-auto sm:max-w-md">
         <form
           className="grid gap-4"
           onSubmit={(event) => void handleSubmit(event)}

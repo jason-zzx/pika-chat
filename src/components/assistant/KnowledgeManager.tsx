@@ -28,7 +28,7 @@ export default function KnowledgeManager({ assistantId }: { assistantId: string 
         <LibraryIcon aria-hidden="true" className="text-icon" />
         <span className="group-data-[collapsible=icon]:hidden">{t("title")}</span>
       </SidebarMenuButton>
-      <DialogContent className="flex h-[min(85dvh,36rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className="flex h-[min(85dvh,36rem)] max-h-[calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom)))] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogHeader className="mx-5 shrink-0 border-b pt-5 pb-4 sm:mx-6">
           <DialogTitle className="pr-6">{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
@@ -121,7 +121,7 @@ function Documents({ assistantId }: { assistantId: string }) {
       )}
       {selection ? (
         <Dialog open onOpenChange={(open) => { if (!open) setSelection(null); }}>
-          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+          <DialogContent className="max-h-[calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom)))] overflow-y-auto sm:max-w-lg">
             <DialogHeader>
               <DialogTitle className="pr-6 wrap-anywhere">{t("removeTitle", { filename: selection.filename })}</DialogTitle>
               <DialogDescription>{t("removeHint")}</DialogDescription>

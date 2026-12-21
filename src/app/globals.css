@@ -172,6 +172,19 @@
   > :last-child { margin-block-end: 0; }
 }
 
+/* Streamdown portals fullscreen overlays onto body, outside AppShell's safe-area container. */
+[data-streamdown="table-fullscreen"],
+[data-streamdown="mermaid-fullscreen"] {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* Mermaid's top-right toolbar is absolute to the padding box, so root padding won't offset it. */
+[data-streamdown="mermaid-fullscreen"] > .absolute {
+  top: calc(1rem + env(safe-area-inset-top));
+  inset-inline-end: calc(1rem + env(safe-area-inset-right));
+}
+
 /* Streamdown mounts fullscreen tables under body, outside the message. */
 .chat-markdown,
 [data-streamdown="table-fullscreen"] {
