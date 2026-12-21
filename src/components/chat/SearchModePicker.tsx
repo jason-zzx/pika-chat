@@ -146,12 +146,6 @@ export default function SearchModePicker({
       "searchMode.off",
   );
   const active = mode !== "off" || Boolean(skills?.selected) || mcpEnabledCount > 0;
-  const tooltipText = [
-    t("tools.tooltipWeb", { mode: modeLabel }),
-    ...(skills?.selected ? [t("tools.tooltipSkill", { name: skills.selected.name })] : []),
-    ...(mcpEnabledCount > 0 ? [t("tools.tooltipMcp", { count: mcpEnabledCount })] : []),
-    ...(mcpNeedsReauth ? [t("tools.tooltipReauthorize")] : []),
-  ].join(" · ");
 
   const viewKey = typeof view === "string" ? view : `mcp-server:${view.serverId}`;
   const showRoot = view === "root";
@@ -221,10 +215,10 @@ export default function SearchModePicker({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <SharedTooltip
-        payload={tooltipText}
+        payload={t("tools.label")}
         render={
           <PopoverTrigger
-            aria-label={t("searchMode.toggleLabel", { mode: modeLabel })}
+            aria-label={t("tools.label")}
             disabled={disabled}
             render={
               <Button

@@ -264,7 +264,7 @@ describe("Composer", () => {
     );
     expect(screen.getByRole("button", { name: "Attach files" })).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Tools · Web search mode: Off" }),
+      screen.getByRole("button", { name: "Tools" }),
     ).toBeEnabled();
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
@@ -281,7 +281,7 @@ describe("Composer", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Attach files" })).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Tools · Web search mode: Off" }),
+      screen.getByRole("button", { name: "Tools" }),
     ).toBeDisabled();
     // The trigger is named after the model only once the list has loaded, so
     // this is the lock, not the pending model query, keeping it disabled.
@@ -335,7 +335,7 @@ describe("Composer", () => {
   it.each([false, true])("keeps memory independent of web search without providers (temporary: %s)", async (temporary) => {
     const onChange = vi.fn();
     const { onSend } = renderComposer({ memory: { enabled: true, temporary, onChange } });
-    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
     const toggle = await screen.findByRole("switch", { name: "Memory" });
     expect(toggle).toHaveAttribute("aria-checked", String(!temporary));
     fireEvent.click(toggle);
@@ -356,7 +356,7 @@ describe("Composer", () => {
     const { onSend } = renderComposer({
       memory: { enabled: false, temporary }, knowledge: { enabled: false, temporary, onChange },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
     const toggle = await screen.findByRole("switch", { name: "Knowledge base" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("switch", { name: "Memory" })).toHaveAttribute("aria-disabled", "true");
@@ -378,7 +378,7 @@ describe("Composer", () => {
     ]);
     const { onSend } = renderComposer({ skills: { assistantId: "a1", onSelect, onToggle, selected } });
     const clear = screen.getByRole("button", { name: "Clear Weekly and use auto" });
-    const trigger = screen.getByRole("button", { name: "Tools · Web search mode: Off" });
+    const trigger = screen.getByRole("button", { name: "Tools" });
     expect(trigger).toHaveClass("border-primary/40", "text-primary");
     fireEvent.click(trigger);
     const openSkills = await screen.findByRole("button", { name: /^Skills/ });
@@ -421,12 +421,13 @@ describe("Composer", () => {
     ]);
     const { onSend } = renderComposer({ mcp: { assistantId: "a1" } });
 
-    const trigger = await screen.findByRole("button", { name: "Tools · Web search mode: Off" });
+    const trigger = await screen.findByRole("button", { name: "Tools" });
     await vi.waitFor(() => expect(trigger).toHaveClass("border-primary/40", "text-primary"));
+    expect(trigger.querySelector(".bg-destructive")).not.toBeNull();
     fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
     fireEvent.mouseEnter(trigger);
     expect(
-      await screen.findByText(/MCP: 1 enabled · MCP needs reauthorization/, {
+      await screen.findByText("Tools", {
         selector: "[data-slot=tooltip-content]",
       }),
     ).toBeInTheDocument();
@@ -501,7 +502,7 @@ describe("Composer", () => {
   it("offers three search modes in the web search sub-view and links to settings when the tool mode has no providers", async () => {
     renderComposer();
 
-    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Web search/ }));
 
     expect(
@@ -537,13 +538,11 @@ describe("Composer", () => {
 
     const attach = screen.getByRole("button", { name: "Attach files" });
     const expectTrigger = async (mode: "Off" | "Model built-in" | "Search tool") => {
-      const trigger = screen.getByRole("button", {
-        name: `Tools · Web search mode: ${mode}`,
-      });
+      const trigger = screen.getByRole("button", { name: "Tools" });
       fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
       fireEvent.mouseEnter(trigger);
       expect(
-        await screen.findByText(`Web search: ${mode}`, {
+        await screen.findByText("Tools", {
           selector: "[data-slot=tooltip-content]",
         }),
       ).toBeInTheDocument();
@@ -777,7 +776,7 @@ describe("Composer", () => {
       screen.getByRole("button", { name: "Attach files" }),
     );
     expect(leftToolbar).toContainElement(
-      screen.getByRole("button", { name: "Tools · Web search mode: Off" }),
+      screen.getByRole("button", { name: "Tools" }),
     );
   });
 });
@@ -819,7 +818,7 @@ describe("Composer image mode", () => {
       screen.queryByRole("button", { name: "Attach files" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Web search mode/ }),
+      screen.queryByRole("button", { name: "Tools" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("combobox", { name: "Reasoning effort" }),
@@ -857,7 +856,7 @@ describe("Composer image mode", () => {
     expect(input?.getAttribute("accept")).toBe("image/*");
     // Search and reasoning stay hidden in image mode.
     expect(
-      screen.queryByRole("button", { name: /Web search mode/ }),
+      screen.queryByRole("button", { name: "Tools" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("combobox", { name: "Reasoning effort" }),
