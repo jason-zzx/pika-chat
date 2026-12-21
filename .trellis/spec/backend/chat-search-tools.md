@@ -13,7 +13,7 @@ services → routes → `streamText` → stored parts → UI.
 | Endpoint | Contract |
 | --- | --- |
 | `GET/POST /api/skills` | List summaries / create with `{name, description, body, assistantId?}` |
-| `GET/PATCH/DELETE /api/skills/[id]` | Detail / partial edit / delete. Only detail returns the Markdown body. |
+| `GET/PATCH/DELETE /api/skills/[id]` | Detail / partial edit / delete. Only detail returns the Markdown body and, when present, sorted `resources?: string[]` paths (no resource contents). |
 | `GET/PATCH /api/assistants/[id]/skills` | Summaries with `enabled` / set `{skillId, enabled}` |
 | `POST /api/skills/import?mode=preview` | 200 `{name, description, files: [{path, kind}]}`; one row per file, no contents or writes |
 | `POST /api/skills/import?mode=confirm` | Optional `&assistantId=…`; 201 summary |
@@ -396,9 +396,10 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 - `skill-tools.integration.test.ts`: grant timing, parallel guesses, rename,
   revocation, same-name replacement, smaller read after `budget`, fallback,
   explicit memory limits and no private cards in replay, compression or shares.
-- `SkillsScreen` and `ChatView`: both locales, invalid file replaces valid preview,
-  confirm only the previewed file and chosen binding; acceptance, rejection and
-  a newer selection while pending.
+- `SkillsScreen`, `ExtensionsScreen` and `ChatView`: both locales, invalid file replaces valid preview,
+  confirm only the previewed file and chosen binding; under `/settings/extensions?tab=skills`,
+  row click opens `SkillEditor` directly and lazily loads body and attached `resources` paths;
+  acceptance, rejection and a newer selection while pending.
 
 - Service: CRUD/reorder/isolation integration tests; raw key never in any
   HTTP response.
