@@ -3,21 +3,24 @@
 ## 1. Scope / Trigger
 
 Use this contract for `/settings/mcp`, personal Streamable HTTP servers, assistant
-permissions, deferred tools and private call cards. Tools only: no OAuth, stdio,
+permissions, deferred tools and private call cards. Tools only: no CIMD, stdio,
 standalone SSE transport, Resources, Prompts or Apps. No new environment switch,
 gateway or per-call approval. See the [shared tool loop](./chat-search-tools.md#shared-tool-loop)
 and [generation lifecycle](./chat-generation-lifecycle.md).
 
 ## 2. Signatures
 
-All routes use `requireMember`; resolve `[id]` with `requireParam`. Validate JSON
+All routes except the external OAuth callback use `requireMember`; resolve `[id]` with `requireParam`. Validate JSON
 with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`.
 
 | Endpoint | Input → response |
 | --- | --- |
 | `GET /api/mcp-servers` | → `McpServer[]` |
-| `POST /api/mcp-servers/test` | `McpFields` plus optional existing `id` → tool summaries; no writes |
+| `POST /api/mcp-servers/test` | `McpFields` plus optional existing `id` → tool summaries; no catalog/config save (stored OAuth may renew) |
 | `POST /api/mcp-servers` | `McpFields` → 201 `McpServer` |
+| `POST /api/mcp-servers/oauth/start` | `McpOAuthStart` → `{ authorizationUrl, requestId? }` or `{ redirectUri }` requiring confirmation |
+| `GET /api/mcp-servers/oauth/callback` | `state`, optional `iss`, exactly one of `code` / `error` → 303 or Android return page; no exchange |
+| `POST /api/mcp-servers/oauth/finish` | `{ ticket }` → `McpServer` after exchange and full discovery |
 | `PATCH /api/mcp-servers/[id]` | Full `McpFields` → `McpServer` |
 | `POST /api/mcp-servers/[id]/refresh` | Stored connection → `McpServer` |
 | `DELETE /api/mcp-servers/[id]` | → 204 |
@@ -25,7 +28,7 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 | `PATCH /api/assistants/[id]/mcp-servers` | `McpGrants` replaces one server's selection → 204 |
 
 - `McpFields = { name, url, auth?: null | { token } | { headers: { name, value }[] } }`.
-- `McpServer = { id, name, url, configured, revision, tools }`. Each tool exposes
+- `McpServer = { id, name, url, configured, oauthStatus?, revision, tools }`. Each tool exposes
   `{ name, description?, readOnly?, excludedFormats }`, not its schema or credentials.
 - `McpGrants = { serverId, revision, names: string[] }`. `revision` is the server's
   `updated_at` in milliseconds, not a grant ID or a version of the selection.
@@ -36,6 +39,56 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 
 ## 3. Contracts
 
+### OAuth identity and handoff
+
+- `0018_mcp_oauth.sql` adds nullable `encrypted_oauth` and `oauth_status`
+  (`connected` / `reauthorize`). Store registration, bound AS/resource, redirect URI,
+  tokens and optional absolute expiry via `encryptSecret`, never alongside static headers.
+  `configured` covers both. No credentials in summaries, logs, model data or exports.
+- `McpOAuthStart` takes `name`, `url`, the pair `id` + `revision` on edit, optional
+  `client: { clientId, clientSecret?, issuer? }`, `returnMode?`, `confirmedRedirectUri?`.
+  Require an independent issuer for a secret. Use SDK `auth()` with PKCE. For DCR,
+  register afresh on every interactive start: a client may have been retired or the
+  AS replaced. Only reuse a saved pre-registration at the same MCP URL; require
+  confirmation of the exact new callback if `APP_URL` changed. Never take a redirect
+  target from the caller. Exchange and renewal use the bound client, never DCR.
+- Pin the consent `resource` through exchange and refresh. SDK rediscovery accepts
+  same-origin parent paths; reject a changed audience before sending the token POST.
+  On exchange, fail without changing the saved connection. On refresh, preserve the
+  mismatch signal on the transport: the SDK catches the error and falls back to
+  interactive authorization, which alone is not proof of credential failure.
+- Keep state in the shared process map for 10 minutes. Validate `iss` if present or
+  advertised by the selected AS, including denials. Replace state once with a ticket
+  (at most 2 minutes and never beyond the original expiry). Only the initiating
+  **member** may consume it, not necessarily the same login session. Recheck owner
+  and revision before exchange and at publication. Restart invalidates pending grants.
+- Web: `/settings/mcp#ticket=…`. Wait one microtask for Next's history wrapper,
+  clear the fragment with `replaceState(null, …)` **before** submitting once; ignore
+  it inside native shells. See [native return channels](../guides/native-shell.md#mcp-oauth).
+  Exclude callbacks from Next dev request logs (`next.config.ts`). Proxy access logs,
+  browser history and framework traces (including `.next/dev/trace`) are outside
+  Pika's application logs and may retain `code` and `state` in the callback URL.
+  Only deliver `state` and the PKCE challenge in the authorization URL and the
+  one-time ticket via the designated return channel. Never expose the verifier,
+  client secret or tokens in Pika responses, application logs or plaintext storage.
+- Use SDK URL checks plus `mcp-oauth-fetch.ts` for actual connections. Only the MCP
+  origin and the exact selected AS origin when both are SDK loopback hosts bypass
+  `publicLookup`. Check each DNS answer with `validateDownloadUrl` in the dedicated
+  Undici connector. Use Undici directly to retain the dispatcher; never follow a
+  credential POST redirect. Do not copy static headers into OAuth discovery.
+- Same-origin OAuth can use a regular hostname resolving to a private address.
+  SDK `assertSafeOAuthEndpoint` still rejects registration and token URLs with
+  private IP literals (e.g. `192.168.1.10`), `.local` or `.internal` names even
+  on that origin, except for trusted SDK loopback hosts. Expect registration or
+  exchange failure before the POST. Check the actual endpoint, not just the MCP
+  URL. Static Bearer and custom headers are unaffected.
+- Renew lazily on use (30 s early with a refresh token), or retry a rejected handshake
+  once within the same deadline. Share refresh by server and ciphertext; aborting
+  one waiter does not abort others. Write only against the original owner, ciphertext
+  and connected status without advancing revision. Catalog-only edits omit credential
+  columns. Never attach an OAuth provider to the tool transport: SDK 401 retries
+  are independent of `maxRetries`. No automatic interaction or `tools/call` replay.
+
 ### Settings and catalog
 
 - Allow server-reachable internal and public HTTP(S) endpoints. Trim name (1–100)
@@ -43,9 +96,9 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   via the shared schema. In `McpEditor`, derive the effective auth mode: if “keep”
   was selected, restoring an equivalent URL restores it even when another field is
   invalid. Older WebViews need the constructor, not `URL.parse`.
-- Omitted `auth` reuses stored headers **only** at the same normalized URL; `null`
+- Omitted `auth` reuses stored credentials **only** at the same normalized URL; `null`
   clears them. Encrypt the header map with `encryptSecret` and the existing
-  `CREDENTIAL_ENCRYPTION_SECRET`. Return only `configured` for auth. Use a Bearer
+  `CREDENTIAL_ENCRYPTION_SECRET`. Return only `configured` and optional `oauthStatus` for auth. Use a Bearer
   token or 1–16 case-insensitively unique custom headers; reject `__proto__`, routing,
   forwarding and protocol controls (including underscore variants). Set `redirect: "error"`.
 - `discoverMcp` runs only on test, save or refresh, outside the write transaction.
@@ -148,11 +201,11 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   business error details or raw exceptions. `ExtensionToolCall` renders plain text
   and prompts the owner to verify `unknown` or interrupted calls.
 - `mcpCallCardSchema` and the current model share optional `reason` (`connection`,
-  `request` or `tool-error`), `httpStatus` (400–599) and `rpcCode` (safe integer).
+  `request`, `reauthorize` or `tool-error`), `httpStatus` (400–599) and `rpcCode` (safe integer).
   `mcpFailure` supplies the same numeric fields to logs. Exclude the SDK's synthetic
   `-32000` with its premature SSE EOF prefix, not a real remote `-32000`.
   Never substitute a local `AppError.status` or expose its key on a card.
-- Show diagnostics on expansion only. Localize 401/403/429/5xx hints, prioritizing
+- Show `reauthorize` in the collapsed failure label; keep details on expansion only. Localize 401/403/429/5xx hints, prioritizing
   verification over retry advice for `unknown`. Do not infer missing fields on
   older cards.
 - Preserve cards per version through resume, checkpoints and server deletion without
@@ -166,16 +219,20 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 | No session / guest / invalid fields | 401 / 403 `auth.guestForbidden` / 400 before network access |
 | Foreign or missing server / assistant | 404 `mcp.notFound` / `assistant.notFound` |
 | Stale catalog revision, unknown tool name or concurrent update during discovery | 409 `mcp.stale` |
+| Anonymous Bearer challenge / DCR unsupported | 422 `MCP_OAUTH_CHALLENGE` / `mcp.oauthClientRequired`; do not infer admission policy from 403 |
+| Invalid callback / expired, consumed or foreign ticket | 400, no token request; a wrong member does not consume the ticket |
+| Changed `resource` on refresh, revoked refresh grant or exhausted handshake retry | 422 `MCP_REAUTHORIZE`, chat reason `reauthorize`, no tool dispatch; 429/5xx retain credentials |
 | Stored header decryption fails during discovery | Preserve 500 `crypto.decryptFailed`; no remote request |
 | Remote discovery fails, including redirect or invalid later page | 502 `mcp.connection`; preserve old catalog and grants |
 | Grant revoked before dispatch | `not-executed`; no argument preview |
-| Connection or local check throws before dispatch | `failed` / `connection`; no raw diagnostic |
+| Other connection or local check throws before dispatch | `failed` / `connection`; no raw diagnostic |
 | MCP `isError: true` | `failed` / `tool-error`; bounded untrusted feedback for this turn only, not a result preview |
 | Explicit JSON-RPC rejection, HTTP 4xx except 408, or failed dispatched read-only call | `failed` / `request` for transport/protocol failures |
 | Dispatched write or unmarked operation without confirmation | `unknown`; verify via a read-only query and do not resubmit. If still unconfirmed, ask the user to check the external service before retrying. Includes timeout, disconnect, blocked continuation and SDK-synthesized `-32000` for premature SSE EOF |
 
 ## 5. Good / Base / Bad Cases
 
+- Good: same-URL reauthorization, even under a different upstream account, preserves valid grant IDs. New tools remain off.
 - Good: a greeting with 130 tools and an offline server makes zero MCP requests.
 - Base: search → list two pages → read details reuses one client per server.
 - Bad: treating an unmarked tool as read-only, guessing a same-step alias, or
@@ -186,6 +243,12 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 Use loopback MCP and scripted provider endpoints with counted writes, not live accounts.
 Have the fixture reject protocol violations, not just return well-shaped results.
 
+- `mcp-oauth.integration.test.ts`, `mcp-oauth-fetch.test.ts`: PKCE, issuer binding,
+  one-time owner redemption, callback migration, stale finish/refresh, rotation,
+  same-origin vs paired loopback vs guarded cross-origin, zero forbidden TCP connects.
+- `McpScreen.test.tsx`, `mcp-execution.integration.test.ts`: clear fragment before
+  finish, ignore unsolicited native fragments, one refresh across topics, retain
+  live sessions, never retry a dispatched OAuth tool even on 401/403.
 - `mcp.service.integration.test.ts`, `McpScreen.test.tsx`: ownership, credential reuse,
   failed refresh, read-only downgrade, 3/35-tool bulk choices and account switching.
 - `memory-migration.test.ts`, `import-postgres.test.ts`: no grants on upgrade;
