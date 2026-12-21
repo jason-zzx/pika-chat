@@ -2,7 +2,8 @@
 
 ## 1. Scope / Trigger
 
-Use this contract for `/settings/mcp`, personal Streamable HTTP servers, assistant
+Use this contract for `/settings/extensions` (`tab=mcp`; legacy `/settings/mcp`
+redirects), the composer Tools popover (`McpToolsPicker`), personal Streamable HTTP servers, assistant
 permissions, deferred tools and private call cards. Tools only: no CIMD, stdio,
 standalone SSE transport, Resources, Prompts or Apps. No new environment switch,
 gateway or per-call approval. See the [shared tool loop](./chat-search-tools.md#shared-tool-loop)
@@ -62,7 +63,7 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   (at most 2 minutes and never beyond the original expiry). Only the initiating
   **member** may consume it, not necessarily the same login session. Recheck owner
   and revision before exchange and at publication. Restart invalidates pending grants.
-- Web: `/settings/mcp#ticket=…`. Wait one microtask for Next's history wrapper,
+- Web: `/settings/extensions?tab=mcp#ticket=…`. Wait one microtask for Next's history wrapper,
   clear the fragment with `replaceState(null, …)` **before** submitting once; ignore
   it inside native shells. See [native return channels](../guides/native-shell.md#mcp-oauth).
   Exclude callbacks from Next dev request logs (`next.config.ts`). Proxy access logs,
@@ -113,6 +114,9 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   names and `readOnlyHint: true` → false/absent downgrades. Never enable new,
   returning or disabled tools on refresh. Credential rotation alone does not revoke grants.
 - `use-mcp.ts` scopes server queries to the account and grants to account + assistant.
+  `McpScreen` lists servers and shows read-only discovered tools (with filtering past
+  six tools) in a detail dialog; it does not manage assistant permissions.
+  Per-assistant tool selection lives in `McpToolsPicker` inside `SearchModePicker`.
   On revision mismatch refetch both before editing. All / read-only / none send
   concrete names from the displayed catalog, never a rule applying to future tools.
 
@@ -249,8 +253,11 @@ Have the fixture reject protocol violations, not just return well-shaped results
 - `McpScreen.test.tsx`, `mcp-execution.integration.test.ts`: clear fragment before
   finish, ignore unsolicited native fragments, one refresh across topics, retain
   live sessions, never retry a dispatched OAuth tool even on 401/403.
-- `mcp.service.integration.test.ts`, `McpScreen.test.tsx`: ownership, credential reuse,
-  failed refresh, read-only downgrade, 3/35-tool bulk choices and account switching.
+- `mcp.service.integration.test.ts`, `McpScreen.test.tsx`, `Composer.test.tsx`,
+  `ExtensionsScreen.test.tsx`: ownership, credential reuse, failed refresh, read-only
+  downgrade, server list and read-only detail dialog/filter (`McpScreen.test.tsx`),
+  35-tool filtering and concrete-name bulk choices (`Composer.test.tsx`), merged
+  tabs (`ExtensionsScreen.test.tsx`) and account switching.
 - `memory-migration.test.ts`, `import-postgres.test.ts`: no grants on upgrade;
   neither table is read from the legacy database.
 - `mcp-discovery.integration.test.ts`: zero-network greeting, cursor loop, colliding
