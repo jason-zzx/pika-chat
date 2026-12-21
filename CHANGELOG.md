@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-20
+
+### Fixes
+
+- **Memory Provider Compatibility**: Fixed an issue where some AI model providers rejected chat requests when assistant memory was enabled.
+- **Fullscreen Previews & Dialog Safe Areas**: Fullscreen table and diagram previews and assistant dialogs now stay clear of device status and navigation bars, and pressing Back on mobile properly closes fullscreen previews.
+
 ## [1.2.1] - 2026-12-18
 
 ### Feats
