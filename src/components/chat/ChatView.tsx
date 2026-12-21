@@ -2281,6 +2281,7 @@ export default function ChatView({
           onModelChange={handleModelChange}
           assistantId={resolvedAssistantId}
           skills={skills}
+          mcp={allowSkills && userId && resolvedAssistantId ? { assistantId: resolvedAssistantId } : undefined}
           memory={{
             enabled: resolvedAssistant?.memoryEnabled ?? false,
             temporary: isTemporary,

@@ -7,7 +7,7 @@ import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 import SkillsScreen from "./SkillsScreen";
 
 const summary = { id: "weekly", name: "周报", description: "写工作周报" };
-const full = { ...summary, body: "  私有正文\n" };
+const full = { ...summary, body: "  私有正文\n", resources: ["assets/template.md"] };
 const tree = { assistants: [{
   id: "a1", name: "助手", icon: "X", systemPrompt: null, defaultProviderConfigId: null,
   defaultModelId: null, temperature: null, topP: null, contextMessageLimit: null,
@@ -55,11 +55,11 @@ it("creates an online skill with optional assistant binding and keeps the editor
   expect(field("正文（Markdown）")).toHaveValue(full.body);
   change("名称", full.name);
   fireEvent.click(button("保存"));
-  await screen.findByRole("button", { name: "编辑 周报" });
+  await screen.findByRole("button", { name: /周报/ });
   expect(posted[1]).toEqual({ name: full.name, description: full.description, body: full.body, assistantId: "a1" });
 });
 
-it("reads the body only on edit, confirms removal and never reuses a list across accounts", async () => {
+it("opens the edit dialog directly from the row, reads the body and attached resources lazily, deletes from edit, and never reuses a list across accounts", async () => {
   const requests: string[] = [];
   let other = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -70,15 +70,17 @@ it("reads the body only on edit, confirms removal and never reuses a list across
     return Response.json(full);
   }));
   const switchTo = renderScreen();
-  await screen.findByRole("button", { name: "编辑 周报" });
+  const row = await screen.findByRole("button", { name: /周报/ });
   expect(requests).toEqual(["GET /api/skills"]);
-  fireEvent.click(button("编辑 周报"));
+  fireEvent.click(row);
   expect(await screen.findByRole("textbox", { name: "正文（Markdown）" })).toHaveValue(full.body);
+  expect(screen.getByText("assets/template.md")).toBeVisible();
   change("正文（Markdown）", "新正文");
   fireEvent.click(button("保存"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(requests).toContain("PATCH /api/skills/weekly");
-  fireEvent.click(button("删除 周报"));
+  fireEvent.click(button(/周报/));
+  fireEvent.click(await screen.findByRole("button", { name: "删除 周报" }));
   const confirm = await screen.findByRole("alertdialog");
   expect(requests).not.toContain("DELETE /api/skills/weekly");
   fireEvent.click(within(confirm).getByRole("button", { name: "删除" }));
@@ -86,7 +88,7 @@ it("reads the body only on edit, confirms removal and never reuses a list across
   other = true;
   switchTo("other");
   expect(screen.queryByText("周报")).toBeNull();
-  await screen.findByText(/还没有技能/);
+  await screen.findByText("还没有技能");
 });
 
 it.each(["en", "zh-CN"] as const)("previews each ZIP decision, then confirms only the selected file and binding (%s)", async (locale) => {
@@ -129,7 +131,7 @@ it.each(["en", "zh-CN"] as const)("previews each ZIP decision, then confirms onl
   expect(enable).not.toBeChecked();
   fireEvent.click(enable);
   fireEvent.click(confirm);
-  await screen.findByRole("button", { name: /Edit 周报|编辑 周报/ });
+  await screen.findByRole("button", { name: /周报/ });
   expect(posts).toHaveLength(4);
   expect(posts.at(-1)?.url).toBe("/api/skills/import?mode=confirm&assistantId=a1");
   expect(posts.at(-1)?.body).toBe(file);

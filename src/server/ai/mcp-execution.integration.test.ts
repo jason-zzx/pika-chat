@@ -97,7 +97,8 @@ async function useOAuth({ actor, server }: Pick<Awaited<ReturnType<typeof setup>
     assert("authorizationUrl" in flow);
     const destination = receiveMcpOAuth(oauth.consent(flow.authorizationUrl));
     assert(destination);
-    server = await finishMcpOAuth(destination.split("=")[1]!, actor);
+    const ticket = destination.slice(destination.indexOf("#ticket=") + "#ticket=".length);
+    server = await finishMcpOAuth(ticket, actor);
   };
   await login();
   remote.requests.length = 0;

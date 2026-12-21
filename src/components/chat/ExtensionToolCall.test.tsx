@@ -54,6 +54,12 @@ it.each(["en", "zh-CN"] as const)("shows MCP diagnostics only on expansion, prio
   for (const reason of ["connection", "request", "tool-error", "reauthorize"] as const) {
     rerender(wrapWithIntl(show({ reason }), { locale }));
     expect(screen.getByText(t[reason])).toBeVisible();
+    const link = screen.queryByRole("link", { name: t.openSettings });
+    if (reason === "reauthorize") {
+      expect(link).toHaveAttribute("href", "/settings/extensions?tab=mcp");
+    } else {
+      expect(link).toBeNull();
+    }
   }
   fireEvent.click(screen.getByRole("button"));
   expect(screen.getByRole("button")).toHaveTextContent(t.authorizationRequired);

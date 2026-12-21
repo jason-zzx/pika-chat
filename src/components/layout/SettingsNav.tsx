@@ -2,11 +2,10 @@
 
 import {
   BlocksIcon,
-  BookOpenIcon,
   FolderOpenIcon,
   GlobeIcon,
   InfoIcon,
-  PlugIcon,
+  PuzzleIcon,
   SettingsIcon,
   Share2Icon,
   ShieldCheckIcon,
@@ -26,7 +25,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useIsGuest } from "@/hooks/use-is-guest";
 
-type SettingsTabLabelKey = `settingsNav.${"general" | "models" | "account" | "files" | "shares" | "providers" | "search" | "skills" | "mcp" | "users" | "about"}`;
+type SettingsTabLabelKey = `settingsNav.${"general" | "models" | "account" | "files" | "shares" | "providers" | "search" | "extensions" | "users" | "about"}`;
 
 type SettingsTab = {
   href: string;
@@ -40,14 +39,13 @@ type SettingsTab = {
 const SETTINGS_TABS: SettingsTab[] = [
   { href: "/settings/general", labelKey: "settingsNav.general", icon: SettingsIcon },
   { href: "/settings/models", labelKey: "settingsNav.models", icon: SparklesIcon },
-  { href: "/settings/account", labelKey: "settingsNav.account", icon: ShieldCheckIcon, memberOnly: true, remoteOnly: true },
-  { href: "/settings/files", labelKey: "settingsNav.files", icon: FolderOpenIcon },
-  { href: "/settings/shares", labelKey: "settingsNav.shares", icon: Share2Icon, remoteOnly: true },
   { href: "/settings/providers", labelKey: "settingsNav.providers", icon: BlocksIcon },
   { href: "/settings/search", labelKey: "settingsNav.search", icon: GlobeIcon },
-  { href: "/settings/skills", labelKey: "settingsNav.skills", icon: BookOpenIcon, memberOnly: true },
-  { href: "/settings/mcp", labelKey: "settingsNav.mcp", icon: PlugIcon, memberOnly: true },
+  { href: "/settings/extensions", labelKey: "settingsNav.extensions", icon: PuzzleIcon, memberOnly: true },
+  { href: "/settings/files", labelKey: "settingsNav.files", icon: FolderOpenIcon },
+  { href: "/settings/shares", labelKey: "settingsNav.shares", icon: Share2Icon, remoteOnly: true },
   { href: "/settings/users", labelKey: "settingsNav.users", icon: UsersIcon, staffOnly: true },
+  { href: "/settings/account", labelKey: "settingsNav.account", icon: ShieldCheckIcon, memberOnly: true, remoteOnly: true },
   { href: "/settings/about", labelKey: "settingsNav.about", icon: InfoIcon },
 ];
 

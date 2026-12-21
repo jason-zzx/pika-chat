@@ -28,9 +28,13 @@ export function listSkills(actor: Actor) {
 }
 
 export function getSkill(id: string, actor: Actor) {
-  const row = getDb().select({ ...summary, body: skills.body }).from(skills).where(owned(id, actor)).get();
+  const db = getDb();
+  const row = db.select({ ...summary, body: skills.body }).from(skills).where(owned(id, actor)).get();
   if (!row) throw notFound();
-  return row;
+  const resources = db.select({ path: skillResources.path }).from(skillResources)
+    .where(and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, id)))
+    .orderBy(skillResources.path).all().map(({ path }) => path);
+  return { ...row, ...(resources.length && { resources }) };
 }
 
 function writeSkill<T>(write: () => T) {

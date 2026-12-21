@@ -14,15 +14,23 @@ import type { McpOAuthStart } from "@/lib/schemas/mcp";
 const root = (userId: string | null) => ["mcp", userId] as const;
 const grants = (userId: string | null, id: string) => [...root(userId), "grants", id] as const;
 
-export function useMcpServers() {
+export function useMcpServers(enabled = true) {
   const userId = useAccountUserId();
-  return useQuery({ queryKey: [...root(userId), "servers"], queryFn: ({ signal }) => listMcpServers(signal), enabled: !!userId });
+  return useQuery({
+    queryKey: [...root(userId), "servers"],
+    queryFn: ({ signal }) => listMcpServers(signal),
+    enabled: enabled && !!userId,
+  });
 }
 
-export function useMcpGrants(id: string) {
+export function useMcpGrants(id: string, enabled = true) {
   const userId = useAccountUserId();
   const client = useQueryClient();
-  const query = useQuery({ queryKey: grants(userId, id), queryFn: ({ signal }) => listMcpGrants(id, signal), enabled: !!userId });
+  const query = useQuery({
+    queryKey: grants(userId, id),
+    queryFn: ({ signal }) => listMcpGrants(id, signal),
+    enabled: enabled && !!userId && !!id,
+  });
   const save = useMutation({
     mutationFn: setMcpGrants,
     onSettled: async (_data, error, { assistantId }) => {

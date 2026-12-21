@@ -72,7 +72,7 @@ export function receiveMcpOAuth(query: URLSearchParams) {
   const outcome = code ? { code, issuer } : { error: error && callbackErrors.has(error) ? error : "" };
   remember(ticket, { ...draft, outcome, expiresAt: Math.min(draft.expiresAt, Date.now() + 120_000) });
   const { returnMode, requestId } = draft;
-  if (!returnMode) return `/settings/mcp#ticket=${ticket}`;
+  if (!returnMode) return `/settings/extensions?tab=mcp#ticket=${ticket}`;
   const destination = returnMode.kind === "desktop" ? `http://127.0.0.1:${returnMode.port}/mcp/oauth/return`
     : "io.github.jasonzzx.pikachat://mcp/oauth/return";
   return `${destination}?ticket=${ticket}&requestId=${requestId}`;

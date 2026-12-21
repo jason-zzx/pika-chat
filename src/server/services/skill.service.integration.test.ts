@@ -190,9 +190,9 @@ it("re-parses the ZIP on confirmation, then creates editable text, references an
   const created = await submit(confirm);
   expect(created.status).toBe(201);
   const { id } = skillSummarySchema.parse(await created.json());
-  expect(getSkill(id, actor)).toEqual({ id, ...weekly });
   const paths = manifest.files.filter(({ kind }) => kind === "resource").map(({ path }) => path);
   expect(paths).toEqual(["assets/report", "rules"]);
+  expect(getSkill(id, actor)).toEqual({ id, ...weekly, resources: paths });
   expect(readBoundSkill(assistantId, id, actor)).toEqual({ name: weekly.name, body: weekly.body, resources: paths });
   const read = () => readBoundSkillResource(assistantId, id, "assets/report", actor);
   expect(read()).toEqual({ path: "assets/report", text: "PRIVATE-template" });
