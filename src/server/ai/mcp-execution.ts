@@ -4,6 +4,7 @@ import type { CallToolResult, MCPClient } from "@ai-sdk/mcp";
 
 import type { ProviderApiFormat } from "@/lib/provider-format";
 import type { Actor } from "@/server/auth/actor";
+import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { mcpCandidates, mcpConnection, mcpGranted } from "@/server/services/mcp.service";
 import { errorLogFields } from "./diagnostics";
@@ -110,7 +111,9 @@ export function createMcpTurn(
       // definite protocol/HTTP rejection rules out an unconfirmed write.
       const { rejected, codes } = mcpFailure(error);
       const unconfirmed = dispatch.sent && !rejected && entry.tool.annotations?.readOnlyHint !== true;
-      const failure = { status: unconfirmed ? "unknown" : "failed", reason: dispatch.sent ? "request" : "connection", ...codes };
+      const reauthorize = awaitingConnection && error instanceof AppError && error.code === "MCP_REAUTHORIZE";
+      const failure = { status: unconfirmed ? "unknown" : "failed",
+        reason: dispatch.sent ? "request" : reauthorize ? "reauthorize" : "connection", ...codes };
       const durationMs = duration();
       // Only a rejection of the shared promise was already handled by connect.
       if (!awaitingConnection && !signal?.aborted) {
@@ -121,7 +124,8 @@ export function createMcpTurn(
       }
       return {
         ...failure, durationMs, arguments: dispatch.sent ? preview : undefined,
-        model: unconfirmed ? { ...failure, guidance: unknownGuidance } : failure,
+        model: unconfirmed ? { ...failure, guidance: unknownGuidance }
+          : reauthorize ? { ...failure, guidance: "Ask the user to reauthorize this server in Settings → MCP servers. Do not retry." } : failure,
       };
     }
   }

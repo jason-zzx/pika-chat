@@ -1,6 +1,6 @@
 "use client";
 
-import { XIcon } from "lucide-react";
+import { ChevronDownIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -11,12 +11,19 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useMcpChange, useMcpTest } from "@/hooks/use-mcp";
-import { apiErrorMessage } from "@/lib/api/error-message";
-import { mcpFieldsSchema, type McpServer } from "@/lib/schemas/mcp";
+import { useMcpChange, useMcpOAuthStart, useMcpTest } from "@/hooks/use-mcp";
+import { usePikaNative } from "@/hooks/use-pika-native";
+import { apiErrorCode, apiErrorMessage } from "@/lib/api/error-message";
+import { mcpFieldsSchema, mcpOAuthStartSchema, type McpOAuthStart, type McpServer } from "@/lib/schemas/mcp";
 
-type Props = { server?: McpServer; onClose: (id?: string) => void };
-const modes = ["keep", "none", "bearer", "headers"] as const;
+type Props = {
+  server?: McpServer;
+  oauth?: boolean;
+  redirectUri: string;
+  onTicket: (ticket: string) => void;
+  onClose: (id?: string) => void;
+};
+const modes = ["keep", "none", "oauth", "bearer", "headers"] as const;
 type Mode = (typeof modes)[number];
 
 export default function McpEditor(props: Props) {
@@ -34,30 +41,48 @@ export default function McpEditor(props: Props) {
   );
 }
 
-function ConnectionForm({ server, onClose }: Props) {
+function ConnectionForm({ server, oauth, redirectUri, onTicket, onClose }: Props) {
   const t = useTranslations("Settings.Mcp");
   const tCommon = useTranslations("Common");
   const tErrors = useTranslations("Errors");
   const save = useMcpChange();
   const test = useMcpTest();
+  const native = usePikaNative();
+  const start = useMcpOAuthStart(native?.mcpOAuth);
   const [name, setName] = useState(server?.name ?? "");
   const [url, setUrl] = useState(server?.url ?? "");
-  const [selectedMode, setSelectedMode] = useState<Mode>(server?.configured ? "keep" : "none");
+  const [selectedMode, setSelectedMode] = useState<Mode>(oauth ? "oauth" : server?.configured ? "keep" : "none");
   const [token, setToken] = useState("");
   const [headers, setHeaders] = useState([{ name: "", value: "" }]);
+  const [client, setClient] = useState<McpOAuthStart["client"]>();
+  const upgrade = !!native && !native.mcpOAuth;
+  const changedUri = start.data && "redirectUri" in start.data ? start.data.redirectUri : undefined;
+  const authorization = selectedMode === "oauth" ? mcpOAuthStartSchema.safeParse({
+    name, url, client, id: server?.id, revision: server?.revision, confirmedRedirectUri: changedUri,
+  }).data : undefined;
   const auth = selectedMode === "headers" ? { headers } : selectedMode === "bearer" ? { token } : undefined;
-  const parsed = mcpFieldsSchema.safeParse({ name, url, auth }).data;
-  const moved = !!server && (parsed?.url ?? mcpFieldsSchema.shape.url.safeParse(url).data) !== server.url;
+  const parsed = selectedMode === "oauth" ? undefined : mcpFieldsSchema.safeParse({ name, url, auth }).data;
+  const moved = !!server && (parsed?.url ?? authorization?.url ?? mcpFieldsSchema.shape.url.safeParse(url).data) !== server.url;
   const mode = moved && selectedMode === "keep" ? "none" : selectedMode;
   const options = modes.filter((key) => key !== "keep" || (server?.configured && !moved));
   const fields = parsed && mode === "none" ? { ...parsed, auth: null } : parsed;
-  const busy = save.isPending || test.isPending;
-  const reset = () => { test.reset(); save.reset(); };
+  const busy = save.isPending || test.isPending || start.isPending;
+  const reset = () => { test.reset(); save.reset(); start.reset(); };
+  const error = test.error ?? save.error ?? start.error;
+  const code = apiErrorCode(error);
+  const selectOAuth = () => { reset(); setSelectedMode("oauth"); };
   return (
     <form className="flex min-w-0 flex-col gap-4" onChange={reset} onSubmit={(event) => {
       event.preventDefault();
-      if (!fields || busy) return;
-      save.mutate({ id: server?.id, fields }, { onSuccess: (saved) => onClose(saved?.id) });
+      if (busy) return;
+      if (fields) {
+        save.mutate({ id: server?.id, fields }, { onSuccess: (saved) => onClose(saved?.id) });
+        return;
+      }
+      if (!authorization || upgrade) return;
+      start.mutate(authorization, { onSuccess: (result) => {
+        if (result && "ticket" in result) onTicket(result.ticket);
+      } });
     }}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
         <Label className="flex-col items-start">{t("name")}
@@ -72,6 +97,35 @@ function ConnectionForm({ server, onClose }: Props) {
           <SelectTrigger aria-label={t("auth")} className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>{options.map((key) => <SelectItem key={key} value={key}>{t(key)}</SelectItem>)}</SelectContent>
         </Select>
+        {mode === "oauth" && upgrade && <p role="alert" className="text-destructive">{t("oauthUpgrade")}</p>}
+        {mode === "oauth" && !upgrade && <>
+          {changedUri ? <p role="alert">{t("oauthRedirectChanged")}</p> : <>
+            {!client && <p className="text-muted-foreground">{t(server?.oauthStatus && !moved ? "oauthReuse" : "oauthAuto")}</p>}
+            <Button type="button" variant="outline" aria-expanded={!!client} onClick={() => {
+              reset();
+              setClient(client ? undefined : { clientId: "" });
+            }}>
+              {t("oauthAdvanced")}<ChevronDownIcon aria-hidden="true" className={client ? "rotate-180" : ""} />
+            </Button>
+          </>}
+          {(client || changedUri) && <Label className="flex-col items-start">{t("oauthRedirectUri")}
+            <Input readOnly value={changedUri ?? redirectUri} onFocus={(event) => event.target.select()} />
+          </Label>}
+          {client && <>
+            <Label className="flex-col items-start">{t("oauthClientId")}
+              <Input required maxLength={2048} value={client.clientId}
+                onChange={(event) => setClient({ ...client, clientId: event.target.value })} />
+            </Label>
+            <Label className="flex-col items-start">{t("oauthSecret")}
+              <Input type="password" autoComplete="new-password" maxLength={8192} value={client.clientSecret ?? ""}
+                onChange={(event) => setClient(event.target.value ? { ...client, clientSecret: event.target.value } : { clientId: client.clientId })} />
+            </Label>
+            {client.clientSecret && <Label className="flex-col items-start">{t("oauthIssuer")}
+              <Input required type="url" maxLength={2048} value={client.issuer ?? ""}
+                onChange={(event) => setClient({ ...client, issuer: event.target.value })} />
+            </Label>}
+          </>}
+        </>}
         {mode === "bearer" && <Label className="flex-col items-start">{t("bearer")}
           <Input type="password" autoComplete="new-password" value={token} onChange={(event) => setToken(event.target.value)} />
         </Label>}
@@ -90,18 +144,31 @@ function ConnectionForm({ server, onClose }: Props) {
             onClick={() => { reset(); setHeaders([...headers, { name: "", value: "" }]); }}>{t("addHeader")}</Button>
         </>}
       </fieldset>
-      {name && url && !fields && <p className="text-sm text-muted-foreground">{t("invalid")}</p>}
-      {(test.isError || save.isError) && <p role="alert" className="text-destructive">{apiErrorMessage(test.error ?? save.error, tErrors, "mcp.action")}</p>}
+      {name && url && !fields && !authorization && <p className="text-sm text-muted-foreground">
+        {t(mode === "oauth" ? "oauthInvalid" : "invalid")}
+      </p>}
+      {error && <div role="alert" className="text-destructive">
+        {apiErrorMessage(error, tErrors, start.isError ? "mcp.oauthAuthorization" : "mcp.action")}
+        {(code === "MCP_OAUTH_CHALLENGE" || code === "MCP_REAUTHORIZE") && <Button type="button" variant="link"
+          onClick={selectOAuth}>{t(code === "MCP_REAUTHORIZE" ? "reauthorize" : "useOAuth")}</Button>}
+      </div>}
+      {start.data === null && <p role="status">{t("oauthCanceled")}</p>}
       {test.data && <div role="status" className="text-sm">
         <p>{t("tested", { count: test.data.length })}</p>
         <p className="max-h-28 overflow-y-auto wrap-anywhere text-muted-foreground">{test.data.map((tool) => tool.name).join(", ")}</p>
       </div>}
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" />}>{tCommon("cancel")}</DialogClose>
-        <Button type="button" variant="outline" disabled={busy || !fields} onClick={() => {
-          if (fields) { save.reset(); test.mutate({ id: server?.id, ...fields }); }
-        }}>{t(test.isPending ? "testing" : "test")}</Button>
-        <Button type="submit" disabled={busy || !fields}>{t(save.isPending ? "saving" : "save")}</Button>
+        {mode === "oauth" ? (
+          <Button type="submit" disabled={busy || upgrade || !authorization}>
+            {t(start.isPending ? "oauthWaiting" : changedUri ? "oauthConfirm" : "authorize")}
+          </Button>
+        ) : <>
+          <Button type="button" variant="outline" disabled={busy || !fields} onClick={() => {
+            if (fields) { save.reset(); test.mutate({ id: server?.id, ...fields }); }
+          }}>{t(test.isPending ? "testing" : "test")}</Button>
+          <Button type="submit" disabled={busy || !fields}>{t(save.isPending ? "saving" : "save")}</Button>
+        </>}
       </DialogFooter>
     </form>
   );

@@ -11,6 +11,8 @@ export const mcpServers = sqliteTable("mcp_servers", {
   name: text("name").notNull(),
   url: text("url").notNull(),
   encryptedHeaders: text("encrypted_headers"),
+  encryptedOAuth: text("encrypted_oauth"),
+  oauthStatus: text("oauth_status", { enum: ["connected", "reauthorize"] }),
   catalog: text("catalog", { mode: "json" }).$type<McpTool[]>().notNull(),
   createdAt: timestampMsDefaultNow("created_at"),
   updatedAt: timestampMsDefaultNow("updated_at"),

@@ -225,6 +225,8 @@ describe("demo mode end-to-end integration", () => {
     const { GET: getSkills } = await import("@/app/api/skills/route");
     const { POST: testMcp } = await import("@/app/api/mcp-servers/test/route");
     const { POST: saveMcp } = await import("@/app/api/mcp-servers/route");
+    const { POST: startMcp } = await import("@/app/api/mcp-servers/oauth/start/route");
+    const { POST: finishMcp } = await import("@/app/api/mcp-servers/oauth/finish/route");
     const { POST: importSkill } = await import("@/app/api/skills/import/route");
     const { GET: getSearchProviders } = await import(
       "@/app/api/search-providers/route"
@@ -237,6 +239,8 @@ describe("demo mode end-to-end integration", () => {
       ["skills", getSkills, "/api/skills"],
       ["test MCP", testMcp, "/api/mcp-servers/test"],
       ["save MCP", saveMcp, "/api/mcp-servers"],
+      ["start OAuth for MCP", startMcp, "/api/mcp-servers/oauth/start"],
+      ["finish OAuth for MCP", finishMcp, "/api/mcp-servers/oauth/finish"],
       ["import skill", importSkill, "/api/skills/import?mode=confirm"],
       ["search-providers", getSearchProviders, "/api/search-providers"],
       ["2fa qrcode", postQrCode, "/api/account/2fa/qrcode"],

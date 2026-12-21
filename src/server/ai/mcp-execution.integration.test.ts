@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, assert, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, assert, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { GET as resume } from "@/app/api/chat/generations/[id]/stream/route";
 import { POST as post } from "@/app/api/chat/route";
@@ -18,16 +18,18 @@ import { transcriptForSummary } from "@/server/services/compression.service";
 import type { GenerationRow } from "@/server/services/generation.service";
 import { searchHistory } from "@/server/services/history-search.service";
 import { addKnowledge, removeKnowledge } from "@/server/services/knowledge.service";
+import { finishMcpOAuth, receiveMcpOAuth, startMcpOAuth } from "@/server/services/mcp-oauth.service";
 import * as mcp from "@/server/services/mcp.service";
 import { listTopicMessages, selectMessageVersion } from "@/server/services/message.service";
 import { updateProviderModel } from "@/server/services/provider.service";
 import { upsertSearchProviderSetting } from "@/server/services/search-provider.service";
 import { createSkill } from "@/server/services/skill.service";
-import { renameTopic } from "@/server/services/topic.service";
+import { createTopicForChat, renameTopic } from "@/server/services/topic.service";
 import {
   admitPrepared, drainStream, generationRow, resetRunner, resetState, seedChat, startFakeProvider, waitFor,
 } from "@/test-utils/generation-harness";
 import { call, mcpTool, search, startMcpServer } from "@/test-utils/mcp-harness";
+import { startOAuthServer } from "@/test-utils/mcp-oauth-harness";
 import { checkpointContentOf, ensureGenerationRunning, stopGenerationById, subscribeToGeneration } from "./generation-runner";
 import { prepareRegenerateTurn, prepareSendTurn } from "./generation-turn";
 
@@ -83,6 +85,23 @@ async function setup(tools = [mcpTool("get_issue", true), mcpTool("create_issue"
       return (await admitPrepared(turn, actor)).generation;
     },
   };
+}
+
+async function useOAuth({ actor, server }: Pick<Awaited<ReturnType<typeof setup>>, "actor" | "server">, expiresIn?: number) {
+  const oauth = await startOAuthServer(remote);
+  onTestFinished(() => oauth.close());
+  oauth.expiresIn = expiresIn;
+  const login = async () => {
+    const { name, url, id, revision } = server;
+    const flow = await startMcpOAuth({ name, url, id, revision }, actor);
+    assert("authorizationUrl" in flow);
+    const destination = receiveMcpOAuth(oauth.consent(flow.authorizationUrl));
+    assert(destination);
+    server = await finishMcpOAuth(destination.split("=")[1]!, actor);
+  };
+  await login();
+  remote.requests.length = 0;
+  return { oauth, login };
 }
 
 function captureFailures() {
@@ -266,6 +285,77 @@ it("keeps credentials on an established session but resolves the newest credenti
     .toEqual(["Bearer SECRET-token", "Bearer SECRET-token", "Bearer SECRET-new"]);
 });
 
+it("shares a single lazy OAuth refresh between two topics without putting credentials in chat data", async () => {
+  const context = await setup();
+  const { actor, assistantId, send, history } = context;
+  const { oauth } = await useOAuth(context, 1);
+  const log = captureFailures();
+  await finish(await send("Hello"));
+  expect(oauth.refreshes).toHaveLength(0);
+  expect(remote.requests).toEqual([]);
+  const topic = await createTopicForChat({ assistantId }, actor, "Reports");
+  const input = await prepareSendTurn({
+    defaultTopicTitle: "New topic", actorRole: actor.role, locale: "en",
+    request: { ...model, assistantId, topicId: topic.id, message: message("Read issue 21.") },
+  }, actor);
+  const second = (await admitPrepared(input, actor)).generation;
+  const hold = Promise.withResolvers<void>();
+  oauth.onRefresh = () => hold.promise;
+  const connections = vi.spyOn(mcp, "mcpConnection");
+  provider.steps = [[search("issue")], [read], [search("issue")], [read]];
+  const first = finish(await send("Read issue 21."));
+  await waitFor(() => oauth.refreshes.length);
+  const concurrent = finish(second);
+  await waitFor(() => connections.mock.calls.length === 2);
+  hold.resolve();
+  const chunks = await Promise.all([first, concurrent]);
+  expect(oauth.refreshes).toHaveLength(1);
+  expect(remote.requests.filter(({ method }) => method === "tools/call").map(({ headers }) => headers.authorization))
+    .toEqual(["Bearer PRIVATE-access-2", "Bearer PRIVATE-access-2"]);
+  const messages = [...await history(), ...await listTopicMessages({ topicId: topic.id }, actor)];
+  expect(JSON.stringify([chunks, messages, await replayModelMessages(messages), second.input, provider.calls, log.calls]))
+    .not.toMatch(/PRIVATE-|dynamic-1|code_verifier|127\.0\.0\.1/);
+});
+
+it("keeps a live OAuth session through reauthorization and uses the new account only on a fresh connection", async () => {
+  const context = await setup();
+  const { oauth, login } = await useOAuth(context);
+  remote.respond = async () => {
+    if (remote.calls.length === 1) await login();
+    return { content: [] };
+  };
+  provider.steps = [[search("issue")], [read], [read]];
+  await finish(await context.send());
+  provider.steps = [[search("issue")], [read]];
+  await finish(await context.send());
+  expect(oauth.registrations).toHaveLength(2);
+  expect(oauth.exchanges.map((params) => params.get("client_id"))).toEqual(["dynamic-1", "dynamic-2"]);
+  expect(remote.requests.filter(({ method }) => method === "tools/call").map(({ headers }) => headers.authorization))
+    .toEqual(["Bearer PRIVATE-access-1", "Bearer PRIVATE-access-1", "Bearer PRIVATE-access-2"]);
+});
+
+it("gives chat an explicit reauthorization action only for revoked OAuth credentials, never dispatching or registering", async () => {
+  const context = await setup();
+  const { oauth } = await useOAuth(context, 1);
+  const log = captureFailures();
+  for (const [error, reason] of [["server_error", "connection"], ["invalid_grant", "reauthorize"]] as const) {
+    provider.reset();
+    provider.steps = [[search("issue")], [create, read]];
+    oauth.refreshError = error;
+    await finish(await context.send());
+    const output = { status: "failed", reason };
+    expect(results(2).slice(-2).map((text) => JSON.parse(text))).toMatchObject([output, output]);
+    if (reason === "reauthorize") expect(results(2).join()).toMatch(/reauthorize.*Do not retry/);
+    const parts = (await context.history()).at(-1)?.parts.filter(isExtensionPart).slice(-2);
+    expect(parts).toMatchObject([{ output }, { output }]);
+    expect(JSON.stringify([parts, provider.calls, log.calls])).not.toMatch(/PRIVATE-|invalid_grant|server_error/);
+  }
+  expect(remote.requests).toEqual([]);
+  expect(oauth.refreshes).toHaveLength(2);
+  expect(oauth.registrations).toHaveLength(1);
+  expect(log.warn).toHaveBeenCalledTimes(2);
+});
+
 it("restores x-mcp-header bindings from the cached tool on a fresh client without listing tools again", async () => {
   remote.modern = true;
   const { send } = await setup([{
@@ -319,8 +409,11 @@ it("does not log the shared initialization or either waiting call when the user 
   expect(log.calls).toEqual([]);
 });
 
-it.each([400, 401, 403])("treats HTTP %i as a rejected write without retrying and reads another service in a later step", async (status) => {
-  const { actor, assistantId, server, send, history } = await setup([mcpTool("create_issue", false)]);
+it.each([[400, false], [401, false], [403, false], [401, true], [403, true]] as const)(
+  "treats HTTP %i as a rejected write without retrying and reads another service in a later step (OAuth: %s)", async (status, useTokens) => {
+  const context = await setup([mcpTool("create_issue", false)]);
+  const { actor, assistantId, server, send, history } = context;
+  const oauth = useTokens && (await useOAuth(context)).oauth;
   second.pages = [[mcpTool("get_issue", true)]];
   const mirror = await mcp.saveMcpServer({ name: "Mirror", url: second.url }, actor);
   mcp.setMcpGrants(assistantId, { serverId: mirror.id, revision: mirror.revision, names: ["get_issue"] }, actor);
@@ -334,7 +427,13 @@ it.each([400, 401, 403])("treats HTTP %i as a rejected write without retrying an
   const chunks = await finish(turn);
 
   expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
-  expect(remote.requests.find(({ method }) => method === "tools/call")?.headers.authorization).toBe("Bearer SECRET-token");
+  expect(remote.requests.find(({ method }) => method === "tools/call")?.headers.authorization)
+    .toBe(useTokens ? "Bearer PRIVATE-access-1" : "Bearer SECRET-token");
+  if (oauth) {
+    expect(oauth.registrations).toHaveLength(1);
+    expect(oauth.refreshes).toHaveLength(0);
+    expect(mcp.listMcpServers(actor).find(({ id }) => id === server.id)?.oauthStatus).toBe("connected");
+  }
   expect(remote.calls).toEqual([{ name: "create_issue", arguments: args }]);
   const codes = { httpStatus: status, ...(status === 400 && { rpcCode: -32020 }) };
   expect(log.error).not.toHaveBeenCalled();
@@ -355,7 +454,7 @@ it.each([400, 401, 403])("treats HTTP %i as a rejected write without retrying an
       output: { status: "success", result: { text: JSON.stringify(issue) } } },
   ]);
   expect(cards?.[0]?.output).not.toHaveProperty("result");
-  expect(JSON.stringify([chunks, cards, log.calls, provider.calls])).not.toMatch(/SECRET-|PRIVATE-protocol-error/);
+  expect(JSON.stringify([chunks, cards, log.calls, provider.calls])).not.toMatch(/SECRET-|PRIVATE-/);
 });
 
 it("returns a structured-only business error once but withholds protocol and connection errors without retrying a lost write", async () => {

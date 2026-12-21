@@ -108,6 +108,8 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // No initiating frame survives a cold start. Capacitor otherwise retains the launch URI.
+        if (intent.action == Intent.ACTION_VIEW) setIntent(Intent(Intent.ACTION_MAIN))
         registerPlugin(PikaHostPlugin::class.java)
         super.onCreate(savedInstanceState)
         hostPlugin = bridge.getPlugin("PikaHost").instance as PikaHostPlugin
@@ -221,6 +223,7 @@ class MainActivity : BridgeActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                rb.cancelMcpOAuth()
                 rb.resetNavState()
                 if (remoteWebView === view) setGenerating(false)
                 updateBackEnabled()
@@ -320,6 +323,7 @@ class MainActivity : BridgeActivity() {
         // Every caller drops the page for good (server switch or removal, finishing, recreate), which leaves its
         // temporary chat. Backgrounding never gets here.
         setGenerating(false)
+        remoteBridge?.cancelMcpOAuth()
         hostPlugin.flushTemporaryTopic()
         remoteWebView = null
         remoteBridge = null
@@ -411,6 +415,7 @@ class MainActivity : BridgeActivity() {
 
     fun showShell(query: String, dropRemote: Boolean = false) {
         dismissServerMenuDialog()
+        remoteBridge?.cancelMcpOAuth()
         if (dropRemote) {
             hostPlugin.clearConnectedServer()
             destroyRemoteWebView()
@@ -452,6 +457,12 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) {
+            // Neither Capacitor nor the notification navigation path should ever see a callback.
+            super.onNewIntent(Intent(Intent.ACTION_VIEW))
+            intent.dataString?.let { remoteBridge?.receiveMcpOAuth(it) }
+            return
+        }
         super.onNewIntent(intent)
         // BridgeActivity.load() invokes onNewIntent() during super.onCreate() before hostPlugin is initialized.
         val wv = remoteWebView ?: return
@@ -473,6 +484,7 @@ class MainActivity : BridgeActivity() {
 
     override fun onResume() {
         super.onResume()
+        remoteBridge?.onCustomTabReturn()
         GenerationKeepAliveService.stop(this)
     }
 

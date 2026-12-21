@@ -42,7 +42,7 @@ export default function ExtensionToolCall({ part, streaming }: { part: Extension
   return (
     <ToolCallShell
       icon={card.icon}
-      label={`${t(card.label)} · ${t(state)}`}
+      label={`${t(card.label)} · ${t(state === "failed" && call?.reason === "reauthorize" ? "authorizationRequired" : state)}`}
       middle={name && <span className="truncate">{name}</span>}
       status={status}
       lazy

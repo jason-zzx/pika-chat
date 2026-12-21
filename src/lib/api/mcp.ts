@@ -1,5 +1,9 @@
+import { AppError } from "@/lib/api/app-error";
 import { parseEmpty, parseJson } from "@/lib/api/parse";
-import { mcpGrantsSchema, mcpServerSchema, mcpToolSummarySchema, type McpFields, type McpGrants } from "@/lib/schemas/mcp";
+import {
+  mcpGrantsSchema, mcpOAuthFinishSchema, mcpOAuthStartResultSchema, mcpServerSchema, mcpToolSummarySchema,
+  type McpFields, type McpGrants, type McpOAuthStart,
+} from "@/lib/schemas/mcp";
 
 const path = "/api/mcp-servers";
 const server = (id: string) => `${path}/${encodeURIComponent(id)}`;
@@ -17,6 +21,18 @@ export async function listMcpGrants(assistantId: string, signal: AbortSignal) {
 export async function testMcpServer(input: McpFields & { id?: string }) {
   const response = await fetch(`${path}/test`, { method: "POST", headers, body: JSON.stringify(input) });
   return parseJson(response, (value) => mcpToolSummarySchema.array().parse(value));
+}
+
+export async function startMcpOAuth(input: McpOAuthStart, signal: AbortSignal) {
+  const response = await fetch(`${path}/oauth/start`, { method: "POST", headers, body: JSON.stringify(input), signal });
+  return parseJson(response, (value) => mcpOAuthStartResultSchema.parse(value));
+}
+
+export async function finishMcpOAuth(ticket: string) {
+  const input = mcpOAuthFinishSchema.safeParse({ ticket });
+  if (!input.success) throw new AppError("VALIDATION_FAILED", 400, "mcp.oauthExpired");
+  const response = await fetch(`${path}/oauth/finish`, { method: "POST", headers, body: JSON.stringify(input.data) });
+  return parseJson(response, (value) => mcpServerSchema.parse(value));
 }
 
 type Change = { id?: string; fields: McpFields } | { refresh: string } | { remove: string };

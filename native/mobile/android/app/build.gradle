@@ -51,10 +51,12 @@ dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.core:core:${rootProject.ext.androidxCoreVersion}"
     implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.browser:browser:${rootProject.ext.androidxBrowserVersion}"
     implementation "androidx.coordinatorlayout:coordinatorlayout:${rootProject.ext.androidxCoordinatorLayoutVersion}"
     implementation "androidx.core:core-splashscreen:${rootProject.ext.coreSplashScreenVersion}"
     implementation project(':capacitor-android')
     implementation "androidx.webkit:webkit:${rootProject.ext.androidxWebkitVersion}"
+    testImplementation "junit:junit:${rootProject.ext.junitVersion}"
 }
 
 apply from: 'capacitor.build.gradle'

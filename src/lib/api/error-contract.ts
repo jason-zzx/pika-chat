@@ -15,6 +15,8 @@ export type AppErrorCode =
   | "CONFLICT"
   | "RATE_LIMITED"
   | "PROVIDER_ERROR"
+  | "MCP_OAUTH_CHALLENGE"
+  | "MCP_REAUTHORIZE"
   | "QUOTA_EXCEEDED"
   | "INTERNAL";
 
