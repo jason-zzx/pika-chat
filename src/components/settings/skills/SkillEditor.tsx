@@ -26,7 +26,7 @@ export default function SkillEditor({ id, importing, onClose }: EditorProps) {
   const t = useTranslations("Settings.Skills");
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[min(85dvh,calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom))))] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t(id ? "edit" : importing ? "importZip" : "create")}</DialogTitle>
           <DialogDescription>{t(id ? "editHint" : importing ? "importHint" : "createHint")}</DialogDescription>

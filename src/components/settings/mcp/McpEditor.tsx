@@ -23,7 +23,7 @@ export default function McpEditor(props: Props) {
   const t = useTranslations("Settings.Mcp");
   return (
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[min(85dvh,calc(100dvh-2rem-2*max(env(safe-area-inset-top),env(safe-area-inset-bottom))))] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t(props.server ? "edit" : "create")}</DialogTitle>
           <DialogDescription>{t("connectionHint")}</DialogDescription>
