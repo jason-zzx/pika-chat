@@ -8,11 +8,6 @@ import type { McpServer } from "@/lib/schemas/mcp";
 import { renderWithIntl, wrapWithIntl } from "@/test-utils/render-with-intl";
 import McpScreen from "./McpScreen";
 
-const assistant = {
-  id: "a1", name: "Weekly", icon: "X", systemPrompt: null, defaultProviderConfigId: null,
-  defaultModelId: null, temperature: null, topP: null, contextMessageLimit: null,
-  memoryEnabled: true, knowledgeEnabled: true, topicCount: 0,
-};
 const server: McpServer = {
   id: "github", name: "GitHub", url: "https://example.test/mcp", configured: true, revision: 1,
   tools: [{ name: "read", readOnly: true, excludedFormats: [] }, { name: "write", readOnly: false, excludedFormats: [] },
@@ -38,40 +33,40 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-it.each([3, 35])("shows the assistant, tool annotations and current selection for %i tools; never grants new names implicitly", async (count) => {
-  const tools = count === 3 ? server.tools : Array.from({ length: count }, (_, n) => ({ name: `item_${n}`, excludedFormats: [] }));
-  const writes: string[][] = [];
+it.each([3, 35])("lists servers first, shows read-only tool details with annotations and filter for %i tools, and scopes cache by account", async (count) => {
+  const tools = count === 3 ? server.tools : Array.from({ length: count }, (_, n) => ({
+    name: `item_${n}`,
+    description: n === 12 ? "Special searchable tool" : undefined,
+    excludedFormats: [],
+  }));
   let other = false;
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === "/api/assistants") return Response.json({ assistants: [assistant] });
-    if (url === "/api/mcp-servers") return Response.json(other ? [] : [{ ...server, tools }]);
-    expect(url).toBe("/api/assistants/a1/mcp-servers");
-    if (init?.method === "PATCH") {
-      writes.push(JSON.parse(String(init.body)).names);
-      return new Response(null, { status: 204 });
-    }
-    return Response.json([{ serverId: server.id, revision: 1, names: writes.at(-1) ?? [] }]);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    expect(url).toBe("/api/mcp-servers");
+    return Response.json(other ? [] : [{ ...server, tools }]);
   }));
   const switchTo = renderScreen();
-  await screen.findByText(`已启用 0 / ${count} 项`);
-  expect(screen.getByRole("combobox", { name: "助手" })).toHaveTextContent("Weekly");
-  expect(writes).toEqual([]);
+  const row = await screen.findByRole("button", { name: /GitHub/ });
+  expect(row).toHaveTextContent(`${count} 个工具`);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  fireEvent.click(row);
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText(`已发现的工具（${count}）`)).toBeInTheDocument();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
   if (count === 3) {
-    for (const text of ["只读", "非只读", "未声明", "以下格式不可用：Google"]) expect(screen.getByText(text)).toBeInTheDocument();
-  } else expect(screen.getByText(/选择推荐操作将启用 0 项/)).toBeInTheDocument();
-  for (const [label, expected] of [["全部启用", count], ["启用只读工具（推荐）", count === 3 ? 1 : 0], ["全部禁用", 0]] as const) {
-    fireEvent.click(button(label));
-    await waitFor(() => expect(button(label)).toBeEnabled());
-    expect(writes.at(-1)).toHaveLength(expected);
-    expect(screen.getByText(`已启用 ${expected} / ${count} 项`)).toBeInTheDocument();
+    for (const text of ["只读", "非只读", "未声明", "以下格式不可用：Google"]) expect(dialog.getByText(text)).toBeInTheDocument();
+  } else {
+    const search = dialog.getByRole("searchbox", { name: "搜索工具…" });
+    fireEvent.change(search, { target: { value: "searchable" } });
+    expect(dialog.getByText("item_12")).toBeInTheDocument();
+    expect(dialog.queryByText("item_0")).toBeNull();
+    fireEvent.change(search, { target: { value: "does-not-exist" } });
+    expect(dialog.getByText("没有匹配的工具。")).toBeInTheDocument();
   }
-  fireEvent.click(screen.getByRole("checkbox", { name: count === 3 ? "write" : "item_1" }));
-  await screen.findByText(`已启用 1 / ${count} 项`);
-  expect(writes.at(-1)).toEqual([count === 3 ? "write" : "item_1"]);
   other = true;
   switchTo("other");
   expect(screen.queryByText("GitHub")).toBeNull();
-  await screen.findByText(/还没有 MCP 服务/);
+  await screen.findByText("还没有 MCP 服务");
 });
 
 it("keeps stored credentials for restored and equivalent URLs but clears them on a real move for test and save", async () => {
@@ -79,13 +74,13 @@ it("keeps stored credentials for restored and equivalent URLs but clears them on
   vi.stubGlobal("URL", Object.defineProperty(class extends URL {}, "parse", { value: undefined }));
   const changes: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === "/api/assistants") return Response.json({ assistants: [] });
     if (url === "/api/mcp-servers") return Response.json([server]);
     if (init?.method === "DELETE") return new Response(null, { status: 204 });
     changes.push(JSON.parse(String(init?.body)));
     return Response.json(url.endsWith("/test") ? server.tools : server);
   }));
   renderScreen("en");
+  fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit server" }));
   const editUrl = (value: string) => fireEvent.change(screen.getByRole("textbox", { name: "Streamable HTTP URL" }), { target: { value } });
   const auth = () => screen.getByRole("combobox", { name: "Authentication" });
@@ -118,12 +113,12 @@ it("keeps stored credentials for restored and equivalent URLs but clears them on
     expect(changes.at(-1)).toEqual({ ...same, id: server.id });
   }
   fireEvent.click(button("Save"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.getByText("Discovered tools (3)")).toBeInTheDocument());
   expect(changes[4]).toEqual(same);
   fireEvent.click(button("Edit server"));
   editUrl(moved.url);
   fireEvent.click(button("Save"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.getByText("Discovered tools (3)")).toBeInTheDocument());
   expect(changes[5]).toEqual(moved);
   fireEvent.click(button("Edit server"));
   fireEvent.mouseDown(auth());
@@ -157,7 +152,6 @@ function native(mcpOAuth?: PikaNativeMcpOAuth) {
 function stubMcp(servers: McpServer[], post: (path: string, init: RequestInit) => Response | Promise<Response>) {
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init.method) return post(path, init);
-    if (path === "/api/assistants") return Response.json({ assistants: [] });
     if (path === "/api/mcp-servers") return Response.json(servers);
     throw new Error("Unexpected request");
   }));
@@ -235,8 +229,8 @@ it("explains unavailable DCR, shows the site redirect URI and requires an exact 
   expect(screen.queryByDisplayValue("private-secret")).toBeNull();
 });
 
-it("clears the fragment before one finish, selects the saved server and invalidates only this member's tools and grants", async () => {
-  window.history.replaceState(null, "", `/settings/mcp?view=servers#ticket=${ticket}`);
+it("clears the fragment before one finish, opens the saved server detail and invalidates only this member's tools and grants", async () => {
+  window.history.replaceState(null, "", `/settings/extensions?tab=mcp#ticket=${ticket}`);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const saved = { ...oauthServer, id: "second", name: "Second" };
   const servers = [server];
@@ -262,17 +256,18 @@ it("clears the fragment before one finish, selects the saved server and invalida
   renderWithIntl(<StrictMode><QueryClientProvider client={client}>
     <AccountUserIdContext.Provider value="member"><AppRouter /></AccountUserIdContext.Provider>
   </QueryClientProvider></StrictMode>);
-  await screen.findByText("OAuth connected");
-  expect(window.history.replaceState).toHaveBeenCalledExactlyOnceWith(null, "", "/settings/mcp?view=servers");
-  expect(window.location.pathname + window.location.search + window.location.hash).toBe("/settings/mcp?view=servers");
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText("Second")).toBeInTheDocument();
+  expect(dialog.getByText("OAuth connected")).toBeInTheDocument();
+  expect(window.history.replaceState).toHaveBeenCalledExactlyOnceWith(null, "", "/settings/extensions?tab=mcp");
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe("/settings/extensions?tab=mcp");
   expect(finishes).toEqual([["/api/mcp-servers/oauth/finish", "POST", { ticket }, ""]]);
-  expect(screen.getByRole("combobox", { name: "Server" })).toHaveTextContent("Second");
   expect(client.getQueryState(grants)?.isInvalidated).toBe(true);
   expect(client.getQueryState(other)?.isInvalidated).toBe(false);
 });
 
 it("shows a localized rejection even for an empty list, without replaying the ticket on account change", async () => {
-  window.history.replaceState(null, "", `/settings/mcp#ticket=${ticket}`);
+  window.history.replaceState(null, "", `/settings/extensions?tab=mcp#ticket=${ticket}`);
   const finish = vi.fn(() => Response.json({ error: { code: "PROVIDER_ERROR", messageKey: "mcp.oauthCallbackError",
     params: { code: "access_denied" }, details: "untrusted-provider-message" } }, { status: 400 }));
   stubMcp([], finish);
@@ -280,12 +275,12 @@ it("shows a localized rejection even for an empty list, without replaying the ti
   await screen.findByText("未完成 OAuth 授权（access_denied）。");
   expect(screen.queryByText(/untrusted-provider-message/)).toBeNull();
   switchTo("other");
-  await screen.findByText(/还没有 MCP 服务/);
+  await screen.findByText("还没有 MCP 服务");
   expect(screen.queryByText(/access_denied/)).toBeNull();
   expect(finish).toHaveBeenCalledTimes(1);
 });
 
-it("releases desktop preparation for redirect confirmation, then reauthorizes and refreshes the assistant selection", async () => {
+it("releases desktop preparation for redirect confirmation, then reauthorizes from the row action and shows updated tools", async () => {
   const updatedUri = "http://127.0.0.1:41000/api/mcp-servers/oauth/callback";
   const starts: unknown[] = [];
   const finishes: unknown[] = [];
@@ -295,11 +290,7 @@ it("releases desktop preparation for redirect confirmation, then reauthorizes an
   native({ prepare, open, cancel });
   let current: McpServer = { ...server, oauthStatus: "reauthorize" };
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
-    if (path === "/api/assistants") return Response.json({ assistants: [assistant] });
     if (path === "/api/mcp-servers") return Response.json([current]);
-    if (path === "/api/assistants/a1/mcp-servers") {
-      return Response.json([{ serverId: server.id, revision: current.revision, names: ["read"] }]);
-    }
     if (path === "/api/mcp-servers/oauth/start") {
       starts.push(JSON.parse(String(init?.body)));
       return Response.json(starts.length === 1 ? { redirectUri: updatedUri } : { authorizationUrl, requestId });
@@ -309,8 +300,7 @@ it("releases desktop preparation for redirect confirmation, then reauthorizes an
     return Response.json(current);
   }));
   renderScreen();
-  await screen.findByText("已启用 1 / 3 项");
-  expect(screen.getByText("OAuth · 需要重新授权")).toBeInTheDocument();
+  await screen.findByText("OAuth · 需要重新授权");
   fireEvent.click(button("重新授权"));
   fireEvent.click(button("授权并保存"));
   await screen.findByText(/站点回调地址已变化/);
@@ -319,7 +309,8 @@ it("releases desktop preparation for redirect confirmation, then reauthorizes an
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(finishes).toEqual([]);
   fireEvent.click(button("已更新，继续授权"));
-  await screen.findByText("已启用 1 / 4 项");
+  await screen.findByText("已发现的工具（4）");
+  const dialog = within(screen.getByRole("dialog"));
   const edit = { ...fields, id: server.id, revision: server.revision };
   expect(starts).toEqual([
     { ...edit, returnMode: { kind: "desktop", port: 42000 } },
@@ -327,19 +318,19 @@ it("releases desktop preparation for redirect confirmation, then reauthorizes an
   ]);
   expect(open).toHaveBeenCalledExactlyOnceWith({ authorizationUrl, requestId });
   expect(finishes).toEqual([["/api/mcp-servers/oauth/finish", { ticket }]]);
-  expect(screen.getByText("OAuth 已连接")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "read" })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "added" })).not.toBeChecked();
-  fireEvent.click(button("删除"));
+  expect(dialog.getByText("OAuth 已连接")).toBeInTheDocument();
+  expect(dialog.getByText("added")).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "删除" }));
   expect(await screen.findByRole("alertdialog")).toHaveTextContent(/不会撤销服务商处的授权/);
 });
 
 it("requires a shell upgrade instead of navigating an old WebView or claiming an unsolicited fragment", async () => {
-  window.history.replaceState(null, "", `/settings/mcp#ticket=${ticket}`);
+  window.history.replaceState(null, "", `/settings/extensions?tab=mcp#ticket=${ticket}`);
   native();
   const post = vi.fn(() => Response.json({ authorizationUrl }));
   stubMcp([oauthServer], post);
   renderScreen("en");
+  fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Reauthorize" }));
   expect(screen.getByText(/Update the Pika Chat app/)).toBeInTheDocument();
   expect(button("Authorize and save")).toBeDisabled();
@@ -362,6 +353,7 @@ it("allows Android retry after cancellation, rejects a mismatched request and ig
     return Response.json({ authorizationUrl, requestId });
   });
   renderScreen("en");
+  fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Reauthorize" }));
   fireEvent.click(button("Authorize and save"));
   await screen.findByText(/Authorization was canceled/);
@@ -372,7 +364,7 @@ it("allows Android retry after cancellation, rejects a mismatched request and ig
   fireEvent.click(button("Cancel"));
   expect(cancel).toHaveBeenCalledTimes(3);
   await act(async () => late.resolve({ ticket, requestId }));
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Authorize and save" })).toBeNull());
   expect(posts).toEqual(Array(3).fill(["/api/mcp-servers/oauth/start", {
     ...fields, id: server.id, revision: 1, returnMode: { kind: "android" },
   }]));
@@ -386,6 +378,7 @@ it("aborts a pending start and never opens a browser for a different account", a
   const start = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(() => late.promise);
   stubMcp([oauthServer], start);
   const switchTo = renderScreen();
+  fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
   fireEvent.click(await screen.findByRole("button", { name: "重新授权" }));
   fireEvent.click(button("授权并保存"));
   await waitFor(() => expect(start).toHaveBeenCalledOnce());
@@ -408,6 +401,7 @@ it("distinguishes a temporary renewal error from expired credentials while testi
     return Response.json({ error: { code: "MCP_REAUTHORIZE", messageKey: "mcp.reauthorize" } }, { status: 422 });
   });
   renderScreen("en");
+  fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit server" }));
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.click(button("Test connection"));
@@ -417,6 +411,6 @@ it("distinguishes a temporary renewal error from expired credentials while testi
   fireEvent.click(await dialog.findByRole("button", { name: "Reauthorize" }));
   expect(button("Authorize and save")).toBeEnabled();
   fireEvent.click(button("Cancel"));
-  await screen.findByText("OAuth · Reauthorization required");
+  await within(screen.getByRole("dialog")).findByText("OAuth · Reauthorization required");
   expect(posts).toEqual(Array(2).fill(["/api/mcp-servers/test", { ...fields, id: server.id }]));
 });

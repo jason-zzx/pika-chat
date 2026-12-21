@@ -57,8 +57,8 @@ async function begin(input: Partial<McpOAuthStart> = {}) {
 }
 function accept(query: URLSearchParams) {
   const destination = receiveMcpOAuth(query);
-  assert(destination && destination.startsWith("/settings/mcp#ticket="));
-  return destination.slice("/settings/mcp#ticket=".length);
+  assert(destination && destination.startsWith("/settings/extensions?tab=mcp#ticket="));
+  return destination.slice("/settings/extensions?tab=mcp#ticket=".length);
 }
 async function authorize(input?: Partial<McpOAuthStart>) {
   return finishMcpOAuth(accept(await begin(input)), actor);
@@ -104,8 +104,8 @@ it("uses the challenge, PKCE and one owner-only ticket across new sessions, with
   expect(handoff.headers.get("referrer-policy")).toBe("no-referrer");
   expect(handoff.headers.get("cache-control")).toBe("private, no-store");
   const location = handoff.headers.get("location");
-  expect(location).toMatch(/^\/settings\/mcp#ticket=[A-Za-z0-9_-]{43}$/);
-  const ticket = location!.split("=")[1]!;
+  expect(location).toMatch(/^\/settings\/extensions\?tab=mcp#ticket=[A-Za-z0-9_-]{43}$/);
+  const ticket = location!.slice("/settings/extensions?tab=mcp#ticket=".length);
   expect((await visit(query)).status).toBe(400);
   expect((await finish(request({ ticket }, ""))).status).toBe(401);
   expect((await finish(request({ ticket, state: query.get("state") }))).status).toBe(400);

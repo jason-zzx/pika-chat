@@ -29,8 +29,11 @@ export const skillPreviewSchema = skillFieldsSchema.omit({ body: true }).extend(
   })),
 });
 export type SkillPreview = z.infer<typeof skillPreviewSchema>;
-export const skillSchema = skillFieldsSchema.extend({ id: skillIdSchema });
-export const skillSummarySchema = skillSchema.omit({ body: true });
+export const skillSchema = skillFieldsSchema.extend({
+  id: skillIdSchema,
+  resources: z.array(z.string()).optional(),
+});
+export const skillSummarySchema = skillSchema.omit({ body: true, resources: true });
 export const assistantSkillSchema = skillSummarySchema.extend({ enabled: z.boolean() });
 export const skillBindingSchema = z.strictObject({ skillId: skillIdSchema, enabled: z.boolean() });
 

@@ -2,6 +2,7 @@
 
 import {
   ArrowUpIcon,
+  BookOpenIcon,
   BrainIcon,
   ListCollapseIcon,
   MapIcon,
@@ -79,6 +80,7 @@ type ComposerProps = {
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
   skills?: SkillMenu;
+  mcp?: { assistantId: string };
   onAssistantChange?: (assistantId: string) => void;
   showAssistantPicker: boolean;
   inFlight: boolean;
@@ -120,6 +122,7 @@ export default function Composer({
   memory,
   knowledge,
   skills,
+  mcp,
   onAssistantChange,
   showAssistantPicker,
   inFlight,
@@ -262,12 +265,20 @@ export default function Composer({
             </div>
           ) : null}
           {skills?.selected && (
-            <Button type="button" size="sm" variant="outline" disabled={locked}
-              className="mx-3 mt-2 max-w-[calc(100%-1.5rem)] self-start"
-              aria-label={tSkills("cancel", { name: skills.selected.name })} onClick={() => skills.onSelect()}>
-              <span className="truncate">{tSkills("selected", { name: skills.selected.name })}</span>
-              <XIcon aria-hidden="true" />
-            </Button>
+            <div className="mx-3 mt-2 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 self-start rounded-lg border border-border bg-background/60 py-1 pr-1 pl-2.5 text-sm md:text-xs">
+              <BookOpenIcon aria-hidden="true" className="size-3.5 shrink-0 text-icon" />
+              <span className="truncate font-medium">{tSkills("selected", { name: skills.selected.name })}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={locked}
+                aria-label={tSkills("cancel", { name: skills.selected.name })}
+                onClick={() => skills.onSelect()}
+              >
+                <XIcon aria-hidden="true" />
+              </Button>
+            </div>
           )}
           {quote ? (
             <QuoteCard
@@ -382,7 +393,7 @@ export default function Composer({
                   />
                 </>
               ) : null}
-              {imageMode ? null : <SearchModePicker disabled={locked} memory={memory} knowledge={knowledge} skills={skills} />}
+              {imageMode ? null : <SearchModePicker disabled={locked} memory={memory} knowledge={knowledge} skills={skills} mcp={mcp} />}
               {!imageMode && selected?.reasoning ? (
                 <ReasoningEffortSelect
                   options={selected.reasoningOptions}

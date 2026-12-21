@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SharedTooltipHost, TooltipProvider } from "@/components/ui/tooltip";
 
 import { AccountUserIdContext } from "@/hooks/use-account-user";
+import { listMcpGrants, listMcpServers, setMcpGrants } from "@/lib/api/mcp";
 import { listAvailableModels } from "@/lib/api/provider";
 import { listSearchProviders } from "@/lib/api/search-provider";
 import { listAssistantSkills } from "@/lib/api/skills";
+import type { McpServer } from "@/lib/schemas/mcp";
 import {
   defaultModelMetadata,
   type AvailableModel,
@@ -24,6 +26,11 @@ import type { AssistantToolToggle } from "./SearchModePicker";
 import type { SkillMenu } from "./SkillPicker";
 
 vi.mock("@/lib/api/skills", () => ({ listAssistantSkills: vi.fn() }));
+vi.mock("@/lib/api/mcp", () => ({
+  listMcpServers: vi.fn().mockResolvedValue([]),
+  listMcpGrants: vi.fn().mockResolvedValue([]),
+  setMcpGrants: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock("@/lib/api/provider", () => ({
   listAvailableModels: vi.fn(),
@@ -62,6 +69,7 @@ function renderComposer(options?: {
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
   skills?: SkillMenu;
+  mcp?: { assistantId: string };
 }) {
   vi.mocked(listAvailableModels).mockResolvedValue(options?.models ?? []);
   const client = new QueryClient({
@@ -81,7 +89,7 @@ function renderComposer(options?: {
   renderWithIntl(
     <QueryClientProvider client={client}>
       <TooltipProvider delay={0}>
-        <AccountUserIdContext.Provider value={options?.skills ? "member" : null}>
+        <AccountUserIdContext.Provider value={options?.skills || options?.mcp ? "member" : null}>
           <Composer
             draftKey="topic:test"
             model={options?.model ?? { configId: "cfg", modelId: "local-llama" }}
@@ -91,6 +99,7 @@ function renderComposer(options?: {
             memory={options?.memory}
             knowledge={options?.knowledge}
             skills={options?.skills}
+            mcp={options?.mcp}
             inFlight={options?.inFlight ?? false}
             locked={options?.locked ?? false}
             canSend={options?.canSend ?? true}
@@ -147,6 +156,9 @@ describe("Composer", () => {
   beforeEach(() => {
     useComposerStore.getState().setSearchMode("off");
     vi.mocked(listSearchProviders).mockResolvedValue({ providers: [] });
+    vi.mocked(listMcpServers).mockResolvedValue([]);
+    vi.mocked(listMcpGrants).mockResolvedValue([]);
+    vi.mocked(setMcpGrants).mockClear();
   });
 
   afterEach(() => {
@@ -356,7 +368,7 @@ describe("Composer", () => {
     expect(useComposerStore.getState().searchMode).toBe("off");
   });
 
-  it("loads skills only on expansion, distinguishes binding from this turn and lets the user clear the chip", async () => {
+  it("loads skills only on drill-down, distinguishes binding from this turn and lets the user clear the chip", async () => {
     const onSelect = vi.fn();
     const onToggle = vi.fn();
     const selected = { id: "x", name: "Weekly" };
@@ -366,10 +378,12 @@ describe("Composer", () => {
     ]);
     const { onSend } = renderComposer({ skills: { assistantId: "a1", onSelect, onToggle, selected } });
     const clear = screen.getByRole("button", { name: "Clear Weekly and use auto" });
-    fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
-    const expand = await screen.findByRole("button", { name: /^Skills/ });
+    const trigger = screen.getByRole("button", { name: "Tools · Web search mode: Off" });
+    expect(trigger).toHaveClass("border-primary/40", "text-primary");
+    fireEvent.click(trigger);
+    const openSkills = await screen.findByRole("button", { name: /^Skills/ });
     expect(listAssistantSkills).not.toHaveBeenCalled();
-    fireEvent.click(expand);
+    fireEvent.click(openSkills);
     const review = await screen.findByRole("button", { name: "Use Review this turn" });
     expect(listAssistantSkills).toHaveBeenCalledWith("a1", expect.any(AbortSignal));
     expect(review).toBeDisabled();
@@ -384,10 +398,111 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("offers three search modes and links to settings when the tool mode has no providers", async () => {
+  it("drills into MCP servers and tools, filters 35 tools without submitting, toggles concrete names and handles stale revisions", async () => {
+    const tools = Array.from({ length: 35 }, (_, n) => ({
+      name: `tool_${n}`,
+      description: n === 10 ? "Special lookup" : undefined,
+      readOnly: n === 0 ? true : undefined,
+      excludedFormats: [],
+    }));
+    const server: McpServer = {
+      id: "github",
+      name: "GitHub",
+      url: "https://example.test/mcp",
+      configured: true,
+      revision: 2,
+      oauthStatus: "reauthorize",
+      tools,
+    };
+    let grantRevision = 2;
+    vi.mocked(listMcpServers).mockResolvedValue([server]);
+    vi.mocked(listMcpGrants).mockImplementation(async () => [
+      { serverId: "github", revision: grantRevision, names: ["tool_0"] },
+    ]);
+    const { onSend } = renderComposer({ mcp: { assistantId: "a1" } });
+
+    const trigger = await screen.findByRole("button", { name: "Tools · Web search mode: Off" });
+    await vi.waitFor(() => expect(trigger).toHaveClass("border-primary/40", "text-primary"));
+    fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+    fireEvent.mouseEnter(trigger);
+    expect(
+      await screen.findByText(/MCP: 1 enabled · MCP needs reauthorization/, {
+        selector: "[data-slot=tooltip-content]",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.mouseLeave(trigger);
+
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: /^MCP tools/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
+
+    expect(await screen.findByRole("link", { name: "Reauthorize in settings" })).toHaveAttribute(
+      "href",
+      "/settings/extensions?tab=mcp",
+    );
+    expect(screen.getByText("1 of 35 enabled")).toBeInTheDocument();
+
+    const search = screen.getByRole("searchbox", { name: "Filter tools…" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: "lookup" } });
+    expect(screen.getByRole("switch", { name: "tool_10" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "tool_0" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "tool_10" }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(setMcpGrants).mock.calls.at(-1)?.[0]).toEqual({
+        assistantId: "a1",
+        serverId: "github",
+        revision: 2,
+        names: ["tool_0", "tool_10"],
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Read-only" }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(setMcpGrants).mock.calls.at(-1)?.[0]).toEqual({
+        assistantId: "a1",
+        serverId: "github",
+        revision: 2,
+        names: ["tool_0"],
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(setMcpGrants).mock.calls.at(-1)?.[0]).toEqual({
+        assistantId: "a1",
+        serverId: "github",
+        revision: 2,
+        names: tools.map((tool) => tool.name),
+      }),
+    );
+
+    // Simulate a stale grant revision returned by the post-save refetch and verify retry refetches both endpoints.
+    grantRevision = 1;
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(setMcpGrants).mock.calls.at(-1)?.[0]).toEqual({
+        assistantId: "a1",
+        serverId: "github",
+        revision: 2,
+        names: [],
+      }),
+    );
+    await vi.waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    vi.mocked(listMcpServers).mockClear();
+    vi.mocked(listMcpGrants).mockClear();
+    grantRevision = 2;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(listMcpServers).toHaveBeenCalled());
+    await vi.waitFor(() => expect(listMcpGrants).toHaveBeenCalled());
+  });
+
+  it("offers three search modes in the web search sub-view and links to settings when the tool mode has no providers", async () => {
     renderComposer();
 
     fireEvent.click(screen.getByRole("button", { name: "Tools · Web search mode: Off" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Web search/ }));
 
     expect(
       await screen.findByRole("button", { name: /^Off/ }),
@@ -406,7 +521,7 @@ describe("Composer", () => {
     );
   });
 
-  it("keeps the tools trigger neutral with a wrench icon across all web search modes", async () => {
+  it("highlights the tools trigger when web search is enabled and keeps it neutral when off", async () => {
     vi.mocked(listSearchProviders).mockResolvedValue({
       providers: [
         {
@@ -428,22 +543,29 @@ describe("Composer", () => {
       fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
       fireEvent.mouseEnter(trigger);
       expect(
-        await screen.findByText(`Tools · Web search: ${mode}`, {
+        await screen.findByText(`Web search: ${mode}`, {
           selector: "[data-slot=tooltip-content]",
         }),
       ).toBeInTheDocument();
       fireEvent.mouseLeave(trigger);
       expect(trigger).toHaveAttribute("aria-expanded", "false");
       expect(trigger.textContent).toBe("");
-      expect(trigger).toHaveClass(attach.className, { exact: true });
       const icon = trigger.querySelector("svg");
-      expect(icon).toHaveClass("lucide-wrench", "text-icon");
+      if (mode === "Off") {
+        expect(trigger).toHaveClass(attach.className);
+        expect(trigger).not.toHaveClass("border-primary/40");
+        expect(icon).toHaveClass("lucide-wrench", "text-icon");
+      } else {
+        expect(trigger).toHaveClass("border-primary/40", "text-primary");
+        expect(icon).toHaveClass("lucide-wrench");
+      }
       expect(icon).toHaveAttribute("aria-hidden", "true");
       return trigger;
     };
 
     const trigger = await expectTrigger("Off");
     fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: /^Web search/ }));
 
     await vi.waitFor(() =>
       expect(
@@ -456,6 +578,7 @@ describe("Composer", () => {
     await expectTrigger("Model built-in");
 
     fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: /^Web search/ }));
     expect(
       await screen.findByRole("button", { name: /^Model built-in/ }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -464,6 +587,7 @@ describe("Composer", () => {
     await expectTrigger("Search tool");
 
     fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: /^Web search/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^Off/ }));
     expect(useComposerStore.getState().searchMode).toBe("off");
     await expectTrigger("Off");
