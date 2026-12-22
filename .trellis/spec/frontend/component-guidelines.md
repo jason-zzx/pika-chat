@@ -606,6 +606,12 @@ Reference: `TopicRow` in `assistant/AssistantTree.tsx`, landed in
   the release click in `onClickCapture`. `onContextMenu` is prevented only
   while a press is active, so desktop right-click stays native. Add
   `[-webkit-touch-callout:none] select-none` under `hover:none`.
+  In the native shells the row link also needs `draggable={false}`: Android
+  WebView turns a long press on a link or image into a system drag and sends
+  `pointercancel`, which clears the timer. Whether the menu still opens then
+  depends on the device's touch-and-hold delay (at 300 ms it never does). Browsers
+  keep the default so topic links can be dragged to the tab or bookmark bar. Any
+  new long press on an `<a>` or `<img>` needs the same guard.
 - **Long-press-only header**: the full title is a `DropdownMenuLabel` shown only
   when the menu was opened by long press. Put `line-clamp-3 break-words` on an
   inner zero-padding `<span>` rather than on `DropdownMenuLabel` itself —
