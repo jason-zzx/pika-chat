@@ -51,3 +51,26 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 79: MCP 非只读工具逐次审批
+<!-- trellis-session: v=2 fp=03fae5603caaa6e7 -->
+
+**Date**: 2026-12-21
+**Task**: MCP 非只读工具逐次审批
+**Branch**: `dev-v1.3`
+
+### Summary
+
+为非只读和未标注的 MCP 工具增加逐次审批、本人可见的完整参数、10 分钟超时、断线恢复及后台提醒，并同步规范。浏览器实测允许、拒绝、停止与并行审批，用户验收通过。精简后 lint、类型检查和 196 项定向测试通过；桌面端及 Android 原生后台通知尚未实机验证。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c808fe0` | feat(mcp): require per-call approval for write and unmarked tools |
+| `a1a4932` | docs(trellis): document MCP approvals, stream recovery and native reminders |
+
+### Status
+
+[OK] **Completed**
