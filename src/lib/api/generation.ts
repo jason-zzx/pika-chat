@@ -1,7 +1,9 @@
-import { parseJson } from "@/lib/api/parse";
+import { parseEmpty, parseJson } from "@/lib/api/parse";
 import {
   generationResponseSchema,
   generationsResponseSchema,
+  mcpApprovalDetailSchema,
+  type McpApprovalDecision,
   type GenerationResponse,
   type GenerationsResponse,
 } from "@/lib/schemas/generation";
@@ -48,4 +50,21 @@ export async function findGenerationByRequest(
 /** URL the SDK reconnects to for one generation. */
 export function generationStreamUrl(generationId: string): string {
   return `/api/chat/generations/${encodeURIComponent(generationId)}/stream`;
+}
+
+function approvalUrl(generationId: string, approvalId: string) {
+  return `/api/chat/generations/${encodeURIComponent(generationId)}/approvals/${encodeURIComponent(approvalId)}`;
+}
+
+export async function getMcpApproval(generationId: string, approvalId: string, signal: AbortSignal) {
+  const response = await fetch(approvalUrl(generationId, approvalId), { cache: "no-store", signal });
+  return parseJson(response, (data) => mcpApprovalDetailSchema.parse(data));
+}
+
+export async function decideMcpApproval(generationId: string, approvalId: string, decision: McpApprovalDecision) {
+  await parseEmpty(await fetch(approvalUrl(generationId, approvalId), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decision }),
+  }));
 }

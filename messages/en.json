@@ -54,6 +54,7 @@
       "newAssistant": "New assistant",
       "newTopic": "New topic",
       "draft": "Draft",
+      "awaitingApproval": "Needs approval",
       "profile": "Profile",
       "delete": "Delete",
       "rename": "Rename",
@@ -183,6 +184,7 @@
   "Chat": {
     "Notification": {
       "finished": "Reply finished",
+      "approval": "An MCP tool is waiting for your approval",
       "failed": "Reply failed"
     },
     "Composer": {
@@ -314,7 +316,7 @@
         "mcpReadOnlyShort": "Read-only",
         "mcpAllShort": "All",
         "mcpNoneShort": "Clear",
-        "mcpAutoRunHint": "Enabled tools run automatically. Read-only tools are recommended.",
+        "mcpAutoRunHint": "Tools marked read-only by the server run automatically. This label is not a guarantee. Other tools need your approval each time.",
         "mcpReauthorizeHint": "Reauthorize this server before using its tools.",
         "mcpReauthorizeAction": "Reauthorize in settings"
       }
@@ -372,6 +374,18 @@
       "readSkillResource": "Read skill resource",
       "searchMcpTools": "Find MCP tools",
       "mcpCall": "MCP tool",
+      "awaiting-approval": "Awaiting approval",
+      "executing": "Approved · In progress",
+      "approvalHint": "Check the full arguments before approving. You can’t send another message in this topic while waiting. Without a response within 10 minutes, the tool won’t run.",
+      "approvalArguments": "Full arguments",
+      "approve": "Allow once",
+      "reject": "Reject",
+      "rejected": "Rejected · Not executed",
+      "timeout": "No response · Not executed",
+      "loadingArguments": "Loading arguments…",
+      "submitting": "Submitting decision…",
+      "decisionSent": "Decision submitted",
+      "retryApproval": "Reload arguments",
       "running": "In progress",
       "interrupted": "Interrupted",
       "success": "Succeeded",
@@ -1270,6 +1284,8 @@
       "notFound": "MCP server not found.",
       "connection": "Could not load tools. Check the Streamable HTTP URL and credentials.",
       "oauthChallenge": "This server requests OAuth. Choose OAuth to authorize and save.",
+      "approvalUnavailable": "This approval is no longer available.",
+      "approvalFailed": "Could not load or submit this request. Reload the arguments to check its status.",
       "oauthDiscovery": "Could not discover this server’s OAuth settings. Check the server URL and try again.",
       "oauthClientRequired": "This service does not offer dynamic client registration. Enter a client ID approved by the service.",
       "oauthRegistration": "OAuth client registration failed. Check whether the service accepts new clients.",

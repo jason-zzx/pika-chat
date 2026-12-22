@@ -248,7 +248,7 @@ function ServerTools({
             </Button>
           </div>
           <p className="px-1 text-xs text-muted-foreground">
-            {readOnly.length === 0 ? tMcp("noReadOnly") : t("tools.mcpAutoRunHint")}
+            {readOnly.length === 0 && `${tMcp("noReadOnly")} `}{t("tools.mcpAutoRunHint")}
           </p>
           {save.isError && (
             <p role="alert" className="px-1 text-xs text-destructive">

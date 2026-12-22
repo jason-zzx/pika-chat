@@ -45,6 +45,8 @@ import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import DeleteTopicDialog from "@/components/topic/DeleteTopicDialog";
 import RenameTopicDialog from "@/components/topic/RenameTopicDialog";
 import { toast } from "@/components/ui/toast";
+import { useAccountUserId } from "@/hooks/use-account-user";
+import { useActiveGenerations } from "@/hooks/use-active-generations";
 import { useAssistantTree } from "@/hooks/use-assistant-tree";
 import { useMinuteClock } from "@/hooks/use-minute-clock";
 import { usePikaNative } from "@/hooks/use-pika-native";
@@ -565,6 +567,9 @@ function AssistantPane({
     topicSectionsServerSnapshot,
   );
   const streamingTopics = useStreamingTopics();
+  // Observe the bridge's account-scoped summary without a second polling loop.
+  const active = useActiveGenerations(useAccountUserId(), false);
+  const approvals = new Set(active.data?.generations.filter((row) => row.pendingApprovalIds?.length).map((row) => row.topicId));
   // No topic in the URL means this assistant's new-topic draft is the open
   // chat; its marker only shows once the user has left it.
   const newTopicHasDraft = useComposerStore(
@@ -707,6 +712,7 @@ function AssistantPane({
                         assistantId={assistant.id}
                         isActive={topic.id === activeTopicId}
                         streaming={streamingTopics.has(topic.id)}
+                        awaitingApproval={approvals.has(topic.id)}
                         onRename={onRenameTopic}
                         onDelete={onDeleteTopic}
                       />
@@ -752,6 +758,7 @@ function AssistantPane({
                           assistantId={assistant.id}
                           isActive={topic.id === activeTopicId}
                           streaming={streamingTopics.has(topic.id)}
+                          awaitingApproval={approvals.has(topic.id)}
                           onRename={onRenameTopic}
                           onDelete={onDeleteTopic}
                         />
@@ -858,6 +865,7 @@ function TopicRow({
   assistantId,
   isActive,
   streaming,
+  awaitingApproval,
   onRename,
   onDelete,
 }: {
@@ -865,6 +873,7 @@ function TopicRow({
   assistantId: string;
   isActive: boolean;
   streaming?: boolean;
+  awaitingApproval: boolean;
   onRename: (topic: Topic) => void;
   onDelete: (topic: Topic) => void;
 }) {
@@ -979,7 +988,9 @@ function TopicRow({
           <span ref={titleRef} className="flex-1 truncate">
             {topic.title}
           </span>
-          {streaming ? (
+          {awaitingApproval ? (
+            <span className="shrink-0 text-xs font-medium text-primary">{t("tree.awaitingApproval")}</span>
+          ) : streaming ? (
             // A background stream (send or regenerate) is still writing to
             // this topic; decorative — the row link itself stays the action.
             <Loader2Icon

@@ -605,10 +605,12 @@ function MessageItem({
   const lastBlock = contentBlocks[contentBlocks.length - 1];
   const showThinkingShimmer =
     streaming &&
+    // Parallel calls settle independently; an earlier approval can still be open.
+    !contentBlocks.some((block) => block.kind === "extension" && !toolPartFinished(block.part)) &&
     (lastBlock === undefined ||
+      lastBlock.kind === "extension" ||
       (lastBlock.kind === "knowledge" && lastBlock.parts.every(toolPartFinished)) ||
-      ((lastBlock.kind === "extension" || lastBlock.kind === "memory" || lastBlock.kind === "tool-searchWeb" ||
-        lastBlock.kind === "tool-fetchPage") &&
+      ((lastBlock.kind === "memory" || lastBlock.kind === "tool-searchWeb" || lastBlock.kind === "tool-fetchPage") &&
         toolPartFinished(lastBlock.part)));
   const finishReason = metadata?.finishReason;
   const plainText = textParts.map((part) => part.text).join("");

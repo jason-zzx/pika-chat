@@ -54,6 +54,7 @@
       "newAssistant": "新建助手",
       "newTopic": "新建话题",
       "draft": "草稿",
+      "awaitingApproval": "等待确认",
       "profile": "资料",
       "delete": "删除",
       "rename": "重命名",
@@ -183,6 +184,7 @@
   "Chat": {
     "Notification": {
       "finished": "回复已完成",
+      "approval": "有 MCP 工具等待你确认",
       "failed": "回复失败"
     },
     "Composer": {
@@ -314,7 +316,7 @@
         "mcpReadOnlyShort": "仅只读",
         "mcpAllShort": "全选",
         "mcpNoneShort": "清空",
-        "mcpAutoRunHint": "启用后可自动执行，建议使用只读工具。",
+        "mcpAutoRunHint": "服务标记为只读的工具会自动执行，此标记不保证实际行为。其他工具每次调用都需要你确认。",
         "mcpReauthorizeHint": "此服务需要重新授权后才能使用。",
         "mcpReauthorizeAction": "前往设置重新授权"
       }
@@ -372,6 +374,18 @@
       "readSkillResource": "读取技能资料",
       "searchMcpTools": "查找 MCP 工具",
       "mcpCall": "MCP 工具",
+      "awaiting-approval": "等待确认",
+      "executing": "已允许 · 执行中",
+      "approvalHint": "请核对完整参数后再允许。等待确认期间本话题无法发送新消息，10 分钟未回应将不执行。",
+      "approvalArguments": "完整参数",
+      "approve": "允许一次",
+      "reject": "拒绝",
+      "rejected": "已拒绝 · 未执行",
+      "timeout": "超时未回应 · 未执行",
+      "loadingArguments": "正在加载参数…",
+      "submitting": "正在提交决定…",
+      "decisionSent": "已提交决定",
+      "retryApproval": "重新加载参数",
       "running": "进行中",
       "interrupted": "已中断",
       "success": "成功",
@@ -1270,6 +1284,8 @@
       "notFound": "找不到 MCP 服务。",
       "connection": "无法加载工具，请检查 Streamable HTTP 地址和凭证。",
       "oauthChallenge": "该服务要求使用 OAuth。请选择 OAuth，授权后保存。",
+      "approvalUnavailable": "此确认请求已失效。",
+      "approvalFailed": "无法加载或提交确认请求。请重新加载参数以核对当前状态。",
       "oauthDiscovery": "无法发现此服务的 OAuth 配置，请检查服务地址后重试。",
       "oauthClientRequired": "此服务未开放动态注册，请填写服务商认可的客户端 ID。",
       "oauthRegistration": "OAuth 客户端注册失败，请确认服务商是否接受新客户端。",

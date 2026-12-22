@@ -77,6 +77,7 @@ export type ChatQuote = z.infer<typeof chatQuoteSchema>;
 
 export type ChatDataParts = {
   browser: unknown; // transient initiator-only work, never stored
+  approvals: null; // transient: refresh the owner-scoped active generation list
   topic: { topicId: string; streamId: string; browserTitle?: boolean };
   quote: ChatQuote;
   // Stands in for a user attachment the sharer withheld. Persisted in topics

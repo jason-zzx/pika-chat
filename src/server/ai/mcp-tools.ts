@@ -6,11 +6,11 @@ import { z } from "zod";
 
 import type { ProviderApiFormat } from "@/lib/provider-format";
 import { excludedMcpFormats, type McpTool } from "./mcp-client";
-import type { ExtensionOutput, McpTurnTool, TurnExtensions } from "./memory-tools";
+import type { McpTurnTool, TurnExtensions } from "./memory-tools";
 import type { ToolBudget } from "./tool-budget";
 
 export type McpCandidate = { serverId: string; serviceName: string; grantId: string; tool: McpTool };
-type Execute = (entry: McpCandidate, input: Record<string, unknown>, signal?: AbortSignal) => Promise<ExtensionOutput>;
+type Execute = (entry: McpCandidate, input: Record<string, unknown>, signal?: AbortSignal) => ReturnType<McpTurnTool["execute"]>;
 const validateArguments = zodSchema(z.record(z.string(), z.unknown())).validate;
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const words = (value: string) => value.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase()

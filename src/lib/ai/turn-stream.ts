@@ -1,5 +1,5 @@
 import {
-  createUIMessageStream, streamText, toUIMessageStream,
+  createUIMessageStream, streamText, toUIMessageStream, wrapLanguageModel,
   type LanguageModel, type ModelMessage, type ToolSet,
   type UIMessageStreamOnEndCallback, type UIMessageChunk,
 } from "ai";
@@ -12,7 +12,7 @@ import { isMemoryTool } from "@/lib/schemas/memory";
 import { isKnowledgeTool } from "@/lib/schemas/knowledge";
 import type { ProviderApiFormat } from "@/lib/provider-format";
 import { openAiCompatibleImagesTransform } from "./chat-image-output";
-import { type createToolCallIds, projectMemoryStream, withMemoryFallback } from "./memory-stream";
+import { type createToolCallIds, distinctToolCalls, projectMemoryStream, withMemoryFallback } from "./memory-stream";
 import { replayModelMessages } from "./model-messages";
 import { nativeReasoningLevel } from "./reasoning-effort";
 import { createReasoningTimer } from "./reasoning-timer";
@@ -112,7 +112,9 @@ export async function turnStream(options: {
   }) : options.model;
   const step = toolTurnStepSettings(() => privateEnabled && extended);
   const settings = {
-    model, instructions,
+    model: options.extension?.aliases.size && typeof model !== "string"
+      ? wrapLanguageModel({ model, middleware: distinctToolCalls }) : model,
+    instructions,
     ...(toolsEnabled() ? {
       tools,
       stopWhen: step.stopWhen,

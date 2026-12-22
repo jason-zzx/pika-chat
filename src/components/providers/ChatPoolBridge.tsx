@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { assistantKeys } from "@/components/assistant/use-assistants";
 import { configureChatPool } from "@/components/chat/chat-pool";
@@ -60,6 +60,28 @@ export default function ChatPoolBridge() {
       .filter((topicId): topicId is string => Boolean(topicId));
     syncServerStreamingTopics(topicIds, localStreamingTopics());
   }, [activeGenerations.data]);
+
+  // Only the active summary owns the waiting state. Remember which IDs have
+  // already appeared, not tool names, parameters or message content.
+  const seenApprovals = useRef(new Set<string>());
+  useEffect(() => {
+    const current = new Set<string>();
+    for (const { assistantId, topicId, pendingApprovalIds } of activeGenerations.data?.generations ?? []) {
+      if (!assistantId || !topicId || !pendingApprovalIds) continue;
+      for (const id of pendingApprovalIds) {
+        current.add(id);
+        if (!seenApprovals.current.has(id) && window.pikaNative &&
+            (document.visibilityState === "hidden" || !document.hasFocus())) {
+          window.pikaNative.notify({
+            title: truncateForHost(tRoot("title"), 200),
+            body: tNotify("approval"),
+            path: assistantTopicHref(assistantId, topicId),
+          });
+        }
+      }
+    }
+    seenApprovals.current = current;
+  }, [activeGenerations.data, tNotify, tRoot]);
 
   /**
    * The turn is over server-side: refresh what the finished reply changed.
@@ -146,6 +168,9 @@ export default function ChatPoolBridge() {
           },
           () => undefined,
         );
+      },
+      onApprovalsChanged: () => {
+        void queryClient.invalidateQueries({ queryKey: generationKeys.active(userId) });
       },
       invalidateAfterFinish: (topicId) => refreshAfterGeneration(topicId),
       notifyReplyFinished,

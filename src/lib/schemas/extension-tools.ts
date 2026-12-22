@@ -26,7 +26,15 @@ export const readSkillResourceCardSchema = z.union([skill.extend({ path: z.strin
 export const searchMcpToolsCardSchema = z.object({ status: z.enum(["success", "budget"]), count: z.int().nonnegative() });
 export const mcpCallInputSchema = z.object({ serviceName: z.string().min(1), toolName: z.string().min(1) });
 export type McpCallInput = z.infer<typeof mcpCallInputSchema>;
+// These are SDK preliminary outputs, not model receipts. They can survive a
+// crash checkpoint, but only the live generation can still grant approval.
+export const mcpCallProgressSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("awaiting-approval"), generationId: z.string().min(1), approvalId: z.string().min(1) }),
+  z.object({ status: z.literal("executing") }),
+]);
 export const mcpCallCardSchema = z.union([
+  mcpCallProgressSchema,
+  z.object({ status: z.literal("not-executed"), reason: z.enum(["rejected", "timeout"]) }),
   notExecuted,
   z.object({
     status: z.enum(["success", "failed", "unknown"]),

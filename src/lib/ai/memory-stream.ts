@@ -1,10 +1,10 @@
-import { APICallError, RetryError, wrapLanguageModel, type LanguageModel, type UIMessageChunk } from "ai";
+import { APICallError, RetryError, wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware, type UIMessageChunk } from "ai";
 import { z } from "zod";
 
 import { newId } from "@/lib/id";
 import { privateSearchInputSchema, type ChatDataParts, type ChatMetadata } from "@/lib/schemas/chat";
 import {
-  fixedExtensionTools, loadSkillCardSchema, mcpCallCardSchema,
+  fixedExtensionTools, loadSkillCardSchema, mcpCallCardSchema, mcpCallProgressSchema,
   readSkillResourceCardSchema, type ExtensionName, type McpCallInput,
 } from "@/lib/schemas/extension-tools";
 import { isKnowledgeTool, knowledgeResultSchema } from "@/lib/schemas/knowledge";
@@ -74,6 +74,32 @@ export function withMemoryFallback(
 
 type Chunk = UIMessageChunk<ChatMetadata, ChatDataParts>;
 
+/** Some Claude-compatible streams reuse an ID even within a single response.
+ * Separate malformed duplicates before SDK execution: by projection time a
+ * parallel result has only its ID, so it could land on another tool's card.
+ * Skip duplicate partial input rather than attach it to the earlier call. */
+export const distinctToolCalls: LanguageModelMiddleware = {
+  specificationVersion: "v4",
+  async wrapStream({ doStream }) {
+    const response = await doStream();
+    const completed = new Map<string, string>();
+    const stream: typeof response.stream = response.stream.pipeThrough(new TransformStream({
+      transform(part, controller) {
+        if ((part.type === "tool-input-start" || part.type === "tool-input-delta" || part.type === "tool-input-end") &&
+            completed.has(part.id)) return;
+        if ("toolCallId" in part) {
+          const raw = part.toolCallId;
+          if (part.type === "tool-call") completed.set(raw, completed.has(raw) ? newId() : raw);
+          const id = completed.get(raw);
+          if (id !== undefined && id !== raw) part = { ...part, toolCallId: id };
+        }
+        controller.enqueue(part);
+      },
+    }));
+    return { ...response, stream };
+  },
+};
+
 /** Some providers restart call IDs at zero each step. The browser's tool
  * RPC and UI projection can run in either order; both need the same ID for
  * the server-issued card. Never change what the provider itself sees. */
@@ -122,7 +148,12 @@ function projectExtension(call: ExtensionCall, toolCallId: string, chunk: Chunk)
     case "tool-input-error": return { type, toolName, toolCallId, input, errorText: "not-executed" };
     case "tool-output-error": return { type, toolCallId, errorText: "failed" };
     case "tool-output-available": {
-      if (chunk.preliminary) return;
+      if (chunk.preliminary) {
+        // The SDK emits the final yield twice. Only explicit progress cards
+        // are safe and useful before the definitive output arrives.
+        const output = toolName === "mcpCall" && mcpCallProgressSchema.safeParse(chunk.output).data;
+        return output ? { type, toolCallId, output, preliminary: true } : undefined;
+      }
       const output = extensionOutput(toolName, chunk.output);
       return output ? { type, toolCallId, output } : { type: "tool-output-error", toolCallId, errorText: "failed" };
     }

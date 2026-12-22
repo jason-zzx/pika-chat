@@ -10,6 +10,7 @@ import { stopChatStream } from "@/lib/api/chat";
 import { generationStreamUrl } from "@/lib/api/generation";
 import { deleteTopicBestEffort } from "@/lib/api/topic";
 import type { ChatDataParts, ChatUIMessage } from "@/lib/schemas/chat";
+import { mcpCallProgressSchema } from "@/lib/schemas/extension-tools";
 import {
   markTopicStreaming,
   resetStreamingTopics,
@@ -73,10 +74,9 @@ export type PoolEntry = {
    * explicitly so a brand-new draft counts immediately at `noteSendStarted`,
    * before `data-topic` arrives or the SDK flips `chat.status`. */
   sendActive: boolean;
-  /** Stop was pressed before the send's `data-topic` named its generation:
-   * the announce stops it (see `deferStopUntilAnnounced`). Cleared when the
-   * Chat settles. */
-  stopRequested: boolean;
+  /** Stop before data-topic is deferred; a pending approval keeps reading
+   * until its final card arrives. Both suppress finish notifications. */
+  stopRequested: "announce" | "approval" | null;
   /** Running regeneration loops. A regeneration updates messages outside the
    * Chat stream (manual fetch loop), so `chat.status` stays "ready"; a
    * nonzero count keeps the entry alive and the sidebar icon on until the
@@ -111,6 +111,7 @@ type ChatPoolBridge = {
   notifyReplyFinished: (topicId: string, isError: boolean) => void;
   /** Whether any non-temporary local stream is currently active. */
   onGeneratingChange?: (active: boolean) => void;
+  onApprovalsChanged?: () => void;
 };
 
 const entries = new Map<string, PoolEntry>();
@@ -203,7 +204,7 @@ function createEntry(chatId: string): PoolEntry {
     generationId: null,
     resumeInFlight: false,
     sendActive: false,
-    stopRequested: false,
+    stopRequested: null,
     regenActive: 0,
     seededFor: null,
     seededFrom: null,
@@ -218,6 +219,7 @@ function createEntry(chatId: string): PoolEntry {
       if (entry.discarded) {
         return;
       }
+      if (part.type === "data-approvals") noteApprovalsChanged();
       if (part.type === "data-topic") {
         const { topicId, streamId } = part.data;
         if (entry.temporary && entry.view === null) {
@@ -263,10 +265,10 @@ function createEntry(chatId: string): PoolEntry {
       if (entry.discarded) {
         return;
       }
-      const stoppedOnAnnounce =
-        entry.stopRequested && entry.generationId !== null;
+      const stoppedOnAnnounce = entry.stopRequested === "announce" && entry.generationId !== null;
+      const stopped = stoppedOnAnnounce || entry.stopRequested === "approval";
       const direct = !!event.message?.metadata?.localModelId;
-      entry.stopRequested = false;
+      entry.stopRequested = null;
       entry.sendActive = false;
       // The SDK calls onError AND onFinish for a response-body disconnect.
       // Keeping the target only in onError loses it again in this callback.
@@ -279,12 +281,12 @@ function createEntry(chatId: string): PoolEntry {
       // Reseed stopped placeholders and reconcile direct previews with the
       // saved outcome and server-issued tool cards. Only a deferred site stop
       // has a separate Stop call responsible for the refresh.
-      if (stoppedOnAnnounce || direct) entry.seededFor = null;
+      if (stopped || direct) entry.seededFor = null;
       if (!stoppedOnAnnounce || direct) bridge?.invalidateAfterFinish(entry.topicId);
       if (
         entry.topicId &&
         !entry.temporary &&
-        !stoppedOnAnnounce &&
+        !stopped &&
         !event.isAbort &&
         !event.isDisconnect
       ) {
@@ -428,11 +430,29 @@ export function deferStopUntilAnnounced(entry: PoolEntry): boolean {
   if (!entry.sendActive || entry.generationId !== null) {
     return false;
   }
-  entry.stopRequested = true;
+  entry.stopRequested = "announce";
   if (entry.topicId) {
     unmarkTopicStreaming(entry.topicId);
   }
   return true;
+}
+
+/** Don't abort the SDK reader before the server's not-executed result. The
+ * SDK ignores remote abort chunks, so also reseed the stopped outcome. */
+export function retainApprovalStreamOnStop(entry: PoolEntry, id: string): boolean {
+  if (!entry.sendActive || entry.generationId !== id) return false;
+  const waiting = entry.chat.messages.some((message) => message.parts.some((part) => {
+    if (part.type !== "tool-mcpCall" || part.state !== "output-available") return false;
+    const progress = mcpCallProgressSchema.safeParse(part.output).data;
+    return progress?.status === "awaiting-approval" && progress.generationId === id;
+  }));
+  if (waiting) entry.stopRequested = "approval";
+  return waiting;
+}
+
+/** A transient invalidation sent to subscribers of sends, edits and resumes. */
+export function noteApprovalsChanged() {
+  bridge?.onApprovalsChanged?.();
 }
 
 /** A regeneration runs outside the Chat stream; bracket it explicitly. */
@@ -541,6 +561,9 @@ export async function resumeGeneration(
   } finally {
     entry.resumeInFlight = false;
     entry.sendActive = false;
+    // A 204 or failed reconnect skips onFinish. A Stop on the checkpoint's
+    // approval must not carry over to the next send's data-topic.
+    if (entry.stopRequested === "approval") entry.stopRequested = null;
     syncGeneratingState();
     maybeEvict(entry);
   }

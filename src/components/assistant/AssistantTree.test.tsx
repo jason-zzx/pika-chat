@@ -7,6 +7,8 @@ import {
   Sidebar,
   SidebarProvider,
 } from "@/components/ui/sidebar";
+import { generationKeys } from "@/lib/api/generation";
+import { generationSummary } from "@/test-utils/generation-summary";
 import { listAssistantTree } from "@/lib/api/assistant";
 import { listFavoriteTopics, listTopicPage, setTopicFavorite } from "@/lib/api/topic";
 import type { Assistant } from "@/lib/schemas/assistant";
@@ -75,8 +77,8 @@ function assistant(partial: Partial<Assistant> & Pick<Assistant, "id" | "name">)
   };
 }
 
-function renderTree(options?: { showUsers?: boolean; defaultOpen?: boolean }) {
-  const client = new QueryClient({
+function renderTree(options?: { showUsers?: boolean; defaultOpen?: boolean; client?: QueryClient }) {
+  const client = options?.client ?? new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return renderWithIntl(
@@ -104,13 +106,13 @@ function mockTopics(topics: Topic[]) {
 }
 
 /** Renders the assistant pane (not the home list) with the given topics. */
-function renderPane(topics: Topic[]) {
+function renderPane(topics: Topic[], client?: QueryClient) {
   nav.pathname = "/assistant/only";
   vi.mocked(listAssistantTree).mockResolvedValue({
     assistants: [assistant({ id: "only", name: "Work", topicCount: topics.length })],
   });
   mockTopics(topics);
-  return renderTree();
+  return renderTree({ client });
 }
 
 /** The collapse container a section toggle controls. */
@@ -313,6 +315,24 @@ describe("AssistantTree", () => {
     expect(
       within(sectionContent("Favorite")).queryByRole("link", { name: "Plain" }),
     ).toBeNull();
+  });
+
+  it("marks only this account's waiting topics until their last approval is decided", async () => {
+    const client = new QueryClient();
+    const summary = (ids: string[]) => ({ generations: [generationSummary({ pendingApprovalIds: ids })] });
+    client.setQueryData(generationKeys.active("other"), summary(["foreign"]));
+    markTopicStreaming("t1");
+    renderPane([topic({ id: "t1", title: "Busy", isFavorite: true })], client);
+    const link = await screen.findByRole("link", { name: "Busy" });
+    expect(link.querySelector(".animate-spin")).not.toBeNull();
+    for (const ids of [["one", "two"], ["two"]]) {
+      act(() => { client.setQueryData(generationKeys.active(null), summary(ids)); });
+      expect(await within(link).findByText("Needs approval")).toBeVisible();
+      expect(link.querySelector(".animate-spin")).toBeNull();
+    }
+    act(() => { client.setQueryData(generationKeys.active(null), summary([])); });
+    await waitFor(() => expect(within(link).queryByText("Needs approval")).toBeNull());
+    expect(link.querySelector(".animate-spin")).not.toBeNull();
   });
 
   it("marks a topic with a live background stream and clears the mark when it ends", async () => {

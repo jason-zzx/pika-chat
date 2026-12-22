@@ -14,6 +14,7 @@ const defaults = () => ({
   pages: [] as McpTool[][],
   requests: [] as { method: string; headers: IncomingHttpHeaders }[],
   calls: [] as Params[],
+  closedSessions: 0,
   failPage: -1,
   repeatCursor: false,
   modern: false,
@@ -34,6 +35,7 @@ export async function startMcpServer() {
   const server = createServer(async (request, response) => {
     if (remote.oauth && request.url !== "/mcp") return remote.oauth.handle(request, response);
     if (request.method !== "POST") {
+      if (request.method === "DELETE") remote.closedSessions++;
       response.writeHead(request.method === "DELETE" ? 204 : 405).end();
       return;
     }

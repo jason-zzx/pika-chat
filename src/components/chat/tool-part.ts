@@ -2,19 +2,21 @@ import type { ToolUIPart } from "ai";
 import type { z } from "zod";
 
 import { privateSearchInputSchema } from "@/lib/schemas/chat";
+import { mcpCallProgressSchema } from "@/lib/schemas/extension-tools";
 import type {
   FetchPageToolOutput,
   SearchWebToolOutput,
 } from "@/lib/schemas/search-provider";
 
-export type ToolStatus = "running" | "interrupted" | "failed" | "limited" | "done";
+export type ToolStatus = "waiting" | "running" | "interrupted" | "failed" | "limited" | "done";
 
 /** An unfinished call is running on a live stream, interrupted on replay. */
 export function toolPartFinished(part: ToolUIPart): boolean {
   return (
     part.state !== "input-streaming" &&
     part.state !== "input-available" &&
-    part.state !== "approval-requested"
+    part.state !== "approval-requested" &&
+    !(part.type === "tool-mcpCall" && part.state === "output-available" && mcpCallProgressSchema.safeParse(part.output).success)
   );
 }
 
@@ -22,7 +24,7 @@ export function toolStatus(
   part: ToolUIPart,
   streaming: boolean,
   output: SearchWebToolOutput | FetchPageToolOutput | undefined,
-): ToolStatus {
+): Exclude<ToolStatus, "waiting"> {
   if (!toolPartFinished(part)) {
     return streaming ? "running" : "interrupted";
   }

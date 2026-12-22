@@ -4,6 +4,7 @@ import { browserChannel } from "./browser-channel";
 import { errorLogFields } from "./diagnostics";
 import { fileIdFromUrl } from "@/lib/files/media-types";
 import type { ChatUIMessage, ChatUsage } from "@/lib/schemas/chat";
+import { mcpCallProgressSchema } from "@/lib/schemas/extension-tools";
 import { errorsTranslatorFor } from "@/i18n/server-translator";
 import {
   runGenerationTurn,
@@ -1033,25 +1034,31 @@ export async function stopGenerationById(
     // Already terminal: nothing to cancel, nothing to write.
     return;
   }
-  const state = runnerState();
-  const live = getLiveGeneration(id);
+  let live = getLiveGeneration(id);
+  // A claim in flight may not have registered its entry yet.
+  const inFlight = runnerState().starting.get(id);
+  if (!live && inFlight) {
+    await inFlight;
+    live = getLiveGeneration(id);
+  }
   if (live) {
     live.status = "stopping";
+    // Abort clears pending approvals and can drop a buffered executing chunk.
+    // Only an approval still open now proves the call was never dispatched.
+    if (live.approvals.size) {
+      for (const part of live.state.message.parts) {
+        if (part.type !== "tool-mcpCall" || part.state !== "output-available") continue;
+        const progress = mcpCallProgressSchema.safeParse(part.output).data;
+        if (progress?.status !== "awaiting-approval" || !live.approvals.has(progress.approvalId)) continue;
+        const chunk: ChatChunk = {
+          type: "tool-output-available", toolCallId: part.toolCallId, output: { status: "not-executed" },
+        };
+        applyChunk(live.state, chunk);
+        publishChunk(live, chunk);
+      }
+    }
     live.controller.abort();
     return;
-  }
-  // Not live here yet: a claim may be in flight. Wait for it, then abort the
-  // entry it produced — otherwise the freshly claimed turn keeps calling the
-  // provider even though the user already stopped it.
-  const inFlight = state.starting.get(id);
-  if (inFlight) {
-    await inFlight;
-    const acquired = getLiveGeneration(id);
-    if (acquired) {
-      acquired.status = "stopping";
-      acquired.controller.abort();
-      return;
-    }
   }
   // Never started (queued) or owned by a process that is gone: close the row
   // and its placeholder now so the topic cannot linger as "generating".

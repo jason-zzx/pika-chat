@@ -121,11 +121,13 @@ import {
   hasLiveChat,
   markChatSeeded,
   markHistorySeen,
+  noteApprovalsChanged,
   noteRegenFinished,
   noteRegenGeneration,
   noteRegenStarted,
   noteSendStarted,
   resumeGeneration,
+  retainApprovalStreamOnStop,
   type PoolEntry,
 } from "./chat-pool";
 import {
@@ -1224,8 +1226,10 @@ export default function ChatView({
       // A direct turn must keep the POST subscription alive until its partial
       // SDK response has been saved. The outer terminal chunk stops the UI.
       if (stopDirectTurn(activeStreamId)) return;
+      const waitForCard = retainApprovalStreamOnStop(poolEntry, activeStreamId);
       try {
         await stopChatStream(activeStreamId);
+        if (waitForCard) return;
       } catch {
         // Unknown or already finished streams are NOT_FOUND; still stop locally.
       }
@@ -1425,6 +1429,7 @@ export default function ChatView({
             if (!chunk.success) {
               throw chunk.error;
             }
+            if (chunk.value.type === "data-approvals") noteApprovalsChanged();
             if (
               chunk.value.type === "finish" ||
               chunk.value.type === "error" ||

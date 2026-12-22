@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { PendingMcpApproval } from "./mcp-approval";
 import type { BrowserChannel } from "./browser-channel";
 import type { ChatChunk, LiveStreamState } from "@/server/ai/generation-stream";
 
@@ -26,6 +27,7 @@ export type GenerationSubscriber = {
 
 export type LiveGeneration = {
   browser?: BrowserChannel;
+  approvals: Map<string, PendingMcpApproval>;
   state: LiveStreamState;
   controller: AbortController;
   subscribers: Set<GenerationSubscriber>;
@@ -68,6 +70,7 @@ export function createLiveGeneration(input: {
   });
   return {
     state: input.state,
+    approvals: new Map(),
     controller: input.controller ?? new AbortController(),
     subscribers: new Set(),
     status: "running",

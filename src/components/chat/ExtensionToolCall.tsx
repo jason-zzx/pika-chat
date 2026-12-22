@@ -10,6 +10,7 @@ import {
   readSkillResourceCardSchema, searchMcpToolsCardSchema, type ExtensionPart, type ToolPreview,
 } from "@/lib/schemas/extension-tools";
 
+import McpApproval from "./McpApproval";
 import ToolCallShell from "./ToolCallShell";
 import { outputOf, toolPartFinished, type ToolStatus } from "./tool-part";
 
@@ -31,9 +32,13 @@ export default function ExtensionToolCall({ part, streaming }: { part: Extension
   const name = tool ? `${tool.serviceName} · ${tool.toolName}`
     : output && "name" in output ? output.name : undefined;
   const error = part.state === "output-error" ? extensionErrorSchema.safeParse(part.errorText).data : undefined;
-  const state = !toolPartFinished(part) ? (streaming ? "running" : "interrupted") : output?.status ?? error ?? "failed";
-  const status: ToolStatus = state === "running" || state === "interrupted" ? state
-    : state === "success" ? "done" : state === "budget" ? "limited" : "failed";
+  const approval = streaming && tool && output?.status === "awaiting-approval" ? output : undefined;
+  const progress = approval ? "awaiting-approval" : output?.status === "executing" ? "executing" : "running";
+  const state = !toolPartFinished(part) ? (streaming ? progress : "interrupted")
+    : output?.status === "not-executed" && "reason" in output ? output.reason : output?.status ?? error ?? "failed";
+  const status: ToolStatus = state === "awaiting-approval" ? "waiting" : state === "executing" ? "running"
+    : state === "running" || state === "interrupted" ? state
+    : state === "success" || state === "rejected" ? "done" : state === "budget" ? "limited" : "failed";
   const call = output && "durationMs" in output ? output : undefined;
   const http = call?.httpStatus;
   const diagnostic = [
@@ -49,6 +54,8 @@ export default function ExtensionToolCall({ part, streaming }: { part: Extension
 
   return (
     <ToolCallShell
+      key={approval?.approvalId}
+      initiallyOpen={!!approval}
       icon={card.icon}
       label={`${t(card.label)} · ${t(needsReauthorize ? "authorizationRequired" : state)}`}
       middle={name && <span className="truncate">{name}</span>}
@@ -57,6 +64,7 @@ export default function ExtensionToolCall({ part, streaming }: { part: Extension
     >
       <div className="flex flex-col gap-2 text-xs">
         {showNameOnly && <p className="font-medium text-foreground">{name}</p>}
+        {approval && <McpApproval generationId={approval.generationId} approvalId={approval.approvalId} />}
         {output && "path" in output && (
           <p className="font-mono text-foreground">{output.path}</p>
         )}
