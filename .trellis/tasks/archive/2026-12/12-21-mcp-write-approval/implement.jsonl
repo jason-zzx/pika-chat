@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/mcp-client.md", "reason": "沿用按轮共享会话、授权复查、单次派发与私有预览约束；逐次审批按本任务设计更新。"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "复用进程内生成、订阅重连、检查点与停止终态。"}
+{"file": ".trellis/spec/backend/chat-search-tools.md", "reason": "对齐 SDK 工具执行、卡片投影与最终回执预算。"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "侧栏复用账号隔离的活跃生成摘要，避免双写状态。"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "审批操作与通知提供中英文文案。"}
