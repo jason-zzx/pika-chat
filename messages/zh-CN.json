@@ -903,10 +903,7 @@
       "visibilityInstance": "仅本实例用户",
       "makeInstance": "改为仅本实例可见",
       "makePublic": "改为公开",
-      "share": "分享",
-      "qr": "二维码",
-      "qrTitle": "二维码",
-      "qrDescription": "扫码打开此分享链接。"
+      "share": "分享"
     }
   },
   "Assistant": {
