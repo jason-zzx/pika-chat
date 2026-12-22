@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"区分显式单选和自动目录；本次仅放宽本人显式选择的绑定要求，保留自动授权、附加资料及轮次语义。"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"区分菜单临时状态与输入框纯文本草稿，避免把单次选择持久化。"}
+{"file":".trellis/spec/frontend/i18n.md","reason":"更新占位、技能开关与压缩提示文案。"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"复用侧栏新话题的同路由退出及临时话题清理规则。"}
+{"file":".trellis/spec/backend/chat-history-compression.md","reason":"保留原确认流程，区分上下文消息条数和摘要模式。"}
