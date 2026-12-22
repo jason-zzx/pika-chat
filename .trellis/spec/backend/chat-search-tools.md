@@ -142,14 +142,40 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 
 #### Skill loading
 
-- **Selection**: send, edit and regenerate hash the menu's optional top-level
-  `skillId`, never a past choice. Clear only the submitted choice on `data-topic`
-  (send) or a successful response stream (edit/regenerate). Keep it if rejected
-  or unconfirmed. Reconnect uses the admitted generation.
-- **Access**: freeze enabled IDs, not text. Intersect with current bindings for
-  the automatic catalog (names and descriptions only). Recheck owner and binding
-  by original ID on every body or resource read. Skill data never authorizes
-  actions or [memory writes](./assistant-memory.md).
+- **Composer**: inserting `/` or `、` at offset zero with the caret at 1 opens
+  the menu; pasting a complete command does not. Filter owned skills by name,
+  enabled first. A miss hides the list without ending the query. During IME
+  composition keep filtering from the draft and accepting taps. Ignore only
+  preedit whitespace (`/fan yi` → `/翻译`). Reject composition starting across
+  the trigger or in the body. During composition derive the query end from
+  the original tail length and check the tail text is unchanged, not the
+  caret position: Rime can keep it at 1 throughout `/fj yi`. Replacing the
+  trigger or adding another trigger still ends the query. Use `isImeKey` per
+  keystroke, not a flag: tapping a match can clear the draft without a
+  `compositionend`, and the next ordinary Enter must still work.
+  Strip only the query before acting; Escape preserves it. Enter never sends
+  while open (including pending or disabled matches) or on key repeat. `/new`
+  follows sidebar temporary cleanup and focuses the new draft; `/compact`
+  keeps confirmation. Both work without skills. Tools switches control
+  automatic use only. With no text or files, an explicit choice sends `/name`
+  on submit; a fresh Backspace on an empty textarea removes the choice.
+- **Selection**: hash the request's optional top-level `skillId`. Clear only
+  the submitted choice on `data-topic` (send) or a successful response stream
+  (edit/regenerate). Keep it if rejected or unconfirmed. Reconnect uses the
+  admitted generation.
+- **Versions**: admission writes the effective explicit ID to `chat_messages.skill_id`
+  (nullable text, migration `0019`) on each new user/edit and assistant row.
+  Never copy automatic calls, expose the ID in message parts or UI metadata,
+  or infer it from text. Text regeneration uses the request choice first,
+  otherwise the clicked version's ID from `resolveRegenerateTarget`. New sends,
+  edits and image turns do not inherit. Legacy rows default to automatic;
+  exclude the column from PostgreSQL import. No FK: deleting the original skill
+  must yield `skill.unavailable` on reuse, not silently select automatic mode.
+- **Access**: explicit `skillId` requires ownership at admission and each read
+  by original ID, never a binding. Omit the catalog. Otherwise freeze enabled
+  `skillIds`, intersect with current bindings for the catalog (names and
+  descriptions only), and recheck ownership and binding on each read. Neither
+  mode freezes text or authorizes actions or [memory writes](./assistant-memory.md).
 - **Grants** (`src/server/ai/skill-tools.ts`): load the latest body with
   `resources?: string[]` (paths, not contents). Explicit selection supplies both
   in `<skill-reference>` JSON before step one, without `loadSkill`. Automatic
@@ -157,8 +183,10 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
   succeeds. `commitLoads()` grants access **next step** to block parallel guesses.
 - **Reads**: register `readSkillResource({name, path})` only for a catalog or
   selection with resources. Require the exact turn-local name (stable across
-  renames) and listed path. `readBoundSkillResource(assistantId, id, path, actor)`
-  reads SQLite, never the filesystem. Grants expire with the turn.
+  renames) and listed path. Use `readSelectedSkillResource(id, path, actor)`
+  only for the explicitly selected ID; automatic reads use
+  `readBoundSkillResource(assistantId, id, path, actor)`. Both read SQLite,
+  never the filesystem. Grants expire with the turn.
 - **Cards**: inputs are `{}`. `tool-loadSkill` shows status and name at load time;
   `tool-readSkillResource` adds only the approved path. Exclude private cards
   from replay, compression, sharing and export, not ordinary answer text.
@@ -368,7 +396,7 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
 | Duplicate owner/name on create, confirm or rename / failed binding insert | 409 `skill.duplicate` / 500 `unexpected`; roll back all writes |
 | Stale update target or mismatched PATCH revision / unknown resource path | 409 `skill.stale` / 404 `skill.notFound`; no partial writes |
 | Invalid pasted body on create or PATCH / missing PATCH revision or no edits | 400; never silently strip content |
-| Explicit skill on guest, temporary or image turn / unbound selection | 403 `skill.unsupported` / 404 `skill.unavailable` |
+| Explicit skill on guest, temporary or image turn / foreign or deleted selection | 403 `skill.unsupported` / 404 `skill.unavailable` |
 | Automatic catalog plus definitions do not fit | Omit catalog, `loadSkill` and `readSkillResource`; retain ordinary chat limits |
 | Oversized explicit selection / automatic load or resource result | `generation.extensionTooLarge` without substitution / `budget` without text |
 | Unloaded, unlisted, cross-skill or revoked resource | Model `unavailable`, card `not-executed` without a path |
@@ -410,8 +438,15 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
   replacement rollback, preserved multi-assistant grants and export/reparse after edits.
   `memory-migration.test.ts`
   and `import-postgres.test.ts`: preserve bindings, skip legacy resource import.
-- `skill-tools.integration.test.ts`: grant timing, parallel guesses, rename,
-  revocation, same-name replacement, smaller read after `budget`, fallback,
+- `Composer` and `ChatView`: typed vs pasted triggers, pending results during
+  IME composition, preedit spaces, tap without `compositionend` followed by
+  Enter, keyboard confirmation, typo correction and undo, held Enter,
+  draft preservation and independence of automatic switches from the one-turn choice.
+- `skill-tools.integration.test.ts`: skill-only regeneration from either role,
+  per-version override, deletion, no inheritance on edit or follow-up, disable during
+  queue or resource read (only automatic access is revoked), foreign IDs,
+  grant timing, parallel guesses, rename, deletion, same-name replacement,
+  smaller read after `budget`, fallback,
   explicit memory limits and no private cards in replay, compression or shares.
 - `SkillsScreen`, `ExtensionsScreen` and `ChatView`: both locales, invalid file replaces valid preview,
   confirm only the previewed file and chosen binding; under `/settings/extensions?tab=skills`,
