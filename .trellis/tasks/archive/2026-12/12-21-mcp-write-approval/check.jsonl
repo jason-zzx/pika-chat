@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "核对类型、测试、鉴权隔离与实际 HTTP 响应。"}
+{"file": ".trellis/spec/backend/mcp-client.md", "reason": "验证会话复用、401 不重试、单次派发和完整参数不外泄。"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "验证断线、停止、重启语义与 SSE 心跳不进入消息。"}
+{"file": ".trellis/spec/backend/chat-message-metadata.md", "reason": "检查总耗时与模型输出耗时口径。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "检查审批卡片可访问性、触屏交互和状态恢复。"}
