@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/chat-search-tools.md","reason":"核对本人未绑定技能与他人技能、自动目录、资源访问、编辑和重新生成语义。"}
+{"file":".trellis/spec/backend/temporary-chat.md","reason":"检查临时对话不提供技能，/new 离开时正确清理。"}
+{"file":".trellis/spec/backend/chat-history-compression.md","reason":"检查压缩可用性、确认与取消，不改变自动压缩。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"验证输入法、键盘、触屏、普通文本及现有聊天交互。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核对技能访问边界和生成流程回归验证要求。"}
