@@ -17,7 +17,10 @@ import { createAssistant, deleteAssistant } from "./assistant.service";
 import { admitTurn } from "./generation.service";
 import { GET as exportZip } from "@/app/api/skills/[id]/export/route";
 import { parseSkillArchive } from "@/server/files/skill-archive";
-import { saveSkill, deleteSkill, getSkill, listSkills, readBoundSkill, readBoundSkillResource, setSkillBinding } from "./skill.service";
+import {
+  saveSkill, deleteSkill, getSkill, listSkills, readBoundSkill, readBoundSkillResource,
+  readSelectedSkill, readSelectedSkillResource, setSkillBinding,
+} from "./skill.service";
 import { createTopicForChat } from "./topic.service";
 
 const db = getDb();
@@ -103,7 +106,7 @@ it("scopes the directory, text and bindings to the member; shares the latest tex
   expect((await read(owner)).status).toBe(404);
 });
 
-it("checks the receipt before the current binding; both request hashes distinguish the top-level skill choice", async () => {
+it("checks the receipt before current ownership; both request hashes distinguish the top-level skill choice", async () => {
   const { actor, assistantId, topicId } = await setup();
   const { id: skillId } = saveSkill({ ...weekly, assistantId }, actor);
   const requestId = newId();
@@ -117,9 +120,12 @@ it("checks the receipt before the current binding; both request hashes distingui
     }, actor), actor);
   };
   const { generation } = await submit(skillId);
-  expect(generation.input).toMatchObject({ skillId, skillIds: [skillId] });
+  expect(generation.input).toMatchObject({ skillId });
+  expect(generation.input).not.toHaveProperty("skillIds");
   expect(JSON.stringify(generation.input)).not.toContain("PRIVATE");
-  expect(JSON.stringify(db.select().from(chatMessages).all())).not.toContain(skillId);
+  const rows = db.select().from(chatMessages).all();
+  expect(rows.map((row) => row.skillId)).toEqual([skillId, skillId]);
+  expect(JSON.stringify(rows.map((row) => row.parts))).not.toContain(skillId);
   deleteSkill(skillId, actor);
   expect(await submit(skillId)).toMatchObject({ generation: { id: generation.id }, duplicate: true });
   await expect(submit()).rejects.toMatchObject({ messageKey: "generation.requestConflict" });
@@ -135,7 +141,7 @@ it("rejects inaccessible selections atomically and admits no automatic grants on
   const { actor, assistantId, otherActor } = await setup();
   const { id: skillId } = saveSkill(weekly, actor);
   const foreign = saveSkill(weekly, otherActor);
-  for (const id of [skillId, foreign.id, newId()]) {
+  for (const id of [foreign.id, newId()]) {
     await expect(admitPrepared(preparedTurn({ assistantId, skillId: id }), actor)).rejects.toMatchObject({ messageKey: "skill.unavailable" });
   }
   expect(db.select().from(topics).all()).toHaveLength(1);
@@ -206,6 +212,8 @@ it("re-parses the ZIP on confirmation, then creates editable text, references an
   expect(readBoundSkill(assistantId, id, actor)).toEqual({ name: weekly.name, body: weekly.body, resources: paths });
   const read = () => readBoundSkillResource(assistantId, id, "assets/report", actor);
   expect(read()).toEqual({ path: "assets/report", text: "PRIVATE-template" });
+  expect(readSelectedSkill(id, otherActor)).toBeUndefined();
+  expect(readSelectedSkillResource(id, "assets/report", otherActor)).toBeUndefined();
   expect(readBoundSkillResource(assistantId, id, "assets/report", otherActor)).toBeUndefined();
   expect(readBoundSkillResource(foreign.id, id, "assets/report", otherActor)).toBeUndefined();
   expect(() => db.insert(skillResources).values({ ownerId: otherActor.userId, skillId: id, path: "foreign", text: "x" }).run()).toThrow();

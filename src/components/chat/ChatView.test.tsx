@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { Dispatch, SetStateAction } from "react";
+import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -14,6 +14,7 @@ import { AccountUserIdContext } from "@/hooks/use-account-user";
 import { IsGuestProvider } from "@/hooks/use-is-guest";
 import { generationKeys } from "@/lib/api/generation";
 import { listPendingGenerationRequests } from "@/lib/pending-generation-requests";
+import type { Assistant } from "@/lib/schemas/assistant";
 import { defaultModelMetadata } from "@/lib/schemas/provider";
 import { generationSummary } from "@/test-utils/generation-summary";
 import type {
@@ -31,19 +32,20 @@ import {
 } from "@/test-utils/render-with-intl";
 
 import ChatView from "./ChatView";
-import type { AssistantToolToggle } from "./SearchModePicker";
-import type { SkillMenu } from "./SkillPicker";
+import type Composer from "./Composer";
+import TemporaryTopicGuard from "./TemporaryTopicGuard";
 import { acquireChat, noteSendStarted, resetChatPool } from "./chat-pool";
 
 const nav = vi.hoisted(() => ({
   pathname: "/",
   search: "",
+  push: vi.fn(),
   replace: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
-  useRouter: () => ({ replace: nav.replace }),
+  useRouter: () => ({ push: nav.push, replace: nav.replace }),
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
@@ -59,25 +61,7 @@ vi.mock("./markdown-plugins", () => ({
   useStreamdownPlugins: () => undefined,
 }));
 
-const composerProps = vi.hoisted(() => ({
-  latest: undefined as
-    | {
-        draftKey?: string;
-        knowledge?: AssistantToolToggle;
-        memory?: AssistantToolToggle;
-        skills?: SkillMenu;
-        showAssistantPicker?: boolean;
-        canSend?: boolean;
-        inFlight?: boolean;
-        locked?: boolean;
-        onSend?: () => void;
-        onStop?: () => void;
-        onOpenChatMap?: () => void;
-        onCompress?: () => void;
-        compressDisabled?: boolean;
-      }
-    | undefined,
-}));
+const composerProps = vi.hoisted<{ latest?: ComponentProps<typeof Composer> }>(() => ({}));
 
 /** Types into the mounted composer's draft, as the real Composer does. */
 function typeDraft(value: string) {
@@ -90,16 +74,7 @@ function typeDraft(value: string) {
 
 // Keep the test focused on the history/reseed plumbing.
 vi.mock("./Composer", () => ({
-  default: (props: {
-    draftKey?: string;
-    showAssistantPicker?: boolean;
-    inFlight?: boolean;
-    locked?: boolean;
-    onStop?: () => void;
-    onOpenChatMap?: () => void;
-    onCompress?: () => void;
-    compressDisabled?: boolean;
-  }) => {
+  default: (props: ComponentProps<typeof Composer>) => {
     composerProps.latest = props;
     return null;
   },
@@ -123,8 +98,11 @@ vi.mock("@/components/assistant/use-assistants", () => ({
   useSetAssistantDefaultModel: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
+const assistantTree = vi.hoisted<{ assistants: Pick<Assistant, "id" | "contextMessageLimit">[] }>(
+  () => ({ assistants: [] }),
+);
 vi.mock("@/hooks/use-assistant-tree", () => ({
-  useAssistantTree: () => ({ data: { assistants: [] }, isPending: false }),
+  useAssistantTree: () => ({ data: assistantTree, isPending: false }),
 }));
 
 const availableModelsMock = vi.hoisted(() => ({
@@ -157,6 +135,7 @@ vi.mock("@/lib/api/chat", () => ({
 
 const topicApiMocks = vi.hoisted(() => ({
   compressTopic: vi.fn(),
+  deleteTopicBestEffort: vi.fn(),
   getTopic: vi.fn(),
 }));
 
@@ -167,6 +146,7 @@ vi.mock("@/lib/api/topic", async (importOriginal) => {
   return {
     ...actual,
     compressTopic: topicApiMocks.compressTopic,
+    deleteTopicBestEffort: topicApiMocks.deleteTopicBestEffort,
     getTopic: topicApiMocks.getTopic,
   };
 });
@@ -295,6 +275,9 @@ vi.mock("@ai-sdk/react", async () => {
 // messages) leak across tests.
 beforeEach(() => {
   captured.chatMessages.clear();
+  captured.initialMessages = undefined;
+  captured.status = "ready";
+  captured.error = undefined;
   resetChatPool();
   captured.resumeStream.mockClear();
   window.sessionStorage.clear();
@@ -557,7 +540,10 @@ describe("ChatView session-created topic history (B8)", () => {
     );
     expect(screen.getByText("first answer")).toBeInTheDocument();
 
-    // Clicking New topic navigates to the draft URL without a remount.
+    // /new navigates to the same draft URL as the sidebar, without a send or remount.
+    act(() => composerProps.latest?.onNewTopic?.());
+    expect(nav.push).toHaveBeenCalledWith("/assistant/a1");
+    expect(captured.sendMessage).not.toHaveBeenCalled();
     nav.pathname = "/assistant/a1";
     view.rerender(
       wrapWithIntl(
@@ -579,10 +565,6 @@ describe("ChatView background stream resume", () => {
     vi.clearAllMocks();
     nav.pathname = "/assistant/a1/t1";
     captured.status = "streaming";
-  });
-
-  afterEach(() => {
-    captured.status = "ready";
   });
 
   it("shows the pooled in-flight messages immediately, and a stale history fetch cannot clobber them", async () => {
@@ -764,34 +746,30 @@ describe("ChatView attachment drop zone", () => {
   it("refuses a drop during a new topic's first send until the topic exists", () => {
     vi.mocked(listTopicMessages).mockResolvedValue({ messages: [] });
     captured.status = "streaming";
-    try {
-      const { container } = renderChatView({ assistantId: "a1" });
-      const root = contentRoot(container);
+    const { container } = renderChatView({ assistantId: "a1" });
+    const root = contentRoot(container);
 
-      fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"] } });
-      expect(screen.queryByText("Release to attach files")).toBeNull();
+    fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"] } });
+    expect(screen.queryByText("Release to attach files")).toBeNull();
 
-      const file = new File(["x"], "dropped.txt", { type: "text/plain" });
-      fireEvent.drop(root, {
-        dataTransfer: { types: ["Files"], files: [file] },
-      });
-      expect(attachmentMocks.addFiles).not.toHaveBeenCalled();
+    const file = new File(["x"], "dropped.txt", { type: "text/plain" });
+    fireEvent.drop(root, {
+      dataTransfer: { types: ["Files"], files: [file] },
+    });
+    expect(attachmentMocks.addFiles).not.toHaveBeenCalled();
 
-      act(() => {
-        captured.onData?.({
-          type: "data-topic",
-          data: { topicId: "t1", streamId: "s1" },
-        });
+    act(() => {
+      captured.onData?.({
+        type: "data-topic",
+        data: { topicId: "t1", streamId: "s1" },
       });
-      fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"] } });
-      expect(screen.getByText("Release to attach files")).toBeInTheDocument();
-      fireEvent.drop(root, {
-        dataTransfer: { types: ["Files"], files: [file] },
-      });
-      expect(attachmentMocks.addFiles).toHaveBeenCalledWith([file]);
-    } finally {
-      captured.status = "ready";
-    }
+    });
+    fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"] } });
+    expect(screen.getByText("Release to attach files")).toBeInTheDocument();
+    fireEvent.drop(root, {
+      dataTransfer: { types: ["Files"], files: [file] },
+    });
+    expect(attachmentMocks.addFiles).toHaveBeenCalledWith([file]);
   });
 
   it("withholds edit-this-image during a new topic's first send until the topic exists", () => {
@@ -811,23 +789,18 @@ describe("ChatView attachment drop zone", () => {
         ],
       },
     ];
-    try {
-      renderChatView({ assistantId: "a1" });
-      expect(screen.queryByRole("button", { name: "Edit this image" })).toBeNull();
+    renderChatView({ assistantId: "a1" });
+    expect(screen.queryByRole("button", { name: "Edit this image" })).toBeNull();
 
-      act(() => {
-        captured.onData?.({
-          type: "data-topic",
-          data: { topicId: "t1", streamId: "s1" },
-        });
+    act(() => {
+      captured.onData?.({
+        type: "data-topic",
+        data: { topicId: "t1", streamId: "s1" },
       });
-      expect(
-        screen.getByRole("button", { name: "Edit this image" }),
-      ).toBeInTheDocument();
-    } finally {
-      captured.status = "ready";
-      captured.initialMessages = undefined;
-    }
+    });
+    expect(
+      screen.getByRole("button", { name: "Edit this image" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -989,9 +962,6 @@ describe("ChatView failure rendering", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     nav.pathname = "/";
-    captured.status = "ready";
-    captured.error = undefined;
-    captured.initialMessages = undefined;
     vi.mocked(listTopicMessages).mockResolvedValue({ messages: [] });
   });
 
@@ -1252,16 +1222,13 @@ describe("ChatView edit-and-regenerate", () => {
   });
 
   it("hides the edit entry while a turn is in flight (R8)", async () => {
+    captured.initialMessages = [userMessage("u1", "question")];
     captured.status = "streaming";
-    try {
-      renderChatView({ assistantId: "a1", topicId: "t1" });
-      const article = await screen.findByRole("article", { name: "You" });
-      expect(
-        within(article).queryByRole("button", { name: "Edit message" }),
-      ).not.toBeInTheDocument();
-    } finally {
-      captured.status = "ready";
-    }
+    renderChatView({ assistantId: "a1", topicId: "t1" });
+    const article = await screen.findByRole("article", { name: "You" });
+    expect(
+      within(article).queryByRole("button", { name: "Edit message" }),
+    ).not.toBeInTheDocument();
   });
 
   it("hides the edit entry inside the compressed zone (R8)", async () => {
@@ -1323,7 +1290,6 @@ describe("ChatView translation progress (R5)", () => {
   });
 
   afterEach(() => {
-    captured.initialMessages = undefined;
     availableModelsMock.data = [];
     useComposerStore.setState({ pickedModel: null });
   });
@@ -1459,9 +1425,34 @@ describe("ChatView compression progress (PRD R7/AC8)", () => {
   });
 
   afterEach(() => {
-    captured.initialMessages = undefined;
     availableModelsMock.data = [];
     useComposerStore.setState({ pickedModel: null });
+  });
+
+  it.each([0, 10])("disables /compact and explains why with a context message limit of %i", async (contextMessageLimit) => {
+    assistantTree.assistants = [{ id: "a1", contextMessageLimit }];
+    try {
+      renderChatView({ assistantId: "a1", topicId: "t1" });
+      await screen.findByRole("article", { name: "Assistant" });
+      expect(composerProps.latest?.onCompress).toBeDefined();
+      expect(composerProps.latest?.compressDisabled).toBe(true);
+      expect(composerProps.latest?.compressHint).toMatch(/instead of a summary/);
+    } finally {
+      assistantTree.assistants = [];
+    }
+  });
+
+  it("disables /compact without a model or during generation", async () => {
+    renderChatView({ assistantId: "a1", topicId: "t1" });
+    await screen.findByRole("article", { name: "Assistant" });
+    expect(composerProps.latest?.compressDisabled).toBe(false);
+    act(() => useComposerStore.getState().setPickedModel(null));
+    expect(composerProps.latest?.compressDisabled).toBe(true);
+    captured.status = "streaming";
+    act(() => useComposerStore.getState().setPickedModel({ configId: "c1", modelId: "m1" }));
+    expect(composerProps.latest?.inFlight).toBe(true);
+    expect(composerProps.latest?.compressDisabled).toBe(true);
+    expect(composerProps.latest?.compressHint).toBeUndefined();
   });
 
   it("shows the in-flight indicator until the request resolves, then drops it", async () => {
@@ -1492,6 +1483,7 @@ describe("ChatView compression progress (PRD R7/AC8)", () => {
         "Compressing context",
       );
     });
+    expect(composerProps.latest?.compressDisabled).toBe(true);
     expect(topicApiMocks.compressTopic).toHaveBeenCalledWith("t1", {
       providerConfigId: "c1",
       modelId: "m1",
@@ -1553,6 +1545,7 @@ describe("ChatView compression progress (PRD R7/AC8)", () => {
 
     act(() => composerProps.latest?.onCompress?.());
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("can no longer be edited or deleted");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await waitFor(() => {
@@ -1987,11 +1980,14 @@ describe("ChatView server-owned generation (B3/B4/B5 client)", () => {
     stubGenerationDiscovery(() => []);
     renderChatView({ assistantId: "a1", topicId: "t1" }, { userId: "account-a" });
     await screen.findByRole("article", { name: "Assistant" });
+    act(() => typeDraft(""));
+    expect(composerProps.latest?.canSend).toBe(false);
     act(() => composerProps.latest?.skills?.onSelect({ id: "x", name: "Weekly" }));
-    act(() => typeDraft("/weekly"));
+    expect(composerProps.latest?.canSend).toBe(true);
+    expect(captured.sendMessage).not.toHaveBeenCalled();
     act(() => composerProps.latest?.onSend?.());
     expect(captured.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ parts: [{ type: "text", text: "/weekly" }] }),
+      expect.objectContaining({ parts: [{ type: "text", text: "/Weekly" }] }),
       { body: expect.objectContaining({ skillId: "x" }) },
     );
     expect(composerProps.latest?.skills?.selected?.id).toBe("x");
@@ -2014,7 +2010,7 @@ describe("ChatView server-owned generation (B3/B4/B5 client)", () => {
     await waitFor(() => expect(composerProps.latest?.inFlight).toBe(false));
     act(() => composerProps.latest?.skills?.onSelect({ id: "y", name: "Review" }));
     await regenerate();
-    await screen.findByText(/selected skill was removed/);
+    await screen.findByText(/selected skill is unavailable/);
     expect(composerProps.latest?.skills?.selected?.id).toBe("y");
     await regenerate();
     await screen.findByText("Unable to regenerate the response");
@@ -2323,6 +2319,31 @@ describe("ChatView temporary chat", () => {
       </QueryClientProvider>,
     );
     expect(composerProps.latest?.skills).toBeUndefined();
+    expect(composerProps.latest?.onNewTopic).toBeDefined();
+  });
+
+  it("uses the same-route leave trigger for /new, deleting the temporary topic and opening the ordinary draft", () => {
+    renderWithIntl(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountUserIdContext.Provider value="member">
+          <TemporaryTopicGuard />
+          <ChatView assistantId="a1" />
+        </AccountUserIdContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Temporary" }));
+    act(() => captured.onData?.({ type: "data-topic", data: { topicId: "t-temp", streamId: "s-temp" } }));
+    act(() => captured.setMessages?.([userMessage("u1", "private")]));
+    expect(composerProps.latest?.skills).toBeUndefined();
+    expect(composerProps.latest?.onCompress).toBeDefined();
+    act(() => composerProps.latest?.onNewTopic?.());
+    expect(nav.push).toHaveBeenCalledWith("/assistant/a1");
+    expect(topicApiMocks.deleteTopicBestEffort).toHaveBeenCalledExactlyOnceWith("t-temp");
+    expect(useTemporaryTopicStore.getState().temporaryTopicId).toBeNull();
+    expect(composerProps.latest?.draftKey).toBe("draft:a1");
+    expect(composerProps.latest?.skills?.assistantId).toBe("a1");
+    expect(composerProps.latest?.onCompress).toBeUndefined();
+    expect(captured.sendMessage).not.toHaveBeenCalled();
   });
 
   it("toggles temporary mode on a draft, shows the banner/header, and clears unpersisted drafts on unmount", () => {

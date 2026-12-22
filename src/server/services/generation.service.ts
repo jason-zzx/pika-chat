@@ -6,7 +6,7 @@ import type { ActorRole } from "@/lib/auth-hierarchy";
 import type { ErrorsTranslator } from "@/lib/api/error-contract";
 import { newId, newTopicId } from "@/lib/id";
 import { errorsTranslatorFor } from "@/i18n/server-translator";
-import type { BrowserWork, ImageGenerationParams } from "@/lib/schemas/chat";
+import type { BrowserWork, ChatUIMessage, ImageGenerationParams } from "@/lib/schemas/chat";
 import {
   ACTIVE_GENERATION_STATUSES,
   isActiveGenerationStatus,
@@ -24,7 +24,7 @@ import {
   type ChatGenerationInput,
 } from "@/server/db/schema";
 import { enabledMcpGrants } from "@/server/services/mcp.service";
-import { enabledSkillIds } from "@/server/services/skill.service";
+import { enabledSkillIds, ownsSkill } from "@/server/services/skill.service";
 import { hasKnowledge } from "@/server/services/knowledge.service";
 import { memorySnapshot, withCommittedChanges } from "@/server/services/memory.service";
 import { consumeGuestModelTurnQuota } from "@/server/services/demo-usage.service";
@@ -73,7 +73,7 @@ export type PreparedTurn = {
   historyMessageIds: string[];
   /** Canonical user/edit message to persist at admission. */
   userMessage?: {
-    message: { id: string; role: "user"; parts: { type: string }[] };
+    message: { id: string; role: "user"; parts: ChatUIMessage["parts"] };
     /** Existing user group the edit becomes a new version of. */
     versionOfGroupId?: string;
   };
@@ -491,14 +491,17 @@ async function acceptTurn(
         }
 
         if (!actor.isGuest && !settings.temporary && !prepared.isImage && !prepared.image) {
-          const ids = enabledSkillIds(tx, prepared.assistantId, actor);
-          if (prepared.skillId && !ids.includes(prepared.skillId)) {
-            throw new AppError("NOT_FOUND", 404, "skill.unavailable");
+          if (prepared.skillId) {
+            if (!ownsSkill(tx, prepared.skillId, actor)) {
+              throw new AppError("NOT_FOUND", 404, "skill.unavailable");
+            }
+            input.skillId = prepared.skillId;
+          } else {
+            const ids = enabledSkillIds(tx, prepared.assistantId, actor);
+            if (ids.length) input.skillIds = ids;
           }
-          if (ids.length) input.skillIds = ids;
           const grants = enabledMcpGrants(tx, prepared.assistantId, actor);
           if (grants.length) input.mcpGrantIds = grants;
-          if (prepared.skillId) input.skillId = prepared.skillId;
         } else if (prepared.skillId) {
           throw new AppError("FORBIDDEN", 403, "skill.unsupported");
         }
@@ -534,26 +537,23 @@ async function acceptTurn(
         }
 
         if (prepared.userMessage) {
-          const message = prepared.userMessage.message as never;
+          const row = {
+            topicId,
+            message: prepared.userMessage.message,
+            skillId: input.skillId,
+            createdAt: messageTime,
+          };
           if (prepared.userMessage.versionOfGroupId) {
-            insertUserMessageVersionRow(tx, {
-              topicId,
-              groupId: prepared.userMessage.versionOfGroupId,
-              message,
-              createdAt: messageTime,
-            });
+            insertUserMessageVersionRow(tx, { ...row, groupId: prepared.userMessage.versionOfGroupId });
           } else {
-            insertUserMessageRow(tx, {
-              topicId,
-              message,
-              createdAt: messageTime,
-            });
+            insertUserMessageRow(tx, row);
           }
         }
 
         insertAssistantRow(tx, {
           topicId,
           id: assistantMessageId,
+          skillId: input.skillId,
           parts: [],
           outcome: null,
           localModelId: prepared.browser?.chat?.localModelId,

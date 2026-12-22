@@ -189,6 +189,9 @@
     },
     "Composer": {
       "messageLabel": "Message",
+      "placeholder": "Type a message, or press / to open the menu",
+      "menuLabel": "Message menu",
+      "commands": "Commands",
       "chatMap": "Chat map",
       "expand": "Expand composer",
       "collapse": "Collapse composer",
@@ -224,6 +227,7 @@
     },
     "Compression": {
       "compress": "Compress context",
+      "contextLimit": "This assistant uses a fixed number of recent messages instead of a summary.",
       "compressing": "Compressing context",
       "marker": "Earlier conversation compressed",
       "showSummary": "Show the summary",
@@ -323,11 +327,9 @@
     },
     "Skills": {
       "title": "Skills",
-      "automatic": "Auto",
-      "autoLabel": "Choose automatically this turn",
-      "hint": "Switch skills on for this assistant. Select an enabled skill by name to use it for the next send, edit or regeneration only.",
-      "enable": "Enable {name} for this assistant",
-      "choose": "Use {name} this turn",
+      "automatic": "Automatic use",
+      "hint": "This assistant can use enabled skills as needed. For several skills, describe what you need in your message. To use just one this turn, start with / and choose any skill, even if it’s off.",
+      "enable": "Allow automatic use of {name}",
       "selected": "This turn: {name}",
       "cancel": "Clear {name} and use auto",
       "empty": "No skills yet. Create one in settings."
@@ -699,7 +701,7 @@
     },
     "Extensions": {
       "title": "Skills & MCP",
-      "description": "Manage reusable skills and remote MCP servers. Enable them per assistant from the chat Tools menu.",
+      "description": "Start a message with / to choose a skill for one turn. In Tools, manage automatic skill use and MCP access for each assistant.",
       "tabsLabel": "Skills and MCP",
       "skillsTab": "Skills",
       "mcpTab": "MCP servers"
@@ -1308,7 +1310,7 @@
       "packageLimit": "The ZIP exceeds a limit: 2 MiB uploaded, 128 entries, 4 MiB uncompressed or 500,000 characters of text.",
       "duplicate": "You already have a skill with this name.",
       "stale": "This skill was changed or deleted. Reopen it or preview the archive again.",
-      "unavailable": "The selected skill was removed or is not enabled for this assistant. Enable it or clear the selection.",
+      "unavailable": "The selected skill is unavailable. Choose another skill, or edit the message and send it again.",
       "unsupported": "Skills are only available in regular text chats for signed-in members."
     },
     "generation": {

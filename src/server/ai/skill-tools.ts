@@ -8,7 +8,9 @@ import type { Actor } from "@/server/auth/actor";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
-import { readBoundSkill, readBoundSkillResource, skillCatalog } from "@/server/services/skill.service";
+import {
+  readBoundSkill, readBoundSkillResource, readSelectedSkill, readSelectedSkillResource, skillCatalog,
+} from "@/server/services/skill.service";
 import { errorLogFields } from "./diagnostics";
 import type { TurnExtensions } from "./memory-tools";
 import type { ToolBudget } from "./tool-budget";
@@ -31,7 +33,9 @@ export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget
       // The loaded skill's name may differ from the catalog handle.
       const card = { name: grant.name, path };
       try {
-        const resource = readBoundSkillResource(assistantId, grant.id, path, actor);
+        const resource = grant.id === skillId
+          ? readSelectedSkillResource(grant.id, path, actor)
+          : readBoundSkillResource(assistantId, grant.id, path, actor);
         if (!resource) return unavailable;
         const model = { status: "success", name, ...resource };
         return budget.spend(model) ? { ...card, status: "success", model } : { ...card, ...limited };
@@ -42,7 +46,7 @@ export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget
     },
   });
   if (skillId) {
-    const loaded = readBoundSkill(assistantId, skillId, actor);
+    const loaded = readSelectedSkill(skillId, actor);
     if (!loaded) throw new AppError("NOT_FOUND", 404, "skill.unavailable");
     // The planner charges the full delimited text in includeInitial. An
     // explicit selection never falls back to another skill or the catalog.

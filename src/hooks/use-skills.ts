@@ -25,11 +25,11 @@ export function useSkill(id: string) {
   });
 }
 
-export function useAssistantSkills(assistantId: string) {
+export function useAssistantSkills(assistantId: string, enabled = true) {
   const userId = useAccountUserId();
   return useQuery({
     queryKey: bindings(userId, assistantId), queryFn: ({ signal }) => listAssistantSkills(assistantId, signal),
-    enabled: userId !== null,
+    enabled: enabled && userId !== null,
   });
 }
 

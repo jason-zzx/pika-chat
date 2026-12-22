@@ -13,6 +13,12 @@ function canEnterSend(): boolean {
   return !window.matchMedia("(pointer: coarse)").matches;
 }
 
+export function isImeKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  // Safari fires the IME-confirming Enter after compositionend, with
+  // isComposing false but the IME keyCode 229.
+  return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+}
+
 /**
  * True when a textarea Enter keypress should submit the message rather than
  * insert a newline or confirm an active IME composition.
@@ -23,10 +29,7 @@ export function shouldSendOnEnter(
   return (
     event.key === "Enter" &&
     !event.shiftKey &&
-    !event.nativeEvent.isComposing &&
-    // Safari fires the IME-confirming Enter after compositionend, with
-    // isComposing false but the IME keyCode 229.
-    event.nativeEvent.keyCode !== 229 &&
+    !isImeKey(event) &&
     canEnterSend()
   );
 }

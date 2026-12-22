@@ -32,7 +32,7 @@ async function setup() {
   const { actor, otherActor, assistantId } = await seedChat("http://127.0.0.1:9");
   const turn = async (text: string, extra: Partial<Parameters<typeof preparedTurn>[0]> = {}) => {
     const userMessageId = newId();
-    const parts = [{ type: "text", text }];
+    const parts = [{ type: "text" as const, text }];
     const prepared = preparedTurn({ assistantId, userMessage: { message: { id: userMessageId, role: "user", parts } }, ...extra });
     const { generation } = await admitPrepared(prepared, actor);
     const row = await claimGeneration(generation.id);

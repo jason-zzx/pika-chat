@@ -4,7 +4,6 @@ import {
   ArrowUpIcon,
   BookOpenIcon,
   BrainIcon,
-  ListCollapseIcon,
   MapIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -58,6 +57,7 @@ import QuoteCard from "./QuoteCard";
 import type { SkillMenu } from "./SkillPicker";
 import SearchModePicker, { type AssistantToolToggle } from "./SearchModePicker";
 import { shouldSendOnEnter } from "./enter-to-send";
+import { useSlashMenu, type SlashCommands } from "./use-slash-menu";
 
 const AUTO_EFFORT = "__auto";
 
@@ -70,7 +70,7 @@ const TOOLBAR_ICON_BUTTON_CLASS = "size-9 md:size-7 [&_svg]:size-5 md:[&_svg]:si
 // (non-copy wire value) so the i18next guard does not read it as text.
 const IMAGE_ACCEPT = "image/*";
 
-type ComposerProps = {
+type ComposerProps = SlashCommands & {
   /** Composer-store key of the draft this composer edits. The composer reads
    * and writes it itself so typing re-renders only this subtree. */
   draftKey: string;
@@ -94,10 +94,6 @@ type ComposerProps = {
   /** Opens the chat map overview listing every message; omitted on empty
    * drafts where there is nothing to jump to. */
   onOpenChatMap?: () => void;
-  /** Manual history compression (PRD R2). Omitted on empty drafts; disabled
-   * while a turn is streaming, compressing, or no model is picked. */
-  onCompress?: () => void;
-  compressDisabled?: boolean;
   /** Attachments staged for the active draft (upload-on-selection). */
   attachments?: StagedAttachment[];
   onAddFiles?: (files: File[]) => void;
@@ -134,8 +130,10 @@ export default function Composer({
   reasoningEffort,
   onReasoningEffortChange,
   onOpenChatMap,
+  onNewTopic,
   onCompress,
-  compressDisabled = false,
+  compressDisabled,
+  compressHint,
   attachments = [],
   onAddFiles,
   onRemoveAttachment,
@@ -150,7 +148,6 @@ export default function Composer({
   const draft = useComposerStore((state) => state.drafts[draftKey] ?? "");
   const setDraft = useComposerStore((state) => state.setDraft);
   const t = useTranslations("Chat.Composer");
-  const tCompression = useTranslations("Chat.Compression");
   const tFiles = useTranslations("Files");
   const tErrors = useTranslations("Errors");
   const tSkills = useTranslations("Chat.Skills");
@@ -169,6 +166,10 @@ export default function Composer({
   const [expanded, setExpanded] = useState(false);
   const [overflowsCollapsed, setOverflowsCollapsed] = useState(false);
   const showExpandToggle = expanded || overflowsCollapsed;
+  const slash = useSlashMenu({
+    draft, onDraftChange: handleDraftChange, skills: imageMode ? undefined : skills,
+    onNewTopic, onCompress, compressDisabled, compressHint,
+  });
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -179,12 +180,16 @@ export default function Composer({
   }, [draft, expanded]);
 
   useEffect(() => {
-    if (focusSignal !== undefined && focusSignal > 0) {
-      textareaRef.current?.focus();
+    const store = useComposerStore.getState();
+    const newDraft = store.focusDraftKey === draftKey;
+    if (newDraft) store.setFocusDraftKey(null);
+    if (newDraft || (focusSignal !== undefined && focusSignal > 0)) {
+      textareaRef.current?.focus({ preventScroll: newDraft });
     }
-  }, [focusSignal]);
+  }, [draftKey, focusSignal]);
 
   function collapseAndSend() {
+    slash.close();
     setExpanded(false);
     onSend();
   }
@@ -208,9 +213,16 @@ export default function Composer({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (slash.handleKeyDown(event)) return;
+    if (event.key === "Backspace" && !event.repeat && draft === "" && skills?.selected) {
+      event.preventDefault();
+      skills.onSelect();
+      return;
+    }
     if (shouldSendOnEnter(event)) {
       event.preventDefault();
-      if (canSend && !inFlight) {
+      // Holding Enter after confirming a skill must not send it or add newlines.
+      if (!event.repeat && canSend && !inFlight) {
         collapseAndSend();
       }
     }
@@ -290,12 +302,13 @@ export default function Composer({
             />
           ) : null}
           <div className="relative flex min-h-0 flex-1 flex-col">
+            {slash.menu}
             <Textarea
               ref={textareaRef}
               aria-label={t("messageLabel")}
-              placeholder={t("messageLabel")}
+              placeholder={t("placeholder")}
               value={draft}
-              onChange={(event) => handleDraftChange(event.target.value)}
+              {...slash.inputProps}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               disabled={locked}
@@ -411,24 +424,6 @@ export default function Composer({
                   onChange={onImageParamsChange}
                   disabled={locked}
                 />
-              ) : null}
-              {onCompress ? (
-                <SharedTooltip
-                  payload={tCompression("compress")}
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className={TOOLBAR_ICON_BUTTON_CLASS}
-                      aria-label={tCompression("compress")}
-                      disabled={compressDisabled}
-                      onClick={onCompress}
-                    />
-                  }
-                >
-                  <ListCollapseIcon aria-hidden="true" className="text-icon" />
-                </SharedTooltip>
               ) : null}
               {onOpenChatMap ? (
                 <SharedTooltip

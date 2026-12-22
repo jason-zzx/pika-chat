@@ -51,7 +51,7 @@ const IMPORT_TABLES = Object.values(schema).flatMap((entry) => {
       columns: columns.filter(
         (column) =>
           !(name === "topics" && column.name === "temporary") &&
-          !(name === "chat_messages" && column.name === "local_model_id") &&
+          !(name === "chat_messages" && ["local_model_id", "skill_id"].includes(column.name)) &&
           !(name === "files" && column.name === "upload_state") &&
           !(
             name === "assistants" &&

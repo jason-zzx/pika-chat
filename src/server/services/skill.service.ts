@@ -117,10 +117,14 @@ export function listAssistantSkills(assistantId: string, actor: Actor) {
     .where(eq(skills.ownerId, actor.userId)).orderBy(skills.name).all();
 }
 
+export function ownsSkill(db: DbExecutor, id: string, actor: Actor) {
+  return !!db.select({ id: skills.id }).from(skills).where(owned(id, actor)).get();
+}
+
 export function setSkillBinding(assistantId: string, { skillId, enabled }: SkillBinding, actor: Actor) {
   getDb().transaction((tx) => {
     checkAssistant(tx, assistantId, actor);
-    if (!tx.select({ id: skills.id }).from(skills).where(owned(skillId, actor)).get()) throw notFound();
+    if (!ownsSkill(tx, skillId, actor)) throw notFound();
     if (enabled) {
       tx.insert(assistantSkills).values({ ownerId: actor.userId, assistantId, skillId }).onConflictDoNothing().run();
     } else {
@@ -144,20 +148,37 @@ export function skillCatalog(assistantId: string, allowed: ReadonlySet<string>, 
     .orderBy(skills.name).all().filter(({ id }) => allowed.has(id));
 }
 
-/** Recheck the grant and read the latest text in one query. A guessed name
- * or a replacement skill with the same name never confers access. */
-export function readBoundSkill(assistantId: string, id: string, actor: Actor) {
-  const db = getDb();
-  const skill = db.select({ name: skills.name, body: skills.body }).from(assistantSkills)
-    .innerJoin(skills, eq(skills.id, assistantSkills.skillId))
-    .where(and(bindings(assistantId, actor), owned(id, actor))).get();
+const skillText = { name: skills.name, body: skills.body };
+const resourceText = { path: skillResources.path, text: skillResources.text };
+
+function withManifest(skill: Pick<CreateSkill, "name" | "body"> | undefined, id: string, actor: Actor) {
   if (!skill) return;
   const resources = resourcePaths(id, actor);
   return { ...skill, ...(resources.length && { resources }) };
 }
 
+/** A turn's explicit ID needs ownership, not a binding. The resource FK is
+ * owner-scoped and cascades on deletion, so the original ID cannot be reused. */
+export function readSelectedSkill(id: string, actor: Actor) {
+  const skill = getDb().select(skillText).from(skills).where(owned(id, actor)).get();
+  return withManifest(skill, id, actor);
+}
+
+export function readSelectedSkillResource(id: string, path: string, actor: Actor) {
+  return getDb().select(resourceText).from(skillResources)
+    .where(and(resourceOwner(id, actor), eq(skillResources.path, path))).get();
+}
+
+/** Automatic loads must recheck the binding in the same query as the read. */
+export function readBoundSkill(assistantId: string, id: string, actor: Actor) {
+  const skill = getDb().select(skillText).from(assistantSkills)
+    .innerJoin(skills, eq(skills.id, assistantSkills.skillId))
+    .where(and(bindings(assistantId, actor), owned(id, actor))).get();
+  return withManifest(skill, id, actor);
+}
+
 export function readBoundSkillResource(assistantId: string, id: string, path: string, actor: Actor) {
-  return getDb().select({ path: skillResources.path, text: skillResources.text }).from(skillResources)
+  return getDb().select(resourceText).from(skillResources)
     .innerJoin(assistantSkills, eq(assistantSkills.skillId, skillResources.skillId))
     .where(and(bindings(assistantId, actor), resourceOwner(id, actor), eq(skillResources.path, path))).get();
 }

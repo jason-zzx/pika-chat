@@ -323,15 +323,13 @@ export async function loadMessagesByIds(
 type UserMessageInsertInput = {
   topicId: string;
   message: ChatUIMessage;
+  skillId?: string;
   createdAt?: Date;
 };
 
-type UserMessageVersionInsertInput = {
-  topicId: string;
+type UserMessageVersionInsertInput = UserMessageInsertInput & {
   /** Existing USER group the new version joins. */
   groupId: string;
-  message: ChatUIMessage;
-  createdAt?: Date;
 };
 
 /**
@@ -360,6 +358,7 @@ export function insertUserMessageRow(
       topicId: input.topicId,
       role: "user",
       parts,
+      skillId: input.skillId,
       // User messages are always single-version groups keyed by their own id.
       groupId: id,
       // Caller passes the app-side turn-start time so every row in a topic
@@ -438,6 +437,7 @@ export function insertUserMessageVersionRow(
           topicId: input.topicId,
           role: "user",
           parts,
+          skillId: input.skillId,
           groupId: input.groupId,
           // App-side turn time, same single-clock rule as appendUserMessage.
           ...(input.createdAt ? { createdAt: input.createdAt } : {}),
@@ -480,6 +480,7 @@ type AssistantMessageInsert = {
   providerConfigId?: string;
   modelId?: string;
   localModelId?: string;
+  skillId?: string;
   reasoningMs?: number;
   usage?: ChatUsage;
   finishReason?: string;
@@ -523,6 +524,7 @@ export function insertAssistantRow(
     providerConfigId: input.providerConfigId,
     modelId: input.modelId,
     localModelId: input.localModelId,
+    skillId: input.skillId,
     // Undefined falls back to the column default (null / DB timestamp);
     // createdAt is the turn-start time so a reloaded history shows the same
     // value the live stream announced.
@@ -843,6 +845,7 @@ export type RegenerateTarget = {
    */
   target: {
     role: ChatMessageRow["role"];
+    skillId: string | null;
     groupId: string;
     /**
      * Position anchor of the clicked message's own group. When
@@ -894,6 +897,7 @@ export async function resolveRegenerateTarget(
   // group): edit-and-regenerate needs both to validate and persist the edit.
   const targetRef = {
     role: target.role,
+    skillId: target.skillId,
     groupId: target.groupId,
     groupCreatedAt: target.groupCreatedAt,
   };

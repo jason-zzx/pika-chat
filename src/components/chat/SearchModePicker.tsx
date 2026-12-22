@@ -96,7 +96,7 @@ type SearchModePickerProps = {
   disabled?: boolean;
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
-  skills?: SkillMenu;
+  skills?: Pick<SkillMenu, "assistantId" | "onToggle">;
   mcp?: { assistantId: string };
 };
 
@@ -145,7 +145,7 @@ export default function SearchModePicker({
     SEARCH_MODE_OPTIONS.find((option) => option.value === mode)?.labelKey ??
       "searchMode.off",
   );
-  const active = mode !== "off" || Boolean(skills?.selected) || mcpEnabledCount > 0;
+  const active = mode !== "off" || mcpEnabledCount > 0;
 
   const viewKey = typeof view === "string" ? view : `mcp-server:${view.serverId}`;
   const showRoot = view === "root";
@@ -181,7 +181,7 @@ export default function SearchModePicker({
         key: "skills",
         Icon: BookOpenIcon,
         label: tSkills("title"),
-        value: skills.selected?.name ?? tSkills("automatic"),
+        value: tSkills("automatic"),
         alert: false,
         tabular: false,
         onClick: () => setNav({ view: "skills", dir: 1 }),
@@ -384,8 +384,8 @@ export default function SearchModePicker({
           {showSkills && skills && (
             <SkillPicker
               key={skills.assistantId}
-              menu={skills}
-              onClose={() => handleOpenChange(false)}
+              assistantId={skills.assistantId}
+              onToggle={skills.onToggle}
             />
           )}
           {showMcp && mcp && (

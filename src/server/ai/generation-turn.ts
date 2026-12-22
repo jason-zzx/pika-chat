@@ -65,6 +65,7 @@ import {
 } from "@/server/services/generation.service";
 import {
   loadMessagesByIds,
+  resolveRegenerateTarget,
 } from "@/server/services/message.service";
 import { resolveModelPreference } from "@/server/services/model-preferences.service";
 import { resolveSearchProviderCredentials } from "@/server/services/search-provider.service";
@@ -383,17 +384,12 @@ export async function prepareRegenerateTurn(
   const summaryState = await getTopicSummaryState(topicId, actor);
   const summary = summaryOf(summaryState);
 
-  const resolved = await resolveRegeneratePlan(topicId, messageId, actor);
-  const targetGroupId = resolved.targetGroupId;
-  let historyIds = resolved.historyIds;
-  const detachedAnchor = resolved.targetGroupCreatedAt;
-  let versionOfGroupId: string | undefined;
+  const { target, targetGroupId, history } = await resolveRegenerateTarget({ topicId, messageId }, actor);
+  const historyIds = history.map((message) => message.id);
   let userMessage: PreparedTurn["userMessage"];
-  let editParts: ChatUIMessage["parts"] | null = null;
-
   const edit = request.edit;
   if (edit) {
-    if (resolved.targetRole !== "user") {
+    if (target.role !== "user") {
       throw new AppError("VALIDATION_FAILED", 400, "message.editTargetNotUser");
     }
     const owned = await resolveOwnedFileParts(
@@ -402,22 +398,17 @@ export async function prepareRegenerateTurn(
     );
     // Canonical parts: the persisted edit version carries the files-table
     // identity of every attachment, not the browser-reported one.
-    editParts = [
+    const editParts = [
       ...owned,
       ...edit.parts.filter(
         (part) => part.type === "data-quote" || part.type === "text",
       ),
     ];
-    // The edit becomes the selected version of the clicked user group. The
-    // frozen history is the context BEFORE that message, and the edit itself is
-    // appended by the executor — exactly once, never twice. The entry to drop
-    // is the group's SELECTED row, which is not necessarily the clicked id.
-    const replaced = resolved.historyMemberOfTargetGroup ?? messageId;
-    historyIds = historyIds.filter((id) => id !== replaced);
-    versionOfGroupId = resolved.targetOwnGroupId;
+    // A user target ends history with its selected version, not necessarily the clicked one.
+    historyIds.pop();
     userMessage = {
       message: userMessageFrom(edit, editParts),
-      versionOfGroupId,
+      versionOfGroupId: target.groupId,
     };
   }
 
@@ -425,7 +416,7 @@ export async function prepareRegenerateTurn(
     // The prompt source is the message the image turn will read: the edit when
     // there is one, otherwise the last user message of the frozen history.
     const promptParts =
-      editParts ?? (await lastUserParts(topicId, historyIds, actor));
+      userMessage?.message.parts ?? (await lastUserParts(topicId, historyIds, actor));
     // Reference images are resolved BEFORE any write (chat task §4 step 3): a
     // deleted source image or a model without reference-image input must fail
     // while the topic still has no placeholder and no version was switched.
@@ -444,16 +435,7 @@ export async function prepareRegenerateTurn(
     // Only what is actually sent decides routability: the persisted summary
     // (or the context limit) clips the history first, so an attachment that is
     // no longer part of the payload cannot reject an otherwise valid turn.
-    const editMessage: ChatUIMessage[] =
-      userMessage === undefined || editParts === null
-        ? []
-        : [
-            {
-              id: userMessage.message.id,
-              role: "user",
-              parts: editParts,
-            },
-          ];
+    const editMessage = userMessage ? [userMessage.message] : [];
     const limit = topicContext.assistant.contextMessageLimit;
     const sentMessages =
       limit === null
@@ -476,7 +458,7 @@ export async function prepareRegenerateTurn(
     providerConfigId: request.providerConfigId,
     modelId: request.modelId,
     reasoningEffort: request.reasoningEffort,
-    skillId: request.skillId,
+    skillId: request.skillId ?? (edit || isImage ? undefined : target.skillId ?? undefined),
     searchMode: request.searchMode,
     temporaryKnowledge: request.temporaryKnowledge,
     isImage,
@@ -486,7 +468,7 @@ export async function prepareRegenerateTurn(
     userMessage,
     targetMessageId: messageId,
     assistantGroupId: targetGroupId ?? undefined,
-    assistantGroupCreatedAt: targetGroupId === null ? detachedAnchor : undefined,
+    assistantGroupCreatedAt: targetGroupId === null ? target.groupCreatedAt : undefined,
     defaultTopicTitle: input.defaultTopicTitle,
     // The turn may name the topic only while it still carries the sentinel
     // title; a user rename wins (chat task §7). A temporary chat is never named.
@@ -801,11 +783,12 @@ async function runTextTurn(
   const mcp = resolvedModel && input.mcpGrantIds?.length
     ? createMcpTurn(actor, input.assistantId, input.mcpGrantIds, row.kind === "regenerate", resolvedModel.handle.apiFormat, row.id)
     : undefined;
+  const hasSkills = Boolean(input.skillId || input.skillIds?.length);
   const plan = await planChatTools({
     actor, generationId: row.id, kind: row.kind, input, userMessage,
     contextTokens, routed, historySummary, searchTools, temporary: context.topic.temporary,
-    extensions: input.skillIds?.length || mcp ? (budget) => ({
-      ...(input.skillIds?.length && skillExtensions(input, actor, budget, row.id)),
+    extensions: hasSkills || mcp ? (budget) => ({
+      ...(hasSkills && skillExtensions(input, actor, budget, row.id)),
       ...mcp?.extensions(budget),
     }) : undefined,
     onToolsChanged: hooks.onToolsChanged,
@@ -876,41 +859,4 @@ async function listHistoryIds(
   const { listTopicMessages } = await import("@/server/services/message.service");
   const messages = await listTopicMessages({ topicId }, actor);
   return messages.map((message) => message.id);
-}
-
-type RegeneratePlan = {
-  targetGroupId: string | null;
-  historyIds: string[];
-  targetRole: "user" | "assistant";
-  targetOwnGroupId: string;
-  targetGroupCreatedAt: Date;
-  /**
-   * The clicked message's own group as it appears in the frozen history (its
-   * SELECTED row). An edit replaces that entry, so it has to be dropped even
-   * when the client clicked a non-selected version.
-   */
-  historyMemberOfTargetGroup: string | null;
-};
-
-async function resolveRegeneratePlan(
-  topicId: string,
-  messageId: string,
-  actor: Actor,
-): Promise<RegeneratePlan> {
-  const { resolveRegenerateTarget } = await import(
-    "@/server/services/message.service"
-  );
-  const resolved = await resolveRegenerateTarget({ topicId, messageId }, actor);
-  const member = resolved.history.find(
-    (message) =>
-      (message.metadata?.groupId ?? message.id) === resolved.target.groupId,
-  );
-  return {
-    targetGroupId: resolved.targetGroupId,
-    historyIds: resolved.history.map((message) => message.id),
-    targetRole: resolved.target.role,
-    targetOwnGroupId: resolved.target.groupId,
-    targetGroupCreatedAt: resolved.target.groupCreatedAt,
-    historyMemberOfTargetGroup: member?.id ?? null,
-  };
 }

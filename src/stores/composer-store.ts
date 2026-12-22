@@ -63,6 +63,8 @@ export type StagedAttachment = {
 
 type ComposerState = {
   drafts: Record<string, string>;
+  focusDraftKey: string | null;
+  setFocusDraftKey: (key: string | null) => void;
   setDraft: (key: string, value: string) => void;
   clearTemporaryDrafts: () => void;
   attachments: Record<string, StagedAttachment[]>;
@@ -131,6 +133,8 @@ export const useComposerStore = create<ComposerState>()(
   persist(
     (set) => ({
       drafts: {},
+      focusDraftKey: null,
+      setFocusDraftKey: (focusDraftKey) => set({ focusDraftKey }),
       setDraft: (key, value) => {
         set((state) => ({
           drafts: { ...state.drafts, [key]: value },

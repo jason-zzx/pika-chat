@@ -24,6 +24,7 @@ import {
 import Composer from "./Composer";
 import type { AssistantToolToggle } from "./SearchModePicker";
 import type { SkillMenu } from "./SkillPicker";
+import type { SlashCommands } from "./use-slash-menu";
 
 vi.mock("@/lib/api/skills", () => ({ listAssistantSkills: vi.fn() }));
 vi.mock("@/lib/api/mcp", () => ({
@@ -52,19 +53,18 @@ const llama: AvailableModel = {
   ...defaultModelMetadata(),
 };
 
-function renderComposer(options?: {
+function renderComposer(options?: SlashCommands & {
   inFlight?: boolean;
   locked?: boolean;
   canSend?: boolean;
   draft?: string;
+  locale?: "en" | "zh-CN";
   models?: AvailableModel[];
   model?: { configId: string; modelId: string };
   showAssistantPicker?: boolean;
   reasoningEffort?: string | null;
   chatMap?: boolean;
   attachments?: StagedAttachment[];
-  onCompress?: () => void;
-  compressDisabled?: boolean;
   imageParams?: ComposerImageParams;
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
@@ -79,6 +79,7 @@ function renderComposer(options?: {
   const onStop = vi.fn();
   const onReasoningEffortChange = vi.fn();
   const onOpenChatMap = vi.fn();
+  const onNewTopic = options?.onNewTopic ?? vi.fn();
   const onAddFiles = vi.fn();
   const onRemoveAttachment = vi.fn();
   const onRetryAttachment = vi.fn();
@@ -108,8 +109,10 @@ function renderComposer(options?: {
             reasoningEffort={options?.reasoningEffort ?? null}
             onReasoningEffortChange={onReasoningEffortChange}
             onOpenChatMap={options?.chatMap === false ? undefined : onOpenChatMap}
+            onNewTopic={onNewTopic}
             onCompress={options?.onCompress}
             compressDisabled={options?.compressDisabled}
+            compressHint={options?.compressHint}
             attachments={options?.attachments}
             onAddFiles={onAddFiles}
             onRemoveAttachment={onRemoveAttachment}
@@ -121,9 +124,11 @@ function renderComposer(options?: {
         <SharedTooltipHost />
       </TooltipProvider>
     </QueryClientProvider>,
+    { locale: options?.locale },
   );
   return {
     onSend,
+    onNewTopic,
     onStop,
     onReasoningEffortChange,
     onOpenChatMap,
@@ -150,6 +155,17 @@ function stagedAttachment(
   };
 }
 
+function typePrefix(input: HTMLElement, prefix: string, rest = "") {
+  let typed = "";
+  for (const data of prefix) {
+    typed += data;
+    fireEvent.input(input, {
+      inputType: "insertText", data,
+      target: { value: typed + rest, selectionStart: typed.length, selectionEnd: typed.length },
+    });
+  }
+}
+
 const originalMatchMedia = window.matchMedia;
 
 describe("Composer", () => {
@@ -159,6 +175,7 @@ describe("Composer", () => {
     vi.mocked(listMcpServers).mockResolvedValue([]);
     vi.mocked(listMcpGrants).mockResolvedValue([]);
     vi.mocked(setMcpGrants).mockClear();
+    vi.mocked(listAssistantSkills).mockReset();
   });
 
   afterEach(() => {
@@ -368,7 +385,7 @@ describe("Composer", () => {
     expect(useComposerStore.getState().searchMode).toBe("off");
   });
 
-  it("loads skills only on drill-down, distinguishes binding from this turn and lets the user clear the chip", async () => {
+  it("keeps only automatic switches in Tools, independently of the removable one-turn choice", async () => {
     const onSelect = vi.fn();
     const onToggle = vi.fn();
     const selected = { id: "x", name: "Weekly" };
@@ -376,27 +393,319 @@ describe("Composer", () => {
       { ...selected, enabled: true, description: "For updates" },
       { id: "y", enabled: false, name: "Review", description: "For reviews" },
     ]);
-    const { onSend } = renderComposer({ skills: { assistantId: "a1", onSelect, onToggle, selected } });
+    const { onSend } = renderComposer({ draft: "x", skills: { assistantId: "a1", onSelect, onToggle, selected } });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.keyDown(input, { key: "Backspace" });
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Backspace", repeat: true });
+    fireEvent.keyDown(input, { key: "Backspace", isComposing: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Backspace" });
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith();
+    onSelect.mockClear();
     const clear = screen.getByRole("button", { name: "Clear Weekly and use auto" });
     const trigger = screen.getByRole("button", { name: "Tools" });
-    expect(trigger).toHaveClass("border-primary/40", "text-primary");
+    expect(trigger).not.toHaveClass("border-primary/40");
     fireEvent.click(trigger);
     const openSkills = await screen.findByRole("button", { name: /^Skills/ });
+    expect(openSkills).toHaveTextContent("Automatic use");
     expect(listAssistantSkills).not.toHaveBeenCalled();
     fireEvent.click(openSkills);
-    const review = await screen.findByRole("button", { name: "Use Review this turn" });
+    const review = await screen.findByRole("switch", { name: "Allow automatic use of Review" });
     expect(listAssistantSkills).toHaveBeenCalledWith("a1", expect.any(AbortSignal));
-    expect(review).toBeDisabled();
-    fireEvent.click(screen.getByRole("switch", { name: "Enable Review for this assistant" }));
+    expect(screen.getByText("For reviews")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Choose automatically|Use Weekly|Use Review/ })).toBeNull();
+    fireEvent.click(screen.getByText("Weekly"));
+    fireEvent.click(review);
     expect(onToggle).toHaveBeenCalledWith({ skillId: "y", enabled: true });
-    expect(review).toBeDisabled();
     expect(onSelect).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Use Weekly this turn" }));
-    expect(onSelect).toHaveBeenCalledWith(selected);
     fireEvent.click(clear);
     expect(onSelect).toHaveBeenLastCalledWith();
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it("opens for a leading trigger but not a restored draft, pasted command, path or deletion", () => {
+    const { onSend, onNewTopic } = renderComposer({ draft: "/new" });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    expect(input).toHaveAttribute("placeholder", "Type a message, or press / to open the menu");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    for (const value of ["km/h", "请/翻译", " /", "\n/", "line\n、", "//", "/、", "/new ", "/etc/nginx"]) {
+      typePrefix(input, value);
+      expect(screen.queryByRole("listbox")).toBeNull();
+    }
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("/etc/nginx");
+    fireEvent.paste(input, { clipboardData: { files: [] } });
+    fireEvent.input(input, { inputType: "insertFromPaste", target: { value: "/new" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("/new");
+    fireEvent.input(input, { inputType: "deleteContentBackward", target: { value: "/" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.paste(input, { clipboardData: { files: [] } });
+    fireEvent.input(input, { inputType: "insertFromPaste", target: { value: "/" } });
+    expect(screen.getByRole("listbox")).toBeVisible();
+    fireEvent.keyDown(input, { key: "Escape" });
+    typePrefix(input, "、new");
+    expect(screen.getByRole("listbox")).toBeVisible();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("、new");
+    expect(onSend).toHaveBeenCalledTimes(3);
+    expect(onNewTopic).not.toHaveBeenCalled();
+  });
+
+  it("restores matches after undoing or correcting a typo but sends unmatched text normally", () => {
+    const onCompress = vi.fn();
+    const { onSend } = renderComposer({ draft: "", onCompress });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    typePrefix(input, "/cx");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input).not.toHaveAttribute("aria-controls");
+    fireEvent.input(input, { inputType: "historyUndo", target: { value: "/c" } });
+    expect(screen.getByRole("option")).toHaveTextContent("/compact");
+    fireEvent.input(input, { inputType: "historyRedo", target: { value: "/cx" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.input(input, { inputType: "deleteContentBackward", target: { value: "/c" } });
+    expect(screen.getByRole("option")).toHaveTextContent("/compact");
+    fireEvent.input(input, { inputType: "insertText", target: { value: "/compact" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCompress).toHaveBeenCalledOnce();
+    expect(input).toHaveValue("");
+    expect(onSend).not.toHaveBeenCalled();
+    typePrefix(input, "/cx");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(input).toHaveValue("/cx");
+
+    typePrefix(input, "/cx");
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.input(input, { inputType: "deleteContentBackward", target: { value: "/c" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("orders enabled skills first, navigates by keyboard and allows tapping a disabled-for-auto replacement", async () => {
+    const onSelect = vi.fn();
+    const onToggle = vi.fn();
+    const rest = "Original / message\nwith a second line";
+    vi.mocked(listAssistantSkills).mockResolvedValue([
+      { id: "y", name: "Review", enabled: false, description: "Check the report" },
+      { id: "x", name: "Weekly", enabled: true, description: "For updates" },
+    ]);
+    const { onSend, onNewTopic } = renderComposer({ draft: rest, skills: { assistantId: "a1", onSelect, onToggle } });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    input.focus();
+    typePrefix(input, "/", rest);
+    const commands = screen.getByRole("group", { name: "Commands" });
+    expect(within(commands).getByRole("option")).toHaveTextContent("/new");
+    const group = await screen.findByRole("group", { name: "Skills" });
+    const [first, second] = within(group).getAllByRole("option");
+    expect(first).toHaveTextContent("Weekly");
+    expect(second).toHaveTextContent("Review");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    // Scrolling the active row into view can move a different row under a stationary mouse.
+    fireEvent.mouseEnter(within(commands).getByRole("option"));
+    expect(second).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(first).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenLastCalledWith({ id: "x", name: "Weekly" });
+    expect(input).toHaveValue(rest);
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    typePrefix(input, "、vIe", rest);
+    expect(screen.queryByRole("status")).toBeNull(); // Cached skills are refreshing.
+    const review = screen.getByRole("option", { name: /Review/ });
+    expect(review).toBeEnabled();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(fireEvent.pointerDown(review, { pointerType: "touch" })).toBe(false);
+    expect(fireEvent.mouseDown(review)).toBe(false);
+    fireEvent.click(review);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue(rest);
+    expect(onSelect).toHaveBeenLastCalledWith({ id: "y", name: "Review" });
+    typePrefix(input, "/updates", rest); // Description is not a match.
+    await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onNewTopic).not.toHaveBeenCalled();
+  });
+
+  it("filters live during IME input, leaves candidate keys alone and requires a fresh Enter to send", async () => {
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof listAssistantSkills>>>();
+    vi.mocked(listAssistantSkills).mockReturnValue(pending.promise);
+    const onSelect = vi.fn();
+    const { onSend, onNewTopic } = renderComposer({ draft: "", locale: "zh-CN", skills: { assistantId: "a1", onSelect } });
+    const input = screen.getByPlaceholderText("输入消息，按 / 打开菜单");
+    typePrefix(input, "/翻译");
+    expect(screen.getByRole("status")).toHaveTextContent("正在加载…");
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+    expect(input).toHaveValue("/翻译");
+    pending.resolve([
+      { id: "x", name: "翻译中文", enabled: false, description: "中文" },
+      { id: "y", name: "翻译英文", enabled: false, description: "英文" },
+    ]);
+    await screen.findByRole("group", { name: "技能" });
+    fireEvent.compositionStart(input);
+    for (const key of ["ArrowDown", "Enter", "Escape"]) {
+      expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+    }
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("翻译中文");
+    fireEvent.input(input, { target: { value: "/翻译ying" }, inputType: "insertCompositionText", isComposing: true });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.input(input, { target: { value: "/翻译英" }, inputType: "insertCompositionText", isComposing: true });
+    expect(screen.getByRole("option")).toHaveTextContent("翻译英文");
+    fireEvent.compositionEnd(input, { data: "英" });
+    fireEvent.input(input, { inputType: "insertFromComposition", target: { value: "/翻译英文" } });
+    expect(screen.getByRole("option")).toHaveTextContent("翻译英文");
+    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({ id: "y", name: "翻译英文" });
+    expect(input).toHaveValue("");
+    expect(fireEvent.keyDown(input, { key: "Enter", repeat: true })).toBe(false);
+    expect(onNewTopic).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { caret: 1, rest: "" },
+    { caret: 1, rest: "请处理这段文字" },
+    { caret: 3, rest: "请处理这段文字" },
+    { caret: 6, rest: "请处理这段文字" },
+  ])("keeps the query with the IME caret at $caret in /fj yi before '$rest'", async ({ caret, rest }) => {
+    vi.mocked(listAssistantSkills).mockResolvedValue([
+      { id: "y", name: "翻译", enabled: false, description: "Translate" },
+    ]);
+    const onSelect = vi.fn();
+    const { onSend } = renderComposer({ draft: rest, skills: { assistantId: "a1", onSelect } });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    typePrefix(input, "/", rest);
+    fireEvent.compositionStart(input);
+    for (const prefix of ["/f", "/fj", "/fj y", "/fj yi"]) {
+      const position = Math.min(caret, prefix.length);
+      fireEvent.input(input, {
+        target: { value: prefix + rest, selectionStart: position, selectionEnd: position },
+        inputType: "insertCompositionText", isComposing: true,
+      });
+    }
+    fireEvent.input(input, {
+      target: { value: "/翻译" + rest, selectionStart: 3, selectionEnd: 3 },
+      inputType: "insertCompositionText", isComposing: true,
+    });
+    fireEvent.compositionEnd(input, { data: "翻译" });
+    fireEvent.click(await screen.findByRole("option", { name: "翻译" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({ id: "y", name: "翻译" });
+    expect(input).toHaveValue(rest);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps a query through IME spaces and sends after a tap even without compositionend", async () => {
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof listAssistantSkills>>>();
+    vi.mocked(listAssistantSkills).mockReturnValue(pending.promise);
+    const onSelect = vi.fn();
+    const { onSend } = renderComposer({ draft: "", skills: { assistantId: "a1", onSelect } });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    typePrefix(input, "/");
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: "/fan" }, inputType: "insertCompositionText", isComposing: true });
+    pending.resolve([{ id: "y", name: "翻译", enabled: false, description: "Translate" }]);
+    await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    fireEvent.input(input, { target: { value: "/fan yi" }, inputType: "insertCompositionText", isComposing: true });
+    expect(input).toHaveValue("/fan yi");
+    fireEvent.input(input, { target: { value: "/翻译" }, inputType: "insertCompositionText", isComposing: true });
+    fireEvent.click(screen.getByRole("option", { name: "翻译" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({ id: "y", name: "翻译" });
+    expect(input).toHaveValue("");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it("sends the replacement text instead of running /new when IME input replaces the trigger", () => {
+    const { onSend, onNewTopic } = renderComposer({ draft: "" });
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    typePrefix(input, "/");
+    expect(screen.getByRole("option")).toHaveTextContent("/new");
+    input.select();
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: "你" }, inputType: "insertCompositionText", isComposing: true });
+    fireEvent.compositionEnd(input, { data: "你" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onNewTopic).not.toHaveBeenCalled();
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(input).toHaveValue("你");
+  });
+
+  it("closes the menu when IME input moves into the text after the query", async () => {
+    const rest = "Review notes";
+    // A stale tail length would treat the initial R as the query and keep Review selectable.
+    vi.mocked(listAssistantSkills).mockResolvedValue([
+      { id: "y", name: "Review", enabled: false, description: "Check the report" },
+    ]);
+    renderComposer({ draft: rest, skills: { assistantId: "a1", onSelect: vi.fn() } });
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    typePrefix(input, "/", rest);
+    expect(await screen.findByRole("option", { name: "Review" })).toBeVisible();
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: "/Review notesn" }, inputType: "insertCompositionText", isComposing: true });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input).toHaveValue("/Review notesn");
+  });
+
+  it("removes /new from the old draft before navigating, with no compression command on an empty topic", () => {
+    const onNewTopic = vi.fn(() => useComposerStore.getState().drafts["topic:test"]);
+    const { onSend } = renderComposer({ draft: "", onNewTopic });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    typePrefix(input, "/");
+    expect(screen.getByRole("option")).toHaveTextContent("/new");
+    fireEvent.input(input, { inputType: "insertText", target: { value: "/new" } });
+    expect(onNewTopic).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onNewTopic).toHaveLastReturnedWith("");
+    expect(localStorage.getItem("pika.draft:topic:test")).toBeNull();
+    expect(input).toHaveValue("");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(listAssistantSkills).not.toHaveBeenCalled();
+  });
+
+  it("replaces the toolbar button with /compact and removes just the prefix before opening confirmation", () => {
+    const onCompress = vi.fn(() => useComposerStore.getState().drafts["topic:test"]);
+    const { onSend } = renderComposer({ draft: "keep this", onCompress });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    expect(screen.queryByRole("button", { name: "Compress context" })).toBeNull();
+    typePrefix(input, "、compact", "keep this");
+    expect(onCompress).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("option", { name: "/compact", description: "Compress context" }));
+    expect(onCompress).toHaveLastReturnedWith("keep this");
+    expect(input).toHaveValue("keep this");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "This assistant uses a fixed number of recent messages instead of a summary."])(
+    "does not send or execute when only disabled /compact matches (hint: %s)", (compressHint) => {
+      const onCompress = vi.fn();
+      const { onNewTopic, onSend } = renderComposer({ draft: "", onCompress, compressDisabled: true, compressHint });
+      const input = screen.getByRole("textbox", { name: "Message" });
+      typePrefix(input, "/compact");
+      const command = screen.getByRole("option");
+      expect(command).toBeDisabled();
+      expect(command).toHaveTextContent(compressHint ?? "Compress context");
+      fireEvent.click(command);
+      expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+      expect(input).toHaveValue("/compact");
+      expect(onCompress).not.toHaveBeenCalled();
+      expect(onNewTopic).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    },
+  );
 
   it("drills into MCP servers and tools, filters 35 tools without submitting, toggles concrete names and handles stale revisions", async () => {
     const tools = Array.from({ length: 35 }, (_, n) => ({
@@ -826,8 +1135,12 @@ describe("Composer image mode", () => {
     // Staged chips are hidden, not dropped: switching back restores them.
     expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
 
-    // Paste no longer stages files in image mode.
     const textarea = screen.getByRole("textbox", { name: "Message" });
+    typePrefix(textarea, "/");
+    expect(screen.getByRole("option", { name: /\/new/ })).toBeEnabled();
+    expect(screen.queryByRole("group", { name: "Skills" })).toBeNull();
+
+    // Paste no longer stages files in image mode.
     fireEvent.paste(textarea, {
       clipboardData: { files: [new File(["x"], "pasted.png", { type: "image/png" })] },
     });
@@ -1193,30 +1506,6 @@ describe("Composer attachments", () => {
 
     expect(
       screen.getByRole("button", { name: "Attach files" }),
-    ).toBeDisabled();
-  });
-
-  it("omits compression button when onCompress is not provided", () => {
-    renderComposer();
-    expect(
-      screen.queryByRole("button", { name: "Compress context" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders compression button and triggers onCompress", () => {
-    const onCompress = vi.fn();
-    renderComposer({ onCompress });
-
-    const btn = screen.getByRole("button", { name: "Compress context" });
-    expect(btn).toBeEnabled();
-    fireEvent.click(btn);
-    expect(onCompress).toHaveBeenCalledTimes(1);
-  });
-
-  it("disables compression button when compressDisabled is true", () => {
-    renderComposer({ onCompress: vi.fn(), compressDisabled: true });
-    expect(
-      screen.getByRole("button", { name: "Compress context" }),
     ).toBeDisabled();
   });
 

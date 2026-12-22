@@ -43,6 +43,7 @@ function row(overrides: Partial<ChatMessageRow>): ChatMessageRow {
     providerConfigId: null,
     modelId: null,
     localModelId: null,
+    skillId: null,
     reasoningMs: null,
     usage: null,
     finishReason: null,
