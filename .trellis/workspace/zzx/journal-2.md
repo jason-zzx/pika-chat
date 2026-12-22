@@ -74,3 +74,26 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 80: 聊天输入框斜杠命令与按消息版本保存技能选择
+<!-- trellis-session: v=2 fp=28c8195c841d1748 -->
+
+**Date**: 2026-12-22
+**Task**: 聊天输入框斜杠命令与按消息版本保存技能选择
+**Branch**: `dev-v1.3`
+
+### Summary
+
+新增 /new、/compact 和本轮单选技能，工具菜单只管理自动使用。按消息版本保存技能 ID，重新生成可沿用或覆盖。修复 Rime 组字时光标停在起点导致菜单消失的问题，用户实测通过。精简后相关回归测试、类型检查和 ESLint 通过；触屏已模拟验证，未做真机验收。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3382292` | feat(chat): add slash commands and remember skill selections per message version |
+| `7aa956e` | docs(trellis): document slash commands and per-version skill selection |
+
+### Status
+
+[OK] **Completed**
