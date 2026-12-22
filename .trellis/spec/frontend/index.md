@@ -65,7 +65,7 @@ Handlers it calls.
 | Guide | Description |
 |-------|-------------|
 | [Directory Structure](./directory-structure.md) | Where components, hooks, and stores go |
-| [Component Guidelines](./component-guidelines.md) | Server/client boundary, composition, responsive layout, cursor affordance, modal backdrop stacking, sidebar topic rows (overlay actions, long press, full-title tooltip), share selection rows (stable `MessageRow` tree), SVG click-target guard |
+| [Component Guidelines](./component-guidelines.md) | Server/client boundary, composition, responsive layout, cursor affordance, modal backdrop stacking, sidebar topic rows (overlay actions, long press, full-title tooltip), sidebar assistant switcher (name and menu as one card), share selection rows (stable `MessageRow` tree), SVG click-target guard |
 | [Assistant Memory & Knowledge](../backend/assistant-memory.md) | Composer switches, account-scoped caches, memory and document management, grouped source cards and exact-version navigation |
 | [Remote MCP Tools](../backend/mcp-client.md) | Server editor and credential reuse, assistant tool selection, account-scoped caches, per-call approvals and private call previews |
 | [Chat Scroll Behavior](./chat-scroll-behavior.md) | Message-list pin/reserve auto-scroll contracts |

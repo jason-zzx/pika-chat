@@ -635,6 +635,45 @@ Reference: `TopicRow` in `assistant/AssistantTree.tsx`, landed in
   `SharedTooltip`. Every interactive item in the collapsed left sidebar
   carries a tooltip (`side="right"`).
 
+### Sidebar assistant switcher (name and menu as one card)
+
+Reference: `PaneHeader` in `assistant/AssistantTree.tsx`. With at least one
+other assistant, the name in the pane header is a `DropdownMenuTrigger`; open,
+the name and the menu read as a single card growing out of the header.
+
+- **Surface**: sidebar tokens (`bg-sidebar-accent`, item highlight
+  `focus:bg-sidebar-foreground/7`), not the `bg-popover` default. `--popover`
+  is near-white / near-black in every preset and looks foreign attached to the
+  tinted sidebar. Detached sidebar menus (topic "...", user menu) keep popover.
+- **Seam**: `sideOffset={0}`, and each half clips its own ring and shadow at the
+  shared edge: `[clip-path:inset(-2px_-2px_0)]` on the open trigger,
+  `[clip-path:inset(0_-1rem_-1rem)]` on the popup. Without it the two rings draw
+  a line between them. The trigger takes no shadow, or its cut-off edge shows
+  as a step. `animate-none!` on the popup, since the default zoom detaches it
+  from the name.
+- **Translucency**: only the popup is translucent, and it starts opaque at the
+  seam (`from-sidebar-accent to-sidebar-accent/40 to-[1.25rem]`). The trigger
+  has flat sidebar behind it and the popup has the search box, so making both
+  translucent gives them different colors where they meet. `/40` with
+  `backdrop-blur-sm` is tuned: at `/70` with `blur-md` the effect is invisible
+  over the sidebar's thin text, and at 5-6px of blur that text turns into smudges.
+- **Alignment**: trigger `px-3` equals popup `p-1` plus item `px-2`, so icons
+  and names share a column. Change them together. The trigger's negative margins
+  (`-my-1 -mr-1 -ml-2`) give the card its padding without growing the header row,
+  which would push the whole sidebar down.
+- **Title width**: `max-w-max flex-1`, so the chevron follows the name and long
+  names still truncate. Without `flex-1`, a long plain title (single assistant)
+  would wrap under the back button, because the row is `flex-wrap`.
+- **Height**: capped at `min(var(--available-height),21.5rem)`, which leaves a
+  partly visible last row at both row heights as the scroll hint.
+- **Icon rail**: the name is hidden, so the menu is a detached `w-56` popup with
+  its own offset, full rounding and the default animation.
+
+Check visual changes here in several presets, light and dark; the neutral
+default hides surface mismatches. For the blur, screenshot with GPU compositing:
+`chrome-headless-shell` composites in software and leaves unblurred text showing
+through near the popup's bottom and right edges.
+
 ## Collapsible sidebar group labels
 
 Sidebar sections whose content hides behind a click on the group label
