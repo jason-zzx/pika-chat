@@ -1,21 +1,23 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, assert, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
+import { GET as getApproval, POST as decideApproval } from "@/app/api/chat/generations/[id]/approvals/[approvalId]/route";
+import { GET as active } from "@/app/api/chat/generations/route";
 import { GET as resume } from "@/app/api/chat/generations/[id]/stream/route";
 import { POST as post } from "@/app/api/chat/route";
 import { replayModelMessages } from "@/lib/ai/model-messages";
 import { FORCED_STEP_DIRECTIVE } from "@/lib/ai/search/tool";
 import { newId } from "@/lib/id";
-import { isExtensionPart, mcpCallCardSchema } from "@/lib/schemas/extension-tools";
+import { isExtensionPart, mcpCallCardSchema, mcpCallProgressSchema } from "@/lib/schemas/extension-tools";
 import { buildShareMessages } from "@/lib/share/content";
-import { authPost, cookiesFrom, jsonRequest, userCredentials } from "@/server/auth/auth-test-helpers";
+import { authPost, cookiesFrom, jsonRequest, otherAdminCredentials, userCredentials } from "@/server/auth/auth-test-helpers";
 import { getDb } from "@/server/db/client";
-import { mcpServers } from "@/server/db/schema";
+import { mcpServers, providerConfigs } from "@/server/db/schema";
 import { uploadFile } from "@/server/files/file.service";
 import { logger } from "@/server/logger";
 import { updateAssistant } from "@/server/services/assistant.service";
 import { transcriptForSummary } from "@/server/services/compression.service";
-import type { GenerationRow } from "@/server/services/generation.service";
+import { checkpointGeneration, type GenerationRow } from "@/server/services/generation.service";
 import { searchHistory } from "@/server/services/history-search.service";
 import { addKnowledge, removeKnowledge } from "@/server/services/knowledge.service";
 import { finishMcpOAuth, receiveMcpOAuth, startMcpOAuth } from "@/server/services/mcp-oauth.service";
@@ -30,6 +32,8 @@ import {
 } from "@/test-utils/generation-harness";
 import { call, mcpTool, search, startMcpServer } from "@/test-utils/mcp-harness";
 import { startOAuthServer } from "@/test-utils/mcp-oauth-harness";
+import { getLiveGeneration, type LiveGeneration } from "./generation-registry";
+import type { ChatChunk } from "./generation-stream";
 import { checkpointContentOf, ensureGenerationRunning, stopGenerationById, subscribeToGeneration } from "./generation-runner";
 import { prepareRegenerateTurn, prepareSendTurn } from "./generation-turn";
 
@@ -60,8 +64,31 @@ afterEach(async () => {
 });
 afterAll(() => { provider.close(); remote.close(); second.close(); });
 
+let cookie: string;
+async function signIn(body = userCredentials) {
+  return cookiesFrom(await authPost(jsonRequest("/api/auth/sign-in/email", { body })));
+}
+
+function approval(id: string, approvalId: string, body?: unknown, session = cookie) {
+  const request = jsonRequest(`/api/chat/generations/${id}/approvals/${approvalId}`, { body, cookie: session });
+  return (body ? decideApproval : getApproval)(request, { params: Promise.resolve({ id, approvalId }) });
+}
+
+async function approve(id: string, approvalId: string) {
+  expect((await approval(id, approvalId)).status).toBe(200);
+  expect((await approval(id, approvalId, { decision: "approve" })).status).toBe(204);
+}
+
+function waiting(live: LiveGeneration) {
+  return live.state.message.parts.filter(isExtensionPart).flatMap((part) => {
+    const output = mcpCallProgressSchema.safeParse(part.output).data;
+    return output?.status === "awaiting-approval" ? [{ ...output, toolCallId: part.toolCallId }] : [];
+  });
+}
+
 async function setup(tools = [mcpTool("get_issue", true), mcpTool("create_issue", false), mcpTool("change_issue")]) {
   const { actor, otherActor, assistantId, topicId } = await seedChat(provider.baseUrl);
+  cookie = await signIn();
   await renameTopic(topicId, { title: "Reports" }, actor);
   const options = { defaultTopicTitle: "New topic", actorRole: actor.role, locale: "en" };
   remote.pages = [[...tools, mcpTool("disabled_issue", true)]];
@@ -114,14 +141,315 @@ function captureFailures() {
 async function finish(turn: GenerationRow, status = "completed") {
   const live = await ensureGenerationRunning(turn.id);
   assert(live);
-  const chunks = await drainStream(subscribeToGeneration(live).getReader());
+  // Exercise the same live card and owner-only endpoints as a real user. The
+  // SDK must never require this for a read or a previously revoked grant.
+  const chunks: ChatChunk[] = [];
+  for await (const chunk of subscribeToGeneration(live)) {
+    chunks.push(chunk);
+    if (chunk.type !== "tool-output-available" || status === "stopped") continue;
+    const output = mcpCallProgressSchema.safeParse(chunk.output).data;
+    if (output?.status === "awaiting-approval") await approve(turn.id, output.approvalId);
+  }
   expect(await generationRow(turn.id)).toMatchObject({ status, input: null });
   return chunks;
 }
 
+async function startWaiting(turn: GenerationRow, count = 1) {
+  const live = await ensureGenerationRunning(turn.id);
+  assert(live);
+  await waitFor(() => waiting(live).length === count);
+  return live;
+}
+
+it("waits offline before connecting, serves complete arguments to the owner only and dispatches exactly the chosen parallel call", async () => {
+  const { actor, assistantId, topicId, send, history } = await setup();
+  const other = await signIn(otherAdminCredentials);
+  const large = { title: "汉".repeat(3000) + "PRIVATE-tail", nested: [{ choice: 2, allow: false }] };
+  provider.steps = [[search("issue")], [create, call(create.name, large)]];
+  const log = captureFailures();
+  const info = vi.spyOn(logger, "info");
+  const turn = await send();
+  const live = await startWaiting(turn, 2);
+  const [first, second] = waiting(live);
+  assert(first && second && turn.assistantMessageId);
+  expect(first.toolCallId).not.toBe(second.toolCallId);
+  expect(first.approvalId).not.toBe(second.approvalId);
+  expect(remote.requests).toEqual([]);
+  const activeList = async (session = cookie) => (await active(jsonRequest("/api/chat/generations?active=true", { cookie: session }))).json();
+  const summary = await activeList();
+  expect(summary.generations).toMatchObject([{ id: turn.id, pendingApprovalIds: [first.approvalId, second.approvalId] }]);
+  expect(await activeList(other)).toEqual({ generations: [] });
+  expect(JSON.stringify(summary)).not.toMatch(/GitHub|create_issue|privateProject|PRIVATE-tail/);
+  await expect(send("busy")).rejects.toMatchObject({ status: 409, messageKey: "generation.topicBusy" });
+
+  const deadline = live.approvals.get(second.approvalId)?.expiresAt;
+  const leaving = await resume(jsonRequest(`/api/chat/generations/${turn.id}/stream`, { cookie }), { params: Promise.resolve({ id: turn.id }) });
+  await leaving.body?.cancel();
+  await waitFor(() => live.subscribers.size === 0);
+  const checkpoint = checkpointContentOf(live.state, true);
+  await checkpointGeneration({ topicId, messageId: turn.assistantMessageId, ...checkpoint });
+  const saved = await history();
+  expect(saved.at(-1)?.parts.filter(isExtensionPart).slice(-2)).toMatchObject([
+    { output: { status: "awaiting-approval", approvalId: first.approvalId } },
+    { output: { status: "awaiting-approval", approvalId: second.approvalId } },
+  ]);
+  expect(live.approvals.get(second.approvalId)?.expiresAt).toBe(deadline);
+  const drain = drainStream(subscribeToGeneration(live, { reconnect: true }).getReader());
+  for (const body of [undefined, { decision: "approve" }]) {
+    expect((await approval(turn.id, second.approvalId, body, other)).status).toBe(404);
+    expect((await approval(turn.id, second.approvalId, body, "")).status).toBe(401);
+  }
+  expect((await approval(turn.id, second.approvalId, { decision: "approve", arguments: args })).status).toBe(400);
+  const detail = await approval(turn.id, second.approvalId);
+  expect(detail.headers.get("cache-control")).toBe("private, no-store");
+  expect(await detail.json()).toEqual({ arguments: large });
+  expect(await (await approval(turn.id, first.approvalId)).json()).toMatchObject({ arguments: args });
+  expect((await approval(turn.id, first.approvalId, { decision: "reject" })).status).toBe(204);
+  expect((await activeList()).generations).toMatchObject([{ pendingApprovalIds: [second.approvalId] }]);
+  expect(remote.requests).toEqual([]);
+  await approve(turn.id, second.approvalId);
+  const chunks = await drain;
+  expect(chunks[0]?.type).toBe("start");
+  expect(chunks.filter((chunk) => chunk.type === "tool-output-available" && chunk.toolCallId === second.toolCallId)).toMatchObject([
+    { output: { status: "awaiting-approval", approvalId: second.approvalId } },
+    { output: { status: "executing" } },
+    { output: { status: "success", arguments: { truncated: true } } },
+  ]);
+  expect(remote.calls).toEqual([{ name: "create_issue", arguments: large }]);
+  expect(results(2).join()).toMatch(/rejected.*Do not retry, even with different arguments/);
+  expect(results(2).join()).not.toMatch(/approvalId|awaiting-approval|executing/);
+  const messages = await history();
+  expect(messages.at(-1)?.parts.filter(isExtensionPart).slice(-2)).toMatchObject([
+    { toolCallId: first.toolCallId, output: { status: "not-executed", reason: "rejected" } },
+    { toolCallId: second.toolCallId, output: { status: "success", arguments: { truncated: true } } },
+  ]);
+  expect(JSON.stringify([chunks, saved, messages, info.mock.calls, log.calls, await replayModelMessages(saved),
+    transcriptForSummary(saved), buildShareMessages(saved, { includeAttachments: true })])).not.toMatch(/PRIVATE-tail|privateProject|privateTitle/);
+  expect(searchHistory({ assistantId, topicId, historyMessageIds: [turn.assistantMessageId] }, actor, { query: "PRIVATE-tail" })).toEqual([]);
+  expect(await activeList()).toEqual({ generations: [] });
+});
+
+it("keeps parallel approvals bound to their own tool even if the provider repeats an ID within a step", async () => {
+  const { send, history } = await setup();
+  await getDb().update(providerConfigs).set({ apiFormat: "claude" }).where(eq(providerConfigs.id, model.providerConfigId));
+  provider.steps = [[search("issue")], [
+    { ...create, id: "repeated" },
+    { ...call("mcp_github_change_issue", { id: 21 }), id: "repeated" },
+  ]];
+  const turn = await send();
+  const live = await startWaiting(turn, 2);
+  const [first, second] = waiting(live);
+  assert(first && second);
+  expect(first.toolCallId).not.toBe(second.toolCallId);
+  expect(live.state.message.parts.filter(isExtensionPart).slice(-2)).toMatchObject([
+    { input: { toolName: "create_issue" } }, { input: { toolName: "change_issue" } },
+  ]);
+  expect(await (await approval(turn.id, first.approvalId)).json()).toMatchObject({ arguments: args });
+  expect(await (await approval(turn.id, second.approvalId)).json()).toMatchObject({ arguments: { id: 21 } });
+  await approve(turn.id, second.approvalId);
+  expect((await approval(turn.id, first.approvalId, { decision: "reject" })).status).toBe(204);
+  await live.settled;
+  expect(remote.calls).toEqual([{ name: "change_issue", arguments: { id: 21 } }]);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart).slice(-2)).toMatchObject([
+    { toolCallId: first.toolCallId, output: { status: "not-executed", reason: "rejected" } },
+    { toolCallId: second.toolCallId, output: { status: "success" } },
+  ]);
+});
+
+it("requires a fresh decision for repeated provider IDs across steps and keeps the read session until turn end", async () => {
+  const { send, history } = await setup();
+  const closed = remote.closedSessions;
+  provider.steps = [[search("issue")], [read], [create], [call("mcp_github_change_issue", { id: 21 })]];
+  const turn = await send();
+  const live = await startWaiting(turn);
+  const [first] = waiting(live);
+  assert(first);
+  expect(remote.calls.map(({ name }) => name)).toEqual(["get_issue"]);
+  expect(remote.closedSessions).toBe(closed);
+  // Advance both the application clock and the SDK performance clock: only
+  // the total turn time should include the approval wait.
+  const now = Date.now;
+  const monotonic = performance.now.bind(performance);
+  vi.spyOn(Date, "now").mockImplementation(() => now() + 70_000);
+  vi.spyOn(performance, "now").mockImplementation(() => monotonic() + 70_000);
+  await approve(turn.id, first.approvalId);
+  const next = await waitFor(() => waiting(live).find(({ approvalId }) => approvalId !== first.approvalId));
+  expect(next.toolCallId).not.toBe(first.toolCallId);
+  expect((await approval(turn.id, first.approvalId, { decision: "approve" })).status).toBe(404);
+  expect(remote.calls.map(({ name }) => name)).toEqual(["get_issue", "create_issue"]);
+  expect(remote.closedSessions).toBe(closed);
+  await approve(turn.id, next.approvalId);
+  await live.settled;
+  expect(remote.calls.map(({ name }) => name)).toEqual(["get_issue", "create_issue", "change_issue"]);
+  expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
+  expect(remote.requests.filter(({ method }) => method === "tools/call").map(({ headers }) => headers["mcp-session-id"]))
+    .toEqual(["session", "session", "session"]);
+  expect(remote.closedSessions).toBe(closed + 1);
+  const answer = (await history()).at(-1);
+  expect(answer?.metadata?.usage?.durationMs).toBeGreaterThanOrEqual(70_000);
+  expect(answer?.metadata?.usage?.outputMs).toBeLessThan(70_000);
+  const output = mcpCallCardSchema.parse(answer?.parts.filter(isExtensionPart).at(-2)?.output);
+  assert("durationMs" in output);
+  expect(output.durationMs).toBeLessThan(70_000);
+});
+
+it("does not refresh or retry a write when the shared OAuth session expires while awaiting approval", async () => {
+  const context = await setup();
+  const { oauth } = await useOAuth(context, 60);
+  provider.steps = [[search("issue")], [read], [create]];
+  const turn = await context.send();
+  const live = await startWaiting(turn);
+  const [pending] = waiting(live);
+  assert(pending);
+  expect(remote.calls.map(({ name }) => name)).toEqual(["get_issue"]);
+  const now = Date.now;
+  vi.spyOn(Date, "now").mockImplementation(() => now() + 70_000);
+  remote.callStatus = 401;
+  await approve(turn.id, pending.approvalId);
+  await live.settled;
+  expect(remote.calls.map(({ name }) => name)).toEqual(["get_issue", "create_issue"]);
+  expect(remote.requests.filter(({ method }) => method === "initialize")).toHaveLength(1);
+  expect(oauth.refreshes).toHaveLength(0);
+  expect(results(3).at(-1)).toContain('"httpStatus":401');
+
+  // A later explicit turn can use the normal lazy refresh path.
+  remote.callStatus = 0;
+  provider.reset();
+  provider.steps = [[search("issue")], [read]];
+  await finish(await context.send("Read issue 21."));
+  expect(oauth.refreshes).toHaveLength(1);
+  expect(remote.requests.filter(({ method }) => method === "tools/call").map(({ headers }) => headers.authorization))
+    .toEqual(["Bearer PRIVATE-access-1", "Bearer PRIVATE-access-1", "Bearer PRIVATE-access-2"]);
+});
+
+it("atomically consumes exactly one of two opposite owner decisions", async () => {
+  const { send, history } = await setup();
+  const device = await signIn();
+  provider.steps = write();
+  const turn = await send();
+  const live = await startWaiting(turn);
+  const [pending] = waiting(live);
+  assert(pending);
+  const { approvalId } = pending;
+  const answers = await Promise.all([
+    approval(turn.id, approvalId, { decision: "approve" }),
+    approval(turn.id, approvalId, { decision: "reject" }, device),
+  ]);
+  expect(answers.map(({ status }) => status).sort()).toEqual([204, 404]);
+  await live.settled;
+  const approved = answers[0].status === 204;
+  expect(remote.calls).toEqual(approved ? [{ name: "create_issue", arguments: args }] : []);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart).at(-1)?.output).toMatchObject(
+    approved ? { status: "success" } : { status: "not-executed", reason: "rejected" });
+  expect((await approval(turn.id, approvalId)).status).toBe(404);
+  expect((await approval(turn.id, approvalId, { decision: "approve" })).status).toBe(404);
+});
+
+it("blocks a grant revoked and recreated while waiting, before any connection or tool call", async () => {
+  const { send, select } = await setup();
+  provider.steps = write();
+  const turn = await send();
+  const live = await startWaiting(turn);
+  const [pending] = waiting(live);
+  assert(pending);
+  select([]);
+  select(["create_issue"]);
+  await approve(turn.id, pending.approvalId);
+  await live.settled;
+  expect(remote.requests).toEqual([]);
+  expect(results(2).at(-1)).toContain("not-executed");
+});
+
+it("enforces the original 10-minute deadline even when a late decision races a delayed timer", async () => {
+  const { send, history } = await setup();
+  provider.steps = write();
+  const turn = await send();
+  const live = await startWaiting(turn);
+  const [pending] = waiting(live);
+  assert(pending);
+  const expiresAt = live.approvals.get(pending.approvalId)?.expiresAt;
+  assert(expiresAt);
+  expect(expiresAt - Date.now()).toBeLessThanOrEqual(600_000);
+  vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+  expect((await approval(turn.id, pending.approvalId, { decision: "approve" })).status).toBe(404);
+  await live.settled;
+  expect(remote.requests).toEqual([]);
+  expect(live.approvals.size).toBe(0);
+  expect(results(2).at(-1)).toMatch(/timeout.*No response/);
+  expect(results(2).at(-1)).not.toMatch(/reject/i);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart).at(-1)?.output)
+    .toEqual({ status: "not-executed", reason: "timeout" });
+  expect((await generationRow(turn.id))?.status).toBe("completed");
+});
+
+it("publishes a definitive not-executed card for every pending call before abort and persists the same result", async () => {
+  const { actor, send, history } = await setup();
+  provider.steps = [[search("issue")], [create, create]];
+  const turn = await send();
+  const live = await startWaiting(turn, 2);
+  const pending = waiting(live);
+  const drain = drainStream(subscribeToGeneration(live).getReader());
+  await stopGenerationById(turn.id, actor);
+  const chunks = await drain;
+  expect(chunks.at(-1)?.type).toBe("abort");
+  expect(remote.requests).toEqual([]);
+  expect(live.approvals.size).toBe(0);
+  for (const { toolCallId, approvalId } of pending) {
+    expect(chunks.filter((chunk) => chunk.type === "tool-output-available" && chunk.toolCallId === toolCallId)).toMatchObject([
+      { output: { status: "awaiting-approval", approvalId } },
+      { output: { status: "not-executed" } },
+    ]);
+    expect((await approval(turn.id, approvalId, { decision: "approve" })).status).toBe(404);
+  }
+  const answer = (await history()).at(-1);
+  expect(answer?.metadata?.outcome).toBe("stopped");
+  expect(answer?.parts.filter(isExtensionPart).slice(-2).map((part) => part.output)).toEqual([
+    { status: "not-executed" }, { status: "not-executed" },
+  ]);
+});
+
+it("only marks the pending sibling not executed when stopped immediately after approval on a shared session", async () => {
+  const { actor, send, history } = await setup();
+  provider.steps = [[search("issue")], [read], [create, create]];
+  const turn = await send();
+  const live = await startWaiting(turn, 2);
+  const [approved, pending] = waiting(live);
+  assert(approved && pending);
+  const drain = drainStream(subscribeToGeneration(live).getReader());
+  await approve(turn.id, approved.approvalId);
+  await stopGenerationById(turn.id, actor);
+  const chunks = await drain;
+  expect(chunks.at(-1)?.type).toBe("abort");
+  expect(chunks.filter((chunk) => chunk.type === "tool-output-available" &&
+    mcpCallCardSchema.safeParse(chunk.output).data?.status === "not-executed")).toMatchObject([{ toolCallId: pending.toolCallId }]);
+  // Stop may arrive before the SDK delivers the approved call's executing
+  // chunk. Either progress state must render as interrupted, never as safe to retry.
+  const answer = (await history()).at(-1);
+  expect(answer?.metadata?.outcome).toBe("stopped");
+  expect(answer?.parts.filter(isExtensionPart).slice(-2)).toMatchObject([
+    { toolCallId: approved.toolCallId, output: { status: expect.stringMatching(/^(awaiting-approval|executing)$/) } },
+    { toolCallId: pending.toolCallId, output: { status: "not-executed" } },
+  ]);
+});
+
+it("does not infer non-execution from an approved call interrupted during initialization", async () => {
+  const { actor, send, history } = await setup();
+  provider.steps = write();
+  const turn = await send();
+  remote.onInitialize = () => stopGenerationById(turn.id, actor);
+  const live = await startWaiting(turn);
+  const [pending] = waiting(live);
+  assert(pending);
+  await approve(turn.id, pending.approvalId);
+  await live.settled;
+  expect(remote.calls).toEqual([]);
+  const answer = (await history()).at(-1);
+  expect(answer?.metadata?.outcome).toBe("stopped");
+  expect(answer?.parts.filter(isExtensionPart).at(-1)?.output).toEqual({ status: "executing" });
+});
+
 it("runs one write through duplicate POST, live resume and terminal replay; keeps previews private on reload, deletion and version changes", async () => {
   const { actor, otherActor, assistantId, topicId, server, history, regenerate, send } = await setup();
-  const cookie = cookiesFrom(await authPost(jsonRequest("/api/auth/sign-in/email", { body: userCredentials })));
   const body = { ...model, assistantId, topicId, requestId: newId(), message: message("Create an issue.") };
   const sendPost = () => post(jsonRequest("/api/chat", { body, cookie }));
   const log = vi.spyOn(logger, "info");
@@ -134,6 +462,9 @@ it("runs one write through duplicate POST, live resume and terminal replay; keep
   expect(online.status).toBe(200);
   const id = online.headers.get("x-pika-generation-id");
   assert(id);
+  const pending = await waitFor(() => getLiveGeneration(id)?.approvals.keys().next().value);
+  expect(remote.requests).toEqual([]);
+  await approve(id, pending);
   await waitFor(() => provider.holds.length);
   const live = await ensureGenerationRunning(id);
   assert(live);

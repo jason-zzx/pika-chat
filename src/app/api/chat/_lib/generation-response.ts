@@ -78,10 +78,10 @@ export async function respondWithGeneration(input: {
       }
       throw new AppError("INTERNAL", 503, "generation.notRunning");
     }
-    return sse(
+    return withHeartbeat(sse(
       subscribeToGeneration(live, { reconnect: input.mode === "resume", initiator: input.initiator }),
       headers,
-    );
+    ));
   }
 
   return settledResponse(row, input, headers);
@@ -146,4 +146,36 @@ export function sse(
     stream: stream as unknown as ReadableStream<never>,
     headers,
   });
+}
+
+// Keep idle POST and reconnect subscriptions open through long tool waits.
+// Frame comments *after* SDK encoding so they never become message parts.
+function withHeartbeat(response: Response): Response {
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  const comment = new TextEncoder().encode(": keep-alive\n\n");
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      // A single outstanding read, even across many heartbeats. Don't queue
+      // comments for a slow subscriber or keep a timer after EOF/cancellation.
+      const timer = setInterval(() => {
+        if ((controller.desiredSize ?? 0) > 0) controller.enqueue(comment);
+      }, 20_000);
+      timer.unref?.();
+      try {
+        const { done, value } = await reader.read();
+        if (cancelled) return;
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } finally {
+        clearInterval(timer);
+      }
+    },
+    cancel(reason) {
+      cancelled = true;
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, response);
 }

@@ -8,6 +8,7 @@ import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { mcpCandidates, mcpConnection, mcpGranted } from "@/server/services/mcp.service";
 import { errorLogFields } from "./diagnostics";
+import { requestMcpApproval } from "./mcp-approval";
 import { callMcpTool, connectMcp, mcpFailure } from "./mcp-client";
 import { mcpExtensions, type McpCandidate } from "./mcp-tools";
 import type { ToolBudget } from "./tool-budget";
@@ -80,14 +81,43 @@ export function createMcpTurn(
     }
   }
 
-  async function execute(entry: McpCandidate, args: Record<string, unknown>, budget: ToolBudget, signal?: AbortSignal) {
-    const started = Date.now();
+  async function* execute(entry: McpCandidate, args: Record<string, unknown>, budget: ToolBudget, signal?: AbortSignal) {
+    let started = Date.now();
     const duration = () => Math.max(0, Date.now() - started);
     const dispatch = { sent: false };
+    const requiresApproval = entry.tool.annotations?.readOnlyHint !== true;
     let preview;
     let awaitingConnection = false;
     try {
-      if (!mcpGranted(assistantId, entry, actor)) return unavailable;
+      if (requiresApproval) {
+        // Even obtaining credentials (including an OAuth refresh) must wait for approval.
+        const approval = !signal?.aborted && mcpGranted(assistantId, entry, actor)
+          ? requestMcpApproval(generationId, args, signal) : undefined;
+        if (!approval) {
+          yield unavailable;
+          return;
+        }
+        yield { status: "awaiting-approval", generationId, approvalId: approval.approvalId, model: { status: "awaiting-approval" } };
+        const decision = await approval.decision;
+        if (decision === "reject" || decision === "timeout") {
+          const reason = decision === "reject" ? "rejected" : "timeout";
+          const guidance = decision === "reject"
+            ? "The user rejected this action. Do not retry, even with different arguments."
+            : "No response to the approval request. The action was not run. Do not retry.";
+          yield { status: "not-executed", reason, model: { status: "not-executed", reason, guidance } };
+          return;
+        }
+        if (decision !== "approve") {
+          yield unavailable;
+          return;
+        }
+        started = Date.now();
+        yield { status: "executing", model: { status: "executing" } };
+      }
+      if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) {
+        yield unavailable;
+        return;
+      }
       let pending = clients.get(entry.serverId);
       if (!pending) {
         pending = connect(entry.serverId, signal);
@@ -96,7 +126,10 @@ export function createMcpTurn(
       awaitingConnection = true;
       const client = await pending;
       awaitingConnection = false;
-      if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) return unavailable;
+      if (signal?.aborted || !mcpGranted(assistantId, entry, actor)) {
+        yield unavailable;
+        return;
+      }
       // The SDK stores x-mcp-header bindings per client; restore them without another tools/list.
       client.toolsFromDefinitions({ tools: [entry.tool] });
       preview = toolPreview(args);
@@ -104,13 +137,13 @@ export function createMcpTurn(
       const receipt = { durationMs: duration(), arguments: preview };
       const { data, unread } = businessData(result);
       const model = modelResult(data, unread, budget, !!result.isError);
-      if (result.isError) return { ...receipt, ...toolError, model };
-      return { ...receipt, status: "success", result: toolPreview(data), model };
+      yield result.isError ? { ...receipt, ...toolError, model }
+        : { ...receipt, status: "success", result: toolPreview(data), model };
     } catch (error) {
       // Do not throw: SDK exception handling bypasses toModelOutput. Only a
       // definite protocol/HTTP rejection rules out an unconfirmed write.
       const { rejected, codes } = mcpFailure(error);
-      const unconfirmed = dispatch.sent && !rejected && entry.tool.annotations?.readOnlyHint !== true;
+      const unconfirmed = dispatch.sent && !rejected && requiresApproval;
       const reauthorize = awaitingConnection && error instanceof AppError && error.code === "MCP_REAUTHORIZE";
       const failure = { status: unconfirmed ? "unknown" : "failed",
         reason: dispatch.sent ? "request" : reauthorize ? "reauthorize" : "connection", ...codes };
@@ -122,7 +155,7 @@ export function createMcpTurn(
           phase: dispatch.sent ? "request" : "pre-dispatch", status: failure.status, ...codes, ...errorLogFields(error),
         }, "MCP tool call failed");
       }
-      return {
+      yield {
         ...failure, durationMs, arguments: dispatch.sent ? preview : undefined,
         model: unconfirmed ? { ...failure, guidance: unknownGuidance }
           : reauthorize ? { ...failure, guidance: "Ask the user to reauthorize this server in Settings → MCP servers. Do not retry." } : failure,

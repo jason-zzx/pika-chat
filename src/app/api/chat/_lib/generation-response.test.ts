@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseJsonEventStream, uiMessageChunkSchema } from "ai";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ChatChunk } from "@/server/ai/generation-stream";
 import type { GenerationRow } from "@/server/services/generation.service";
 
 /**
@@ -85,6 +87,52 @@ beforeEach(() => {
 });
 
 describe("respondWithGeneration", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(["follow", "resume"] as const)("keeps idle %s streams alive past a minute with comments only", async (mode) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    findGenerationForActor.mockResolvedValue(generationRow({ status: "running" }));
+    ensureGenerationRunning.mockResolvedValue({});
+    const source = new TransformStream<ChatChunk, ChatChunk>();
+    subscribeToGeneration.mockReturnValue(source.readable);
+    const response = await respondWithGeneration({ generationId: "gen-1", actor, mode });
+    const text = response.text();
+    const writer = source.writable.getWriter();
+    await writer.write({ type: "start", messageId: "msg-1" });
+    await vi.advanceTimersByTimeAsync(81_000);
+    await writer.write({ type: "finish" });
+    await writer.close();
+    const wire = await text;
+    expect(response.headers.get("x-pika-generation-id")).toBe("gen-1");
+    expect(wire.match(/: keep-alive\n\n/g)).toHaveLength(4);
+    expect(vi.getTimerCount()).toBe(0);
+    const decoded = [];
+    const stream = new Response(wire).body;
+    assert(stream);
+    for await (const event of parseJsonEventStream({ stream, schema: uiMessageChunkSchema })) {
+      if (!event.success) throw event.error;
+      decoded.push(event.value);
+    }
+    expect(decoded).toEqual([{ type: "start", messageId: "msg-1" }, { type: "finish" }]);
+  });
+
+  it("releases an idle subscription and heartbeat on reader cancellation", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    findGenerationForActor.mockResolvedValue(generationRow({ status: "running" }));
+    ensureGenerationRunning.mockResolvedValue({});
+    const cancel = vi.fn();
+    subscribeToGeneration.mockReturnValue(new ReadableStream({ cancel }));
+    const response = await respondWithGeneration({ generationId: "gen-1", actor, mode: "resume" });
+    assert(response.body);
+    const reader = response.body.getReader();
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(": keep-alive\n\n");
+    await reader.cancel();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("answers a finished turn on the resume path with 204 and no body", async () => {
     const settled = generationRow({ status: "stopped" });
     findGenerationForActor.mockResolvedValue(settled);

@@ -3,6 +3,7 @@ import {
   generationResponseSchema,
   generationsResponseSchema,
 } from "@/lib/schemas/generation";
+import { getLiveGeneration } from "@/server/ai/generation-registry";
 import { requireActor } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
 import {
@@ -43,7 +44,12 @@ export const GET = withErrorHandling(async (request) => {
   const rows = await listActiveGenerations(actor);
   return Response.json(
     generationsResponseSchema.parse({
-      generations: rows.map(toGenerationSummary),
+      generations: rows.map((row) => {
+        const summary = toGenerationSummary(row);
+        const approvals = getLiveGeneration(row.id)?.approvals;
+        if (approvals?.size) summary.pendingApprovalIds = [...approvals.keys()];
+        return summary;
+      }),
     }),
   );
 });

@@ -438,6 +438,164 @@ describe("ChatView pool resume (real AI SDK)", () => {
     expect(post).toHaveBeenCalledOnce();
   });
 
+  it("keeps a background approval live, reloads the full arguments on return and reads the stopped result before closing", async () => {
+    const server = controllableStream();
+    const tool = { toolCallId: "call", input: { serviceName: "Project", toolName: "Publish" } };
+    const generation = generationSummary({ id: "s1", pendingApprovalIds: ["p1"] });
+    const argumentsUrl = "/api/chat/generations/s1/approvals/p1";
+    let active: GenerationSummary[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === argumentsUrl) return Response.json({ arguments: { text: "PRIVATE-arguments" } });
+      if (url.includes("active=true")) return Response.json({ generations: active });
+      if (url === "/api/chat/stop") return new Response(null, { status: 204 });
+      return streamResponse(server.stream);
+    }));
+    const view = renderWithIntl(app("t1"));
+    await screen.findByText("A answer");
+    await startLiveSend(server);
+    view.rerender(app("t2"));
+    await screen.findByText("B answer");
+    active = [generation];
+    act(() => {
+      server.push({ type: "text-end", id: "txt1" });
+      server.push({ type: "tool-input-available", toolName: "mcpCall", ...tool });
+      server.push({ type: "data-approvals", data: null, transient: true });
+      server.push({ type: "tool-output-available", toolCallId: tool.toolCallId, preliminary: true,
+        output: { status: "awaiting-approval", generationId: "s1", approvalId: "p1" } });
+      // A parallel call may already have returned while this one waits.
+      server.push({ type: "tool-input-available", toolName: "mcpCall", toolCallId: "read", input: { ...tool.input, toolName: "Read" } });
+      server.push({ type: "tool-output-available", toolCallId: "read", output: { status: "success", durationMs: 5 } });
+    });
+    await waitFor(() => expect(queryClient.getQueryData(generationKeys.active("account-a"))).toEqual({ generations: active }));
+    expect(fetch).not.toHaveBeenCalledWith(argumentsUrl, expect.anything());
+    expect(composerProps.latest?.inFlight).toBe(false);
+    view.rerender(app("t1"));
+    expect(await screen.findByText(/PRIVATE-arguments/)).toBeVisible();
+    expect(screen.queryByText("Thinking…")).toBeNull();
+    expect(composerProps.latest).toMatchObject({ inFlight: true, canSend: false });
+    expect(JSON.stringify(acquireChat("t1").chat.messages)).not.toContain("PRIVATE-");
+    expect(JSON.stringify(queryClient.getQueryData(chatKeys.history("account-a", "t1")))).not.toContain("PRIVATE-");
+    await act(async () => { composerProps.latest?.onStop?.(); });
+    expect(fetch).toHaveBeenCalledWith("/api/chat/stop", expect.objectContaining({ body: JSON.stringify({ streamId: "s1" }) }));
+    expect(acquireChat("t1").chat.status).toBe("streaming");
+    const output = { status: "not-executed" };
+    active = [];
+    const answer = storedMessage("srv-a2", "assistant", "partial");
+    vi.mocked(listTopicMessages).mockResolvedValue({ messages: [
+      storedMessage("u2", "user", "hello"),
+      { ...answer, metadata: { ...answer.metadata, outcome: "stopped" },
+        parts: [...answer.parts, { type: "tool-mcpCall", ...tool, state: "output-available", output }] },
+    ] });
+    act(() => {
+      server.push({ type: "data-approvals", data: null, transient: true });
+      server.push({ type: "tool-output-available", toolCallId: tool.toolCallId, output });
+      server.push({ type: "abort" });
+      server.close();
+    });
+    expect(await screen.findByText("Stopped")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Not executed.*Project · Publish/ })).toBeVisible();
+    expect(screen.queryByText(/PRIVATE-arguments/)).toBeNull();
+    expect(screen.queryByText("Allow once")).toBeNull();
+    expect(composerProps.latest?.inFlight).toBe(false);
+  });
+
+  it("does not stop the next send when Stop beats a pending approval's resume GET", async () => {
+    const reconnect = Promise.withResolvers<Response>();
+    const next = controllableStream();
+    const generation = generationSummary({ assistantMessageId: "a1", pendingApprovalIds: ["p1"] });
+    const answer = storedMessage("a1", "assistant", "");
+    const call = { type: "tool-mcpCall", toolCallId: "call", state: "output-available",
+      input: { serviceName: "Project", toolName: "Publish" } } as const;
+    const waiting = { status: "awaiting-approval", generationId: generation.id, approvalId: "p1" };
+    let active = [generation];
+    vi.mocked(listTopicMessages).mockResolvedValue({ messages: [
+      storedMessage("u1", "user", "A question"), { ...answer, parts: [{ ...call, output: waiting }] },
+    ] });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/stream")) return reconnect.promise;
+      if (url.includes("active=true")) return Response.json({ generations: active });
+      if (url.includes("/approvals/")) return Response.json({ arguments: {} });
+      if (url === "/api/chat/stop") return new Response(null, { status: 204 });
+      return streamResponse(next.stream);
+    }));
+    renderWithIntl(app("t1"));
+    await screen.findByText("Allow once");
+    expect(fetch).toHaveBeenCalledWith(jsonGenerationStreamUrl(generation.id), expect.anything());
+    await act(async () => { composerProps.latest?.onStop?.(); });
+    active = [];
+    vi.mocked(listTopicMessages).mockResolvedValue({ messages: [
+      storedMessage("u1", "user", "A question"), { ...answer, metadata: { ...answer.metadata, outcome: "stopped" },
+        parts: [{ ...call, output: { status: "not-executed" } }] },
+    ] });
+    reconnect.resolve(new Response(null, { status: 204 }));
+    expect(await screen.findByText("Stopped")).toBeVisible();
+    await startLiveSend(next);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/chat/stop")).toHaveLength(1);
+    await act(async () => { next.close(); });
+  });
+
+  it.each(["edit", "resume"])("keeps an edit's approval actionable on the %s stream and clears it before the turn ends", async (mode) => {
+    const server = controllableStream();
+    const generation = generationSummary({ kind: "edit", assistantMessageId: "srv-a1b" });
+    const pending = { ...generation, pendingApprovalIds: ["p1"] };
+    const detailUrl = "/api/chat/generations/gen-9/approvals/p1";
+    const streamUrl = mode === "edit" ? "/api/topics/t1/messages/u1/regenerate" : jsonGenerationStreamUrl("gen-9");
+    let active: GenerationSummary[] = mode === "edit" ? [] : [pending];
+    if (mode === "resume") {
+      vi.mocked(listTopicMessages).mockResolvedValue({ messages: [
+        storedMessage("u1b", "user", "Edited"), storedMessage("srv-a1b", "assistant", ""),
+      ] });
+    }
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const url = String(input);
+      if (url === streamUrl) {
+        if (mode === "edit") active = [generation];
+        const response = streamResponse(server.stream);
+        response.headers.set("x-pika-stream-id", generation.id);
+        return response;
+      }
+      if (url === detailUrl) return options?.method === "POST" ? new Response(null, { status: 204 })
+        : Response.json({ arguments: { name: "Private edit" } });
+      return Response.json({ generations: active });
+    }));
+    renderWithIntl(app("t1"));
+    if (mode === "edit") {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit message" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Edit message" }), { target: { value: "Edited" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    }
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(streamUrl, expect.anything()));
+    act(() => {
+      server.push({ type: "start", messageId: generation.assistantMessageId });
+      server.push({ type: "tool-input-available", toolName: "mcpCall", toolCallId: "call", input: { serviceName: "Project", toolName: "Publish" } });
+      active = [pending];
+      if (mode === "edit") server.push({ type: "data-approvals", data: null, transient: true });
+      server.push({ type: "tool-output-available", toolCallId: "call", ...(mode === "edit" && { preliminary: true }),
+        output: { status: "awaiting-approval", generationId: generation.id, approvalId: "p1" } });
+    });
+    expect(await screen.findByText(/Private edit/)).toBeVisible();
+    expect(queryClient.getQueryData(generationKeys.active("account-a"))).toEqual({ generations: [pending] });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(fetch).toHaveBeenCalledWith(detailUrl, expect.objectContaining({ method: "POST", body: '{"decision":"reject"}' }));
+    active = [generation];
+    act(() => {
+      server.push({ type: "data-approvals", data: null, transient: true });
+      server.push({ type: "tool-output-available", toolCallId: "call", output: { status: "not-executed", reason: "rejected" } });
+    });
+    expect(await screen.findByText(/Rejected · Not executed/)).toBeVisible();
+    expect(screen.queryByText(/Private edit/)).toBeNull();
+    expect(queryClient.getQueryData(generationKeys.active("account-a"))).toEqual({ generations: [generation] });
+    expect(composerProps.latest?.inFlight).toBe(true);
+    active = [];
+    act(() => {
+      server.push({ type: "finish" });
+      server.close();
+    });
+    await waitFor(() => expect(composerProps.latest?.inFlight).toBe(false));
+  });
+
   it("shows each topic's own messages when navigating away and back around a live stream", async () => {
     const server = controllableStream();
     stubChatFetch(server);

@@ -46,6 +46,7 @@ export const generationSummarySchema = z.object({
   assistantMessageId: z.string().nullable(),
   kind: generationKindSchema,
   status: generationStatusSchema,
+  pendingApprovalIds: z.array(z.string()).optional(),
   targetDeleted: z.boolean(),
   errorMessage: z.string().nullable(),
   createdAt: z.string(),
@@ -64,3 +65,9 @@ export const generationResponseSchema = z.object({
   generation: generationSummarySchema,
 });
 export type GenerationResponse = z.infer<typeof generationResponseSchema>;
+
+export const mcpApprovalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
+export type McpApprovalDecision = z.infer<typeof mcpApprovalDecisionSchema>["decision"];
+export const mcpApprovalDetailSchema = z.object({
+  arguments: z.record(z.string(), z.unknown()),
+});

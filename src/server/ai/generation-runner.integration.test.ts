@@ -1,8 +1,10 @@
 import "server-only";
 
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
+import { GET as getApproval, POST as decideApproval } from "@/app/api/chat/generations/[id]/approvals/[approvalId]/route";
+import { authPost, cookiesFrom, jsonRequest, userCredentials } from "@/server/auth/auth-test-helpers";
 import { errorsTranslatorFor } from "@/i18n/server-translator";
 import {
   checkpointContentOf,
@@ -19,7 +21,7 @@ import {
   type ChatChunk,
 } from "@/server/ai/generation-stream";
 import { prepareRegenerateTurn, prepareSendTurn, runGenerationTurn } from "@/server/ai/generation-turn";
-import { getLiveGeneration } from "@/server/ai/generation-registry";
+import { addLiveGeneration, createLiveGeneration, getLiveGeneration, removeLiveGeneration } from "@/server/ai/generation-registry";
 import { getDb } from "@/server/db/client";
 import { chatGenerations, chatMessages, files, topics } from "@/server/db/schema";
 import { getFileStorage } from "@/server/files/storage";
@@ -299,7 +301,7 @@ describe("generation executor", () => {
     await waitFor(() => provider.aborted === 1);
   });
 
-  it("boots once, closes leftover turns before accepting work and picks up queued rows", async ({ onTestFinished }) => {
+  it.each(["waiting", "completed"])("boots once without repeating a write after its %s checkpoint, then runs the queued turn", async (snapshot) => {
     const { actor, assistantId, topicId } = await seedChat(provider.baseUrl);
     const remote = await startMcpServer();
     onTestFinished(() => { remote.close(); });
@@ -318,14 +320,27 @@ describe("generation executor", () => {
     });
     provider.steps = [[search("create")], [call("mcp_issues_create", { title: "demo" })]];
     provider.deltas = ["saved before crash"];
-    await runGenerationTurn(claimed, {
-      signal: new AbortController().signal, t: await errorsTranslatorFor("en"),
+    const live = createLiveGeneration({ state });
+    addLiveGeneration(live);
+    const executing = runGenerationTurn(claimed, {
+      signal: live.controller.signal, t: await errorsTranslatorFor("en"),
       onContextSent() {}, onChunk: (chunk) => applyChunk(state, chunk),
       // Simulate process loss after a real write, before the terminal commit.
       async finalize() {},
     });
+    const approvalId = await waitFor(() => live.approvals.keys().next().value);
+    // An old checkpoint can still say "waiting" after a real dispatch. Freeze
+    // it before approval: the live reducer mutates the tools in place.
+    const waiting = structuredClone(checkpointContentOf(state, true));
+    const cookie = cookiesFrom(await authPost(jsonRequest("/api/auth/sign-in/email", { body: userCredentials })));
+    const path = `/api/chat/generations/${claimed.id}/approvals/${approvalId}`;
+    const context = { params: Promise.resolve({ id: claimed.id, approvalId }) };
+    expect(await (await getApproval(jsonRequest(path, { cookie }), context)).json()).toMatchObject({ arguments: { title: "demo" } });
+    expect((await decideApproval(jsonRequest(path, { cookie, body: { decision: "approve" } }), context)).status).toBe(204);
+    await executing;
+    removeLiveGeneration(claimed.id);
     expect(remote.calls).toHaveLength(1);
-    const checkpoint = checkpointContentOf(state, true);
+    const checkpoint = snapshot === "waiting" ? waiting : checkpointContentOf(state, true);
     await checkpointGeneration({ topicId, messageId: claimed.assistantMessageId, ...checkpoint });
     provider.reset();
     // One topic may only have one active turn, so each case gets its own.
@@ -355,7 +370,15 @@ describe("generation executor", () => {
       (message) => message.id === leftover.assistantMessageId,
     );
     expect(recoveredAnswer?.parts).toEqual(checkpoint.parts);
-    expect(recoveredAnswer?.parts).toContainEqual({ type: "text", text: "saved before crash" });
+    if (snapshot === "completed") {
+      expect(recoveredAnswer?.parts).toContainEqual({ type: "text", text: "saved before crash" });
+    } else {
+      expect(recoveredAnswer?.parts).toContainEqual(expect.objectContaining({
+        output: { status: "awaiting-approval", generationId: claimed.id, approvalId },
+      }));
+      expect((await getApproval(jsonRequest(path, { cookie }), context)).status).toBe(404);
+      expect((await decideApproval(jsonRequest(path, { cookie, body: { decision: "approve" } }), context)).status).toBe(404);
+    }
     expect(recoveredAnswer?.parts).toContainEqual(expect.objectContaining({ type: "tool-mcpCall", state: "output-available" }));
     expect(recoveredAnswer?.metadata?.outcome).toBe("failed");
     expect(recoveredAnswer?.metadata?.errorMessage).toContain("interrupted");

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -8,10 +8,13 @@ import {
   resetChatPool,
 } from "@/components/chat/chat-pool";
 import { topicKeys } from "@/components/chat/use-chat-history";
+import { generationKeys } from "@/lib/api/generation";
+import { generationSummary } from "@/test-utils/generation-summary";
 import { getTopic } from "@/lib/api/topic";
 import type { TopicDetail } from "@/lib/schemas/topic";
 import { renderWithIntl } from "@/test-utils/render-with-intl";
 
+import en from "../../../messages/en.json";
 import ChatPoolBridge from "./ChatPoolBridge";
 
 const chatControl = vi.hoisted(() => ({
@@ -94,6 +97,47 @@ afterEach(() => {
 });
 
 describe("ChatPoolBridge reply notification", () => {
+  it.each([{ hidden: true, focused: true }, { hidden: false, focused: false }])(
+    "notifies once per pending approval in background sends and edits without exposing private data ($hidden, $focused)", async (page) => {
+      const { queryClient } = setup(page);
+      const update = (kind: "send" | "edit", pendingApprovalIds: string[]) => {
+        act(() => {
+          queryClient.setQueryData(generationKeys.active(null), {
+            generations: [generationSummary({ kind, pendingApprovalIds })],
+          });
+        });
+      };
+      update("send", ["PRIVATE-a"]);
+      await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+      update("send", ["PRIVATE-a", "PRIVATE-b"]);
+      await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+      update("send", ["PRIVATE-b"]);
+      update("edit", ["PRIVATE-c"]);
+      await waitFor(() => expect(notify).toHaveBeenCalledTimes(3));
+      expect(notify.mock.calls).toEqual(Array(3).fill([{
+        title: en.RootLayout.title, body: en.Chat.Notification.approval, path: "/assistant/a1/t1",
+      }]));
+      expect(getTopic).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not repeat an approval first seen while focused on the next background refresh", async () => {
+    const { queryClient } = setup({ hidden: false, focused: true });
+    const update = async (ids: string[]) => {
+      await act(async () => {
+        queryClient.setQueryData(generationKeys.active(null), {
+          generations: [generationSummary({ pendingApprovalIds: ids })],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    await update(["one"]);
+    expect(notify).not.toHaveBeenCalled();
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await update(["one", "two"]);
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
   it("notifies with the topic title and path when the page is hidden", async () => {
     setup({ hidden: true, focused: false });
     chatControl.onFinish?.({ isError: false });
