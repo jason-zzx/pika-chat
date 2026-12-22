@@ -973,6 +973,9 @@ function TopicRow({
                 <Link
                   href={assistantTopicHref(assistantId, topic.id)}
                   replace={isNative}
+                  // Android WebView starts a system drag on a long-pressed
+                  // link; its pointercancel kills the long-press timer.
+                  draggable={isNative ? false : undefined}
                   aria-current={isActive ? "page" : undefined}
                 />
               }
