@@ -9,6 +9,27 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ['192.168.99.203'],
   // Next's dev request logger prints the full query, including the authorization code and state.
   logging: { incomingRequests: { ignore: [/^\/api\/mcp-servers\/oauth\/callback\/?(?:\?|$)/] } },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+      {
+        // Next.js skips single-value Route Handler headers already set by config.
+        // Exclude /api from this CSP so the OAuth callback can set its nonce CSP.
+        source: "/((?!api/).*)",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; object-src 'none'" },
+        ],
+      },
+    ];
+  },
   // Redirect /settings before RSC rendering so direct visits skip SettingsIndexPage's
   // thrown NEXT_REDIRECT (which trips React Flight dev performance.measure under clock skew).
   async redirects() {
