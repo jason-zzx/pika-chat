@@ -903,10 +903,7 @@
       "visibilityInstance": "Instance users only",
       "makeInstance": "Limit to instance users",
       "makePublic": "Make public",
-      "share": "Share",
-      "qr": "QR code",
-      "qrTitle": "QR code",
-      "qrDescription": "Scan to open this share link."
+      "share": "Share"
     }
   },
   "Assistant": {

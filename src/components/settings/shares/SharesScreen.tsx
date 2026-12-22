@@ -16,15 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import ShareQrCode from "@/components/share/ShareQrCode";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/api/error-message";
 import { listShares, revokeShare, updateShareVisibility } from "@/lib/api/share";
@@ -32,6 +24,7 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import { useInstanceMode } from "@/hooks/use-instance-mode";
 import type { ShareSummary } from "@/lib/schemas/share";
 import { canShareLink, shareLink } from "@/lib/share/delivery";
+import { cn } from "@/lib/utils";
 
 const sharesKey = ["shares"] as const;
 
@@ -42,7 +35,6 @@ export default function SharesScreen() {
   const { demo } = useInstanceMode();
   const queryClient = useQueryClient();
   const [revokeTarget, setRevokeTarget] = useState<ShareSummary | null>(null);
-  const [qrTarget, setQrTarget] = useState<ShareSummary | null>(null);
   const list = useQuery({ queryKey: sharesKey, queryFn: listShares });
   const revoke = useMutation({
     mutationFn: revokeShare,
@@ -151,18 +143,11 @@ export default function SharesScreen() {
                     {t("share")}
                   </Button>
                 ) : null}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setQrTarget(share)}
-                >
-                  {t("qr")}
-                </Button>
                 <a
                   href={`/s/${share.id}`}
                   target="_blank"
                   rel="noreferrer"
-                  className={buttonVariants({ variant: "outline" })}
+                  className={cn(buttonVariants({ variant: "outline" }))}
                 >
                   {t("open")}
                 </a>
@@ -190,27 +175,6 @@ export default function SharesScreen() {
           ))}
         </ul>
       </SettingsCard>
-      <Dialog
-        open={qrTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setQrTarget(null);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("qrTitle")}</DialogTitle>
-            <DialogDescription>{t("qrDescription")}</DialogDescription>
-          </DialogHeader>
-          {qrTarget ? (
-            <ShareQrCode
-              url={`${window.location.origin}/s/${qrTarget.id}`}
-              label={t("qrTitle")}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
       <AlertDialog
         open={revokeTarget !== null}
         onOpenChange={(open) => {
