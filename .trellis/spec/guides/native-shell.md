@@ -56,6 +56,11 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   report through `noteRegenFinished(topic, terminal, regenStreamId)` with the stream's last
   terminal chunk (`finish` / `error` notify, `abort` or none stays silent). Always handle it being
   absent (undefined in a browser). No Web Notification fallback.
+- **MCP approval reminders:** `ChatPoolBridge` also calls `notify` for each
+  newly observed pending approval ID in the account's active summary while
+  hidden or unfocused. Use the app title, localized generic body and topic path,
+  never tool arguments. Repeated summaries must not repeat the reminder.
+  This is not offline push. See [generation lifecycle](../backend/chat-generation-lifecycle.md#client-recovery-and-account-boundary).
 - **Title limits are the web's job.** Both hosts validate strictly (`notify.title ≤ 200`,
   `shareLink.title ≤ 500`; desktop zod in `main.ts`, Android `RemoteBridge.kt`) and drop the
   whole call when a title is longer, while topic titles have no length limit. The web side
