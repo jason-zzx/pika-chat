@@ -154,6 +154,7 @@ export default function AssistantTree({
               <PaneHeader
                 title={viewing.name}
                 icon={viewing.icon}
+                otherAssistants={assistants.filter((assistant) => assistant.id !== viewing.id)}
                 onBack={appNav.navigateHome}
               />
             ) : native ? (
@@ -271,16 +272,32 @@ export default function AssistantTree({
 function PaneHeader({
   title,
   icon,
+  otherAssistants = [],
   onBack,
 }: {
   title: string;
   icon?: string;
+  otherAssistants?: Assistant[];
   onBack: () => void;
 }) {
   const t = useTranslations("Layout");
+  const appNav = useAppNavigation();
   const { isMobile, state } = useSidebar();
+  const collapsed = state === "collapsed" && !isMobile;
+  const label = (
+    <>
+      {icon ? (
+        <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center leading-none">
+          {icon}
+        </span>
+      ) : null}
+      <span className="min-w-0 max-w-max flex-1 truncate font-semibold tracking-tight group-data-[collapsible=icon]:sr-only">
+        {title}
+      </span>
+    </>
+  );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 overflow-hidden px-1 text-base md:gap-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1 text-base md:gap-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
       <Tooltip>
         <TooltipTrigger
           delay={0}
@@ -298,23 +315,58 @@ function PaneHeader({
           <ArrowLeftIcon />
         </TooltipTrigger>
         <TooltipContent
-          side={state === "collapsed" && !isMobile ? "right" : "bottom"}
+          side={collapsed ? "right" : "bottom"}
           align="center"
         >
           {t("tree.backToAssistants")}
         </TooltipContent>
       </Tooltip>
-      {icon ? (
-        <span
-          aria-hidden="true"
-          className="flex size-5 shrink-0 items-center justify-center leading-none"
-        >
-          {icon}
-        </span>
-      ) : null}
-      <span className="min-w-0 flex-1 truncate font-semibold tracking-tight group-data-[collapsible=icon]:sr-only">
-        {title}
-      </span>
+      {otherAssistants.length > 0 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                tooltip={title}
+                className={cn(
+                  "min-w-0 flex-1 gap-1.5 md:gap-1.5 md:text-base group-data-[collapsible=icon]:flex-none",
+                  // Negative margins let the open card breathe around the name without growing the header.
+                  // Open, the name and the popup draw one card: each clips its outline at the shared edge,
+                  // and the popup only turns translucent below it so the two colors match there.
+                  !collapsed && "-my-1 -mr-1 -ml-2 h-11 rounded-lg px-3 md:h-9 md:px-3 aria-expanded:rounded-b-none aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground aria-expanded:ring-1 aria-expanded:ring-foreground/10 aria-expanded:[clip-path:inset(-2px_-2px_0)]",
+                )}
+              />
+            }
+          >
+            {label}
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="size-4 text-muted-foreground transition-transform group-aria-expanded/menu-button:rotate-180 md:size-3.5 group-data-[collapsible=icon]:hidden"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            sideOffset={collapsed ? 4 : 0}
+            className={cn(
+              "thin-scrollbar max-h-[min(var(--available-height),21.5rem)] max-w-(--available-width) bg-transparent bg-linear-to-b from-sidebar-accent to-sidebar-accent/40 to-[1.25rem] text-sidebar-accent-foreground backdrop-blur-sm",
+              collapsed
+                ? "w-56"
+                : "min-w-0 animate-none! rounded-t-none p-1 [clip-path:inset(0_-1rem_-1rem)]",
+            )}
+          >
+            {otherAssistants.map((assistant) => (
+              <DropdownMenuItem
+                key={assistant.id}
+                className="h-11 gap-1.5 px-2 focus:bg-sidebar-foreground/7 md:h-9 md:px-2"
+                onClick={() => appNav.openAssistant(assistant.id)}
+              >
+                <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center leading-none">
+                  {assistant.icon}
+                </span>
+                <span className="truncate">{assistant.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : label}
     </div>
   );
 }
