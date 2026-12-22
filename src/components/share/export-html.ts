@@ -3,7 +3,12 @@ import type { ChatUIMessage } from "@/lib/schemas/chat";
 const SETTLE_QUIET_MS = 300;
 const SETTLE_CAP_MS = 10_000;
 
-function blobToDataUrl(blob: Blob): Promise<string> {
+async function fetchDataUrl(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`fetch failed: ${response.status}`);
+  }
+  const blob = await response.blob();
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -27,11 +32,7 @@ export function inlineImages(
           if (part.type !== "file" || !part.mediaType.startsWith("image/")) {
             return part;
           }
-          const response = await fetch(`${part.url}?relay=1`);
-          if (!response.ok) {
-            throw new Error(`image fetch failed: ${response.status}`);
-          }
-          return { ...part, url: await blobToDataUrl(await response.blob()) };
+          return { ...part, url: await fetchDataUrl(`${part.url}?relay=1`) };
         }),
       ),
     })),
@@ -84,20 +85,43 @@ function absolutizeCssUrls(css: string, base: string): string {
   );
 }
 
-function collectStyles(): string {
-  const chunks: string[] = [];
-  for (const sheet of Array.from(document.styleSheets)) {
+/** The page's stylesheet rules with absolute URLs. */
+function collectRules(): string[] {
+  return Array.from(document.styleSheets).flatMap((sheet) => {
     let rules: CSSRuleList;
     try {
       rules = sheet.cssRules;
     } catch {
       // Cross-origin sheets refuse rule access.
-      continue;
+      return [];
     }
-    const css = Array.from(rules, (rule) => rule.cssText).join("\n");
-    chunks.push(absolutizeCssUrls(css, sheet.href ?? document.baseURI));
-  }
-  return chunks.join("\n");
+    return Array.from(rules, (rule) =>
+      absolutizeCssUrls(rule.cssText, sheet.href ?? document.baseURI),
+    );
+  });
+}
+
+function isMathFont(rule: string): boolean {
+  return /^@font-face\b[^}]*\bKaTeX_/.test(rule);
+}
+
+/** Replaces a `@font-face` rule's sources with the first one (woff2) as a
+ * data URI. `local()` faces have no URL and stay as they are. */
+async function embedFont(rule: string): Promise<string> {
+  const url = /url\("?([^")]+)/.exec(rule)?.[1];
+  return url
+    ? rule.replace(/src:[^;]+/, `src: url("${await fetchDataUrl(url)}")`)
+    : rule;
+}
+
+/** Every font of the page as embedded `@font-face` rules, the KaTeX ones only
+ * when `container` shows math. */
+export async function collectFontCss(container: HTMLElement): Promise<string> {
+  const hasMath = container.querySelector(".katex") !== null;
+  const fonts = collectRules().filter(
+    (rule) => rule.startsWith("@font-face") && (hasMath || !isMathFont(rule)),
+  );
+  return (await Promise.all(fonts.map(embedFont))).join("\n");
 }
 
 /** Serializes the rendered transcript into one self-contained document that
@@ -123,7 +147,17 @@ export async function serializeExportHtml(
   viewport.name = "viewport";
   viewport.content = "width=device-width, initial-scale=1";
   const style = doc.createElement("style");
-  style.textContent = collectStyles();
+  // A page opened from disk has a `null` origin, so CORS blocks the app's font
+  // files even online. Text falls back fine, but KaTeX without its fonts
+  // changes meaning (`≠` loses its slash and reads `=`), so math embeds them.
+  const hasMath = container.querySelector(".katex") !== null;
+  style.textContent = (
+    await Promise.all(
+      collectRules().map((rule) =>
+        hasMath && isMathFont(rule) ? embedFont(rule) : rule,
+      ),
+    )
+  ).join("\n");
   doc.head.append(charset, viewport, style);
   doc.body.innerHTML = container.innerHTML;
   // Image thumbnails unwrap to the image, icon-only controls (copy, download,

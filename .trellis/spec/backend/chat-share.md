@@ -270,6 +270,23 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
   `table-fixed` with wrapping headers (`th` is `whitespace-nowrap` upstream),
   Mermaid `svg` `max-width: 100%`. The HTML export keeps Streamdown's default
   heights.
+- **Wide math**: `.chat-markdown .katex-display` (`globals.css`) scrolls on its
+  own in the chat, the share page and the HTML export; keep its
+  `padding-block`, or `overflow-y: hidden` cuts glyphs that overhang the line.
+  The card cannot scroll: display math wraps at its operators, and math that
+  cannot wrap (matrix, long fraction, inline included) gets a smaller
+  `font-size` **before** the capture. Math wider than the card also stretches
+  the message's text past the edge through the width floors above. That rule
+  and KaTeX's own CSS are unlayered, so card overrides need `!`.
+- **Fonts are embedded, never linked.** A page opened from disk has a `null`
+  origin, so CORS blocks the app's font files even online. Text falls back,
+  but KaTeX draws `≠` as `=` plus a private-use glyph: without its fonts it
+  reads `=`. The HTML export embeds the KaTeX faces (~350 KB) when the
+  transcript has math. The card passes `font.cssText` from `collectFontCss`:
+  modern-screenshot's own lookup resolves relative font URLs through a
+  temporary `<base>`, which the `base-uri 'none'` CSP blocks (it then requests
+  `/assistant/media/…` and silently renders fallback fonts). After changing
+  either export or the CSP, check that `\neq` still shows its slash.
 - **Delivery** (`src/lib/share/delivery.ts`): `saveBlob(name, blob)` (native
   `saveFile` when present, else `<a download>`), `canShareLink` / `shareLink`,
   `canShareFile` / `shareFile`. Inside a native shell only `pikaNative` methods
