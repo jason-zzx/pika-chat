@@ -288,31 +288,86 @@ it("retains exactly the selected text and receipt through a tools refusal and re
   expect(JSON.stringify([messages, checkpoint, await replayModelMessages(messages)])).not.toContain("PRIVATE-");
   provider.reset();
   assert(turn.assistantMessageId);
-  const auto = await regenerate(turn.assistantMessageId);
-  expect(auto.input).not.toHaveProperty("skillId");
-  await finish(auto);
-  expect(tools(0)).toContain("loadSkill");
-  expect(system(0)).toContain("Review");
-  expect(JSON.stringify(provider.calls)).not.toMatch(/Weekly|PRIVATE-/);
-  assert(auto.assistantMessageId);
-  await finish(await regenerate(auto.assistantMessageId, y.id));
+  await expect(regenerate(turn.assistantMessageId)).rejects.toMatchObject({ messageKey: "skill.unavailable" });
+  const override = await regenerate(turn.assistantMessageId, y.id);
+  await finish(override);
+  expect(system(0)).toContain("PRIVATE-review");
+  assert(override.assistantMessageId);
+  await finish(await regenerate(override.assistantMessageId));
   expect(system(1)).toContain("PRIVATE-review");
   expect(tools(1)).not.toContain("changeMemory");
   assert(messages[0]);
   await finish(await regenerate(messages[0].id, y.id, "Try again"));
   expect(system(2)).toContain("PRIVATE-review");
   expect(tools(2)).toContain("changeMemory");
-  expect(JSON.stringify((await history())[0])).not.toContain(y.id);
+  const [edited] = await history();
+  assert(edited);
+  expect(JSON.stringify(edited)).not.toContain(y.id);
+  await finish(await regenerate(edited.id));
+  expect(system(3)).toContain("PRIVATE-review");
+  await finish(await regenerate(edited.id, undefined, "Ordinary edit"));
+  expect(tools(4)).toContain("loadSkill");
+  expect(system(4)).not.toContain("PRIVATE-review");
 });
 
-it("never substitutes another body when a queued choice is revoked or too large; automatic over-budget reads return just a status", async () => {
+it("reuses an unbound choice for regeneration but not a subsequent send", async () => {
+  const { actor, assistantId, send, regenerate, history } = await setup();
+  const { id } = skills.saveSkill(weekly, actor, [template]);
+  const turn = await send("/Weekly", id);
+  expect(turn.input).not.toHaveProperty("skillIds");
+  provider.steps = [[resource()]];
+  await finish(turn);
+  expect(system(0)).toContain(weekly.body);
+  expect(tools(0)).not.toContain("loadSkill");
+  expect(JSON.stringify(provider.calls[1])).toContain(template.text);
+  expect(skills.listAssistantSkills(assistantId, actor)).toMatchObject([{ id, enabled: false }]);
+
+  provider.reset();
+  const [question, answer] = await history();
+  assert(question && answer);
+  expect(JSON.stringify([question, answer])).not.toContain(id);
+  await finish(await regenerate(answer.id));
+  await finish(await regenerate(question.id));
+  expect(system(0)).toContain(weekly.body);
+  expect(system(1)).toContain(weekly.body);
+  provider.reset();
+  await finish(await send("Use Weekly again"));
+  expect(system(0)).not.toContain(weekly.name);
+  expect(tools(0)).not.toContain("loadSkill");
+  expect(tools(0)).not.toContain("readSkillResource");
+  expect(JSON.stringify(provider.calls)).not.toContain("PRIVATE-");
+});
+
+it("uses both enabled skills as automatic candidates, but only the selected ID after unbinding in the queue", async () => {
+  const { actor, assistantId, send } = await setup();
+  const { id } = skills.saveSkill({ ...weekly, assistantId }, actor, [template]);
+  skills.saveSkill({ ...weekly, name: "Review", body: "PRIVATE-review", assistantId }, actor);
+  await finish(await send("Use Weekly and Review"));
+  expect(tools(0)).toContain("loadSkill");
+  expect(system(0)).toContain(weekly.name);
+  expect(system(0)).toContain("Review");
+  expect(system(0)).not.toContain("PRIVATE-");
+
+  provider.reset();
+  const turn = await send("Draft", id);
+  skills.setSkillBinding(assistantId, { skillId: id, enabled: false }, actor);
+  provider.steps = [[resource()]];
+  await finish(turn);
+  expect(system(0)).toContain(weekly.body);
+  expect(system(0)).not.toContain("Review");
+  expect(tools(0)).not.toContain("loadSkill");
+  expect(JSON.stringify(provider.calls[1])).toContain(template.text);
+});
+
+it("never substitutes another body when a queued choice is deleted or too large; automatic over-budget reads return just a status", async () => {
   const { actor, assistantId, send, history } = await setup(8_000);
   await updateAssistant(assistantId, { memoryEnabled: false }, actor);
   const { id } = skills.saveSkill({ ...weekly, assistantId }, actor);
   const large = skills.saveSkill({ ...weekly, name: "Long", body: "PRIVATE-".repeat(3000), assistantId }, actor);
   const turn = await send("Draft", id);
-  skills.setSkillBinding(assistantId, { skillId: id, enabled: false }, actor);
-  expect((await finish(turn, "failed"))?.errorMessage).toContain("not enabled");
+  skills.deleteSkill(id, actor);
+  skills.saveSkill({ ...weekly, assistantId, body: "PRIVATE-replacement" }, actor);
+  expect((await finish(turn, "failed"))?.errorMessage).toContain("selected skill");
   expect((await finish(await send("Draft", large.id), "failed"))?.errorMessage).toContain("do not fit");
   expect(provider.calls).toHaveLength(0);
   provider.steps = [[load("Long")]];
@@ -329,7 +384,7 @@ it.each(["automatic", "explicit"])("reads only requested files from the %s skill
   const { id } = skills.saveSkill({ ...weekly, assistantId }, actor, [template, { path: "references/unused", text: "PRIVATE-unused" }]);
   skills.saveSkill({ ...weekly, assistantId, name: "Other", body: "PRIVATE-other" }, actor,
     [{ ...template, text: "PRIVATE-other-template" }, { path: "outside", text: "PRIVATE-outside" }]);
-  const read = vi.spyOn(skills, "readBoundSkillResource");
+  const read = vi.spyOn(skills, explicit ? "readSelectedSkillResource" : "readBoundSkillResource");
   const turn = await send("Draft the report. Fixed issue 2.", explicit ? id : undefined);
   expect(JSON.stringify(turn.input)).not.toMatch(/PRIVATE-|assets\/report/);
   // Even an exact guess alongside loadSkill must wait for the manifest in the next step.
@@ -355,7 +410,7 @@ it.each(["automatic", "explicit"])("reads only requested files from the %s skill
   expect(manifest).toContain(template.path);
   expect(manifest).toContain("references/unused");
   expect(manifest).not.toContain("PRIVATE-template");
-  expect(read).toHaveBeenCalledExactlyOnceWith(assistantId, id, template.path, expect.objectContaining({ userId: actor.userId }));
+  expect(read).toHaveBeenCalledExactlyOnceWith(...(explicit ? [] : [assistantId]), id, template.path, expect.objectContaining({ userId: actor.userId }));
   expect(JSON.stringify(provider.calls[loaded + 1])).toContain(template.text);
   expect(JSON.stringify(provider.calls)).not.toMatch(/PRIVATE-other|PRIVATE-outside|PRIVATE-unused/);
   expect(provider.calls.at(-1)?.messages?.at(-1)?.content).toContain('"status":"denied"');
@@ -401,7 +456,7 @@ it("keeps the catalog handle after a rename but labels both cards with the loade
   ]);
 });
 
-it("rechecks the binding after loading, without substituting a replacement with the same name and path", async () => {
+it("rechecks the automatic binding after loading, without substituting a replacement with the same name and path", async () => {
   const { actor, assistantId, send, history } = await setup();
   const { id } = skills.saveSkill({ ...weekly, assistantId }, actor, [template]);
   const read = skills.readBoundSkillResource;
@@ -411,11 +466,32 @@ it("rechecks the binding after loading, without substituting a replacement with 
     skills.saveSkill({ ...weekly, assistantId }, actor, [{ ...template, text: "PRIVATE-replacement" }]);
     return read(...args);
   });
-  provider.steps = [[resource()]];
-  await finish(await send("Draft", id));
+  provider.steps = [[load(weekly.name)], [resource()]];
+  await finish(await send("Draft"));
   expect(JSON.stringify(provider.calls)).not.toMatch(/PRIVATE-template|PRIVATE-replacement/);
   expect((await history()).at(-1)?.parts.filter(isExtensionPart).at(-1)).toMatchObject({
     type: "tool-readSkillResource", output: { status: "not-executed" },
+  });
+});
+
+it.each([false, true])("rechecks the selected ID, not its binding, before reading a resource (deleted: %s)", async (deleted) => {
+  const { actor, assistantId, send, history } = await setup();
+  const { id } = skills.saveSkill({ ...weekly, assistantId }, actor, [template]);
+  const read = skills.readSelectedSkillResource;
+  vi.spyOn(skills, "readSelectedSkillResource").mockImplementationOnce((...args) => {
+    skills.setSkillBinding(assistantId, { skillId: id, enabled: false }, actor);
+    if (deleted) {
+      skills.deleteSkill(id, actor);
+      skills.saveSkill({ ...weekly, assistantId }, actor, [{ ...template, text: "PRIVATE-replacement" }]);
+    }
+    return read(...args);
+  });
+  provider.steps = [[resource()]];
+  await finish(await send("Draft", id));
+  expect(JSON.stringify(provider.calls)).not.toContain("PRIVATE-replacement");
+  expect(JSON.stringify(provider.calls).includes(template.text)).toBe(!deleted);
+  expect((await history()).at(-1)?.parts.filter(isExtensionPart).at(-1)).toMatchObject({
+    type: "tool-readSkillResource", output: { status: deleted ? "not-executed" : "success" },
   });
 });
 

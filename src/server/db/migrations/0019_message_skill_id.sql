@@ -1,0 +1,1 @@
+ALTER TABLE `chat_messages` ADD `skill_id` text;

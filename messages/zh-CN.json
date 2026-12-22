@@ -189,6 +189,9 @@
     },
     "Composer": {
       "messageLabel": "消息",
+      "placeholder": "输入消息，按 / 打开菜单",
+      "menuLabel": "消息菜单",
+      "commands": "命令",
       "chatMap": "聊天地图",
       "expand": "展开输入框",
       "collapse": "收起输入框",
@@ -224,6 +227,7 @@
     },
     "Compression": {
       "compress": "压缩上下文",
+      "contextLimit": "当前助手设置了上下文消息条数，不使用历史摘要。",
       "compressing": "正在压缩上下文",
       "marker": "早期对话已压缩",
       "showSummary": "显示总结",
@@ -323,11 +327,9 @@
     },
     "Skills": {
       "title": "技能",
-      "automatic": "自动",
-      "autoLabel": "本轮自动选择",
-      "hint": "开关控制此助手可用的技能。点选已启用的技能名称，只用于下一次发送、编辑重发或重新生成。",
-      "enable": "为此助手启用 {name}",
-      "choose": "本轮使用 {name}",
+      "automatic": "自动使用",
+      "hint": "助手会按需使用已开启的技能。需要多个技能时，请在消息里说明需求。要为本轮指定一个技能，在消息开头输入 / 即可选择，包括未开启的技能。",
+      "enable": "允许自动使用 {name}",
       "selected": "本轮：{name}",
       "cancel": "取消指定 {name}，恢复自动",
       "empty": "还没有技能，可在设置中创建。"
@@ -699,7 +701,7 @@
     },
     "Extensions": {
       "title": "技能与 MCP",
-      "description": "管理可复用的技能与远程 MCP 服务，并可在对话输入框的「工具」中按助手启用。",
+      "description": "在消息开头输入 / 可指定本轮技能。在「工具」中管理各助手自动使用的技能和 MCP 工具。",
       "tabsLabel": "技能与 MCP 分类",
       "skillsTab": "技能",
       "mcpTab": "MCP 服务"
@@ -1308,7 +1310,7 @@
       "packageLimit": "技能包超出限制：上传不超过 2 MiB，最多 128 个条目，解压后不超过 4 MiB，文本不超过 50 万字符。",
       "duplicate": "已存在同名技能。",
       "stale": "技能已被修改或删除，请重新打开或重新预览。",
-      "unavailable": "指定的技能已被删除或未为此助手启用。请重新启用或取消指定。",
+      "unavailable": "指定的技能已不可用。请选择其他技能，或编辑消息后重新发送。",
       "unsupported": "仅登录成员的普通文本对话可以使用技能。"
     },
     "generation": {

@@ -33,6 +33,8 @@ export const chatMessages = sqliteTable(
     ),
     modelId: text("model_id"),
     localModelId: text("local_model_id"),
+    // Keep the original ID after deletion so regeneration cannot silently switch skills.
+    skillId: text("skill_id"),
     reasoningMs: integer("reasoning_ms"),
     // Provider-reported usage/timing and finish reason. Nullable because rows
     // written before these columns (and user messages) have neither; history

@@ -134,6 +134,13 @@
       "when": 1797837470085,
       "tag": "0018_mcp_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797932921319,
+      "tag": "0019_message_skill_id",
+      "breakpoints": true
     }
   ]
 }

@@ -341,8 +341,7 @@ export default function ChatView({
     messageId: string;
     targetLang: TranslateTargetLanguageCode;
   } | null>(null);
-  // Manual history compression (PRD R2): in-flight flag disables the button
-  // against double taps.
+  // Manual history compression: disable /compact until the request settles.
   const [compressing, setCompressing] = useState(false);
   const [compressConfirmOpen, setCompressConfirmOpen] = useState(false);
   // Share selection mode: version-group keys, null when not selecting. The
@@ -1125,7 +1124,7 @@ export default function ChatView({
     canStartTurn &&
     (imageMode
       ? draftHasText
-      : draftHasText || readyAttachments.length > 0) &&
+      : draftHasText || readyAttachments.length > 0 || skill !== null) &&
     (!sendsAttachments ||
       (attachmentsSettled &&
         attachments.length <= attachmentLimitFor(imageInputMax))) &&
@@ -1133,7 +1132,7 @@ export default function ChatView({
     Boolean(pickedModel);
   // Delete/select do not need a model; regenerate paths check pickedModel
   // themselves (a user without providers must still be able to delete).
-  const canActOnMessages = canStartTurn && Boolean(activeTopicId);
+  const canActOnMessages = canStartTurn && !!activeTopicId;
   // The version the server is generating. Delete/select stay available during
   // a turn (the server locks only this version, and deletes until the context
   // is sent), once this view holds the version under its server id.
@@ -1758,15 +1757,11 @@ export default function ChatView({
     await runRegeneration(topic, target, targetIndex, pick, plan);
   }
 
+  const limitedContext = resolvedAssistant?.contextMessageLimit != null;
+  const compressDisabled = !canActOnMessages || !pickedModel || compressing || limitedContext;
+
   async function handleCompress() {
-    if (
-      !canActOnMessages ||
-      !pickedModel ||
-      !activeTopicId ||
-      compressing
-    ) {
-      return;
-    }
+    if (compressDisabled) return;
     setActionError(null);
     setCompressing(true);
     try {
@@ -1901,9 +1896,13 @@ export default function ChatView({
     if (activeTopicId === undefined) {
       setDraftChatId(sendChatId);
     }
-    const text = (
+    const draftText = (
       useComposerStore.getState().drafts[draftKey] ?? ""
     ).trim();
+    const text =
+      !draftText && readyAttachments.length === 0 && skill
+        ? `/${skill.name}`
+        : draftText;
     // Image models without imageInput never send attachments (the server
     // rejects them); staged chips stay put so switching back to a chat model
     // restores them.
@@ -2318,10 +2317,20 @@ export default function ChatView({
           onOpenChatMap={
             hasTopicMessages ? () => setChatMapOpen(true) : undefined
           }
+          onNewTopic={resolvedAssistantId ? () => {
+            // Hand focus across the page or keyed Composer remount.
+            if (isTemporary || pathname !== assistantDraftHref(resolvedAssistantId)) {
+              useComposerStore.getState().setFocusDraftKey(composerDraftKey(undefined, resolvedAssistantId));
+            }
+            // Like the sidebar, also leave temporary chats on the same draft URL.
+            useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
+            appNav.openAssistant(resolvedAssistantId);
+          } : undefined}
           onCompress={
             hasTopicMessages ? () => setCompressConfirmOpen(true) : undefined
           }
-          compressDisabled={!pickedModel || inFlight || compressing}
+          compressDisabled={compressDisabled}
+          compressHint={limitedContext ? tCompression("contextLimit") : undefined}
           attachments={attachments}
           onAddFiles={addFiles}
           onRemoveAttachment={removeAttachment}
