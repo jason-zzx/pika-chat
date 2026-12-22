@@ -85,6 +85,20 @@ test that needs a mode mocks its switch per file instead
 `isS3DirectAccessEnabled` in its `./limits` mock). Add any new env switch that
 changes a code path to that delete list.
 
+**Check security headers over HTTP, not just on the Route Handler's `Response`.**
+Next.js 16's Node `sendResponse` skips single-value headers already set by
+`next.config.ts` → `headers()` (multi-value headers such as `Set-Cookie` and
+`Vary` are exceptions). A handler cannot override the global `nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` or camera/microphone/
+geolocation restrictions. Narrow the config matcher if a route needs an exception.
+
+Only baseline CSP is in place: non-API responses set `frame-ancestors 'none';
+base-uri 'none'; object-src 'none'`. Strict script and resource policies remain
+out of scope. Do not apply this CSP to `/:path*`: it would replace the MCP OAuth
+callback's nonce policy. Verify a page gets the baseline, `/api/health` does
+not, and the Android handoff HTML at `/api/mcp-servers/oauth/callback` retains
+`default-src 'none'` and a `script-src` nonce matching its script.
+
 E2E is deferred past phase 1. Do not add a Playwright suite without deciding
 that as a scoped piece of work.
 
