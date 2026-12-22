@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-22
+
+### Highlights
+
+- **Assistant Skills**: Create reusable skills in **Settings → Skills & MCP** to capture workflows and templates, import or update them from ZIP packages with supporting files, edit and export them as ZIPs, and assign them to assistants for automatic on-demand use.
+- **Remote MCP Servers**: Connect remote MCP servers in **Settings → Skills & MCP**—including OAuth sign-in with automatic token refresh across Web, Desktop, and Android—grant selected tools to each assistant, and run them on demand during chats.
+- **MCP Tool Approvals**: Tools marked read-only by a server run automatically, while write and unmarked tools require your approval each time with full arguments shown first. Topics wait until you allow or reject (or time out without running), and native apps notify you when approval is needed.
+
+### Feats
+
+- **Slash Commands**: Type `/` at the start of a message to quickly start a new topic (`/new`), compress context (`/compact`), or pick a skill for the current turn—even if automatic use is off. Skill selections are remembered per message version.
+- **Unified Tools Menu & Settings**: Combined web search, skills, MCP tools, and knowledge base controls into one **Tools** menu in the composer, and merged skills and MCP management under **Settings → Skills & MCP**.
+- **Sidebar Assistant Switcher**: Click the assistant name at the top of the sidebar to switch quickly between assistants.
+- **Android Local Network Support**: Upgraded the Android app (now requiring Android 8.0 or later) and added Android 17 local network support—allow **Nearby devices** when connecting to a local network server, while public servers do not need this permission. Attachment downloads on local networks are also more reliable.
+- **Clearer Tool Diagnostics**: Tool cards now present clearer outcomes and failure details, and warn you to double-check unconfirmed write actions before retrying.
+
+### Fixes
+
+- **Android Topic Long-Press Menu**: Fixed an issue where long-pressing a topic in the Android app failed to open its menu.
+- **Math Formulas in Pages & Exports**: Wide math formulas now scroll or fit cleanly inside chat pages and exported image cards, and math symbols render properly in exported HTML files and image cards.
+- **Shared Links Cleanup**: Removed the QR code action from **Shared links** and restored the border on the open button.
+- **Editor Dialog Safe Areas**: MCP and skill editor dialogs now stay clear of device status and navigation bars.
+- **MCP Tool Configuration**: Fixed custom header parameters not being applied properly for some saved MCP tools.
+
+### Chore
+
+- **Runtime, Security & Dependencies**: Updated local development and container builds to Node.js 24, strengthened baseline security defaults, and upgraded web and native dependencies.
+
 ## [1.2.2] - 2026-12-20
 
 ### Fixes
