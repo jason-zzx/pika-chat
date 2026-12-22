@@ -156,8 +156,9 @@ Endpoints: `POST /api/topics/[id]/compress` (manual) →
   persisted summary is neither used for clipping nor injected, and the turn
   never auto-compresses (a summary of only the window would mark the
   unsent messages before it as covered). The summary, boundary and lock stay
-  persisted untouched, and manual compression still works — it takes effect
-  again once the limit is cleared. Both prepare gates
+  persisted untouched. The manual API still accepts requests, but `ChatView`
+  disables `/compact` for any non-null limit (including zero) and explains
+  why. Summaries take effect again once the limit is cleared. Both prepare gates
   (`assertAttachmentsRoutable` in `prepareSendTurn` / `prepareRegenerateTurn`)
   apply the same window as the executor, so an attachment outside it cannot
   reject the turn.
@@ -213,9 +214,11 @@ Endpoints: `POST /api/topics/[id]/compress` (manual) →
   no further model call.
 - regenerate `route.test.ts`: compressed topic → summary + post-boundary
   history; uncompressed topic → unchanged behavior.
-- Component tests for the affordances: `Composer` compress button (enabled +
-  `onCompress`, disabled when `compressDisabled` — including an empty topic,
-  where the server would only 400), `MessageList` divider rendered after the
+- Component tests for the affordances: `Composer` hides `/compact` without
+  messages and disables it while generating, compressing, missing a model or
+  using a context message limit. Confirmation removes the query before opening
+  the dialog; cancel does not restore it or start compression. `MessageList`
+  shows the divider after the
   boundary message and absent when unmatched (including the group-match case
   where the boundary id belongs to a sibling version), the collapsible summary
   panel (collapsed by default, toggles, non-interactive when no summary is
@@ -223,7 +226,7 @@ Endpoints: `POST /api/topics/[id]/compress` (manual) →
   and regenerate entries, post-boundary ones keep them), and the in-flight
   shimmer (`compressingHistory`) rendered at the end of the list with
   `role="status"` and removed once the request settles. `ChatView` covers the
-  chain: click → shimmer → invalidation → real marker replaces it (`getTopic`
+  chain: `/compact` → confirm → shimmer → invalidation → real marker replaces it (`getTopic`
   mocked to report the new boundary), and the failure path (shimmer cleared +
   localized `Errors.actions.compress`).
 
@@ -283,9 +286,9 @@ replays history must call the same pair
 `applyContextMessageLimit` when the assistant sets a limit — or it will
 silently send the untrimmed history.
 
-The client does not know about the context limit: the compression divider,
-its lock and the Composer compress button still show for a limited assistant
-even though its turns ignore the summary.
+A context message limit disables the composer command, not the existing
+compression divider or its lock. Both remain visible for previously compressed
+history even while the assistant ignores the summary.
 
 Auto-compression is server-side and has no client state, so it shows no
 in-flight indicator; only the manual (Composer) path has one. A boundary row
