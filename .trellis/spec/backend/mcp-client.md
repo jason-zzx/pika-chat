@@ -5,17 +5,20 @@
 Use this contract for `/settings/extensions` (`tab=mcp`; legacy `/settings/mcp`
 redirects), the composer Tools popover (`McpToolsPicker`), personal Streamable HTTP servers, assistant
 permissions, deferred tools and private call cards. Tools only: no CIMD, stdio,
-standalone SSE transport, Resources, Prompts or Apps. No new environment switch,
-gateway or per-call approval. See the [shared tool loop](./chat-search-tools.md#shared-tool-loop)
+standalone SSE transport, Resources, Prompts or Apps. Per-call approval for writes
+and unmarked tools requires no environment switch or gateway. See the [shared tool loop](./chat-search-tools.md#shared-tool-loop)
 and [generation lifecycle](./chat-generation-lifecycle.md).
 
 ## 2. Signatures
 
 All routes except the external OAuth callback use `requireMember`; resolve `[id]` with `requireParam`. Validate JSON
-with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`.
+with `src/lib/schemas/mcp.ts` (approval DTOs: `src/lib/schemas/generation.ts`).
+Successful JSON responses are `private, no-store`.
 
 | Endpoint | Input → response |
 | --- | --- |
+| `GET /api/chat/generations/[id]/approvals/[approvalId]` | Owner only → `{ arguments: Record<string, unknown> }` |
+| `POST /api/chat/generations/[id]/approvals/[approvalId]` | Strict `{ decision: "approve" \| "reject" }` → 204; no arguments |
 | `GET /api/mcp-servers` | → `McpServer[]` |
 | `POST /api/mcp-servers/test` | `McpFields` plus optional existing `id` → tool summaries; no catalog/config save (stored OAuth may renew) |
 | `POST /api/mcp-servers` | `McpFields` → 201 `McpServer` |
@@ -151,6 +154,18 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
   unaffordable match; never backfill. Only the latter sets turn-local `budgetLimited`:
   keep the warning from the next step through the forced answer. A hit is callable
   next step, never in the same step or another turn. Hide search on the last tool step.
+- Only `readOnlyHint === true` skips approval. After checking the original grant,
+  `requestMcpApproval` registers `{ args, expiresAt, settle }` by a fresh server ID
+  on the owner's `LiveGeneration`. Wait **before** obtaining a client or credentials.
+  `requireMember` and `findGenerationForActor` scope the row to its owner.
+  `accessMcpApproval` checks its running status and absolute 10-minute deadline;
+  delete the entry synchronously before resolving the decision. The SDK tool
+  signal already includes turn cancellation. Abort releases pending entries;
+  normal completion awaits tool execution. Disconnect does not extend the deadline.
+- On approval, time the actual operation, recheck cancellation and the original
+  grant, then use the same per-turn session as reads and other approved writes.
+  Never reconnect per approval: stateful services need their `mcp-session-id`.
+  A stale session's `tools/call` 401 is a rejection, not permission to replay.
 - `createMcpTurn` shares one lazy client promise per used server. Read current headers
   when connecting, not on greetings; rotation does not change an established session.
   Recheck `mcpGranted` before and after initialization. Propagate cancellation, bound
@@ -197,6 +212,20 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 - The app never appends connection headers to model input, cards or logs. Business
   data is **not** scrubbed by matching credential values: a remote echo can reach the
   current model and, on success, the owner's preview. Truncation is not redaction.
+- Keep provider IDs separate from approval IDs. For MCP turns `distinctToolCalls`
+  disambiguates repeated calls within one provider stream **before SDK execution**;
+  by result projection the ID alone cannot distinguish parallel calls. Keep the
+  existing step-local mapping for IDs reused across steps.
+- The executor yields `awaiting-approval` with `generationId` and `approvalId`, then
+  `executing` if allowed, then the final receipt. Allow only these two preliminary
+  statuses in `projectExtension`; SDK also emits the last yield as preliminary.
+  `mcpCallCardSchema` must parse both so `uiPartsFromJson` retains checkpoints.
+  Only a live waiting card expands for approval. `McpApproval` reads full JSON
+  separately, displays it as text and enables approval only after loading it.
+  Use the server's timeout receipt or 404, not a local expiry timer. Render a
+  deliberate rejection as a neutral decision, not a tool failure. On resume,
+  identify progress by `output.status`, not the live SDK `preliminary` flag.
+  Keep full arguments out of messages, query caches, logs and notifications.
 - `projectMemoryStream` emits `tool-searchMcpTools` with `{}` and a hit count, and
   maps dynamic aliases to `tool-mcpCall` with `{ serviceName, toolName }`. Only the
   executor supplies `status`, `durationMs` and optional `arguments` / `result` previews
@@ -228,6 +257,9 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 | Changed `resource` on refresh, revoked refresh grant or exhausted handshake retry | 422 `MCP_REAUTHORIZE`, chat reason `reauthorize`, no tool dispatch; 429/5xx retain credentials |
 | Stored header decryption fails during discovery | Preserve 500 `crypto.decryptFailed`; no remote request |
 | Remote discovery fails, including redirect or invalid later page | 502 `mcp.connection`; preserve old catalog and grants |
+| Foreign, inactive, expired or already consumed approval | 404 `mcp.approvalUnavailable`; no dispatch from that decision |
+| Extra POST fields (including replacement arguments) | 400; approval still pending |
+| Rejected / no response after 10 minutes | `not-executed` with `rejected` / `timeout`; tell the model not to retry, distinguishing refusal from no response |
 | Grant revoked before dispatch | `not-executed`; no argument preview |
 | Other connection or local check throws before dispatch | `failed` / `connection`; no raw diagnostic |
 | MCP `isError: true` | `failed` / `tool-error`; bounded untrusted feedback for this turn only, not a result preview |
@@ -238,6 +270,7 @@ with `src/lib/schemas/mcp.ts`. Successful JSON responses are `private, no-store`
 
 - Good: same-URL reauthorization, even under a different upstream account, preserves valid grant IDs. New tools remain off.
 - Good: a greeting with 130 tools and an offline server makes zero MCP requests.
+- Good: approve one of two same-ID calls and reject the other; only the approved arguments reach the service.
 - Base: search → list two pages → read details reuses one client per server.
 - Bad: treating an unmarked tool as read-only, guessing a same-step alias, or
   retrying a write to recover a missing result.
@@ -278,6 +311,10 @@ Have the fixture reject protocol violations, not just return well-shaped results
   `toolName` and `errorName`, not the exception message. HTTP 400 / RPC -32020
   survives in logs, card and model without protocol text; premature SSE EOF leaves
   a write `unknown` with no synthetic RPC code in any of the three.
+- `mcp-approval.test.ts`, `mcp-execution.integration.test.ts`: deadline, cancellation,
+  owner isolation, conflicting decisions, same-step and cross-step ID reuse, no
+  initialization before approval, grant replacement, session continuity, stop vs
+  restart, and complete owner-only arguments beyond the 2 KiB preview limit.
 - `ExtensionToolCall.test.tsx`, `extension-tools.integration.test.ts`: touch expansion,
   localized hints, old cards, interrupted vs unknown, no private previews in replay
   or exports.

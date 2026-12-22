@@ -24,7 +24,7 @@ Primary owners:
 |---|---|
 | `POST /api/chat` | Existing body + optional UUIDv7 `requestId`; 200 UIMessage SSE, `data-topic`, `x-pika-generation-id` |
 | `POST /api/topics/[id]/messages/[messageId]/regenerate` | Existing body/edit + optional `requestId`; 200 SSE, no `data-topic`; `x-pika-stream-id` and `x-pika-generation-id` identify the generation |
-| `GET /api/chat/generations?active=true` | `{ generations: GenerationSummary[] }`, current account only, no message body |
+| `GET /api/chat/generations?active=true` | `{ generations: GenerationSummary[] }`, current account only; optional `pendingApprovalIds: string[]` for live waits, no message body |
 | `GET /api/chat/generations?requestId=...` | `{ generation: GenerationSummary }`; mutually exclusive query mode |
 | `GET /api/chat/generations/[id]/stream` | Active: current-state prefix (leads with `start`, never `data-topic`) + live chunks. Terminal: 204, refetch history. Deleted target: 410 |
 | `POST /api/chat/stop` | Existing `{ streamId }`; value is the durable generation ID, not an HTTP connection |
@@ -165,6 +165,18 @@ index for queued/running/stopping). `chat_messages` gains nullable
   Publish live deltas, not repeated full answers. Capture the
   recovery prefix and attach its subscriber synchronously, with no `await`
   between them. Text/reasoning/tool IDs must match subsequent live chunks.
+- [MCP approvals](./mcp-client.md#admission-discovery-and-execution) belong to
+  `LiveGeneration.approvals`, not a route-local map or a new DB status. The turn
+  stays `running` and occupies its topic. Total duration includes the wait;
+  model output time and MCP call timing exclude it. On explicit stop, **before
+  abort**, emit `tool-output-available` with `{ status: "not-executed" }` via
+  `applyChunk` then `publishChunk` only for waiting cards whose IDs are still in
+  `live.approvals`. Abort clears that map and can discard a buffered `executing`
+  event even after dispatch. Neither card state alone nor a crash checkpoint
+  proves non-execution.
+- Active POST and resume GET streams send `: keep-alive` comments every 20s
+  while idle after SDK encoding. They do not update the accumulator. Stop the
+  timer on EOF or cancellation; subscriber cancellation never stops the turn.
 - Accept and terminal transitions persist. A dirty current state is checkpointed
   every 10s for **crash retention**, never as the live resume source. At most
   one checkpoint write per task; consumption does not await it. A failed
@@ -286,11 +298,18 @@ index for queued/running/stopping). `chat_messages` gains nullable
   list, else the tail, and `failureShownInTranscript` reads the same message:
   after a reload during a mid-list regeneration the tail is a different,
   completed answer.
+- **Approval changes.** Transient `data-approvals` invalidates the account's
+  active query on send, edit and resume. The sidebar and native reminders use
+  only that summary. `retainApprovalStreamOnStop` keeps the pooled reader
+  attached for a waiting call's final result (`stopRequested: "approval"`),
+  suppresses finish notifications and reseeds the stopped outcome. Clear the
+  approval stop flag when resume settles, too: a 204 or failed reconnect skips
+  `onFinish` and must not stop the next send.
 - **Stop before `data-topic`.** `/api/chat` admits and runs the turn whatever
   the client connection does, so aborting the fetch before the announce leaves
   the turn running (orphan topic / re-attached answer). While
   `entry.sendActive && entry.generationId === null`,
-  `deferStopUntilAnnounced(entry)` sets `entry.stopRequested` (and unmarks an
+  `deferStopUntilAnnounced(entry)` sets `entry.stopRequested = "announce"` (and unmarks an
   existing topic's sidebar spinner) instead of aborting. The pool's
   `data-topic` handler — view attached or not — does its normal bookkeeping,
   aborts the local stream at once (`void entry.chat.stop()`, so nothing of the
@@ -374,6 +393,9 @@ index for queued/running/stopping). `chat_messages` gains nullable
 
 ## 6. Tests Required
 
+- `generation-response.test.ts`: idle comments on live send/resume and reader
+  cancellation. `ChatView-pool.test.tsx`: waiting stop reaches the page before
+  history refresh. Check persisted progress cards also survive restart.
 - `generation-stream.test.ts`: current prefix + delta, unfinished tool JSON,
   reasoning/metadata/source identity; no historical replay requirement.
   "step boundaries": `persistableParts` keeps `step-start`, and the persisted
