@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Pika Chat Spike</title>
+    <style>
+      body { font: 15px system-ui; max-width: 30rem; margin: 3rem auto; padding: 0 1rem; }
+      li, form { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
+      li button { flex: 1; text-align: left; padding: 0.6rem; }
+      input { flex: 1; padding: 0.5rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Servers</h1>
+    <ul id="list"></ul>
+    <form id="form"><input id="url" placeholder="http://localhost:3101" required /><button>Add</button></form>
+    <p id="error"></p>
+    <script src="main.js"></script>
+  </body>
+</html>

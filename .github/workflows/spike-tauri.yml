@@ -1,0 +1,87 @@
+# Validation builds for .trellis/tasks/12-22-native-tauri-expo-spike. Nothing here is released.
+name: Spike Tauri
+
+on:
+  push:
+    branches: [spike/tauri-expo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, bundles: 'deb,rpm' }
+          - { os: windows-latest, bundles: nsis }
+          - { os: macos-latest, bundles: dmg }
+    defaults:
+      run:
+        # pwsh on Windows checks only the last command's exit code.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            native/pnpm-lock.yaml
+            native/spike-tauri/pnpm-lock.yaml
+
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -C native install --frozen-lockfile
+          pnpm -C native/spike-tauri install --frozen-lockfile
+
+      - name: Lint the shell
+        run: cargo clippy --manifest-path native/spike-tauri/src-tauri/Cargo.toml -- -D warnings
+
+      - name: Package the remote-only app
+        # Moved aside because the next dmg build empties its output folder.
+        run: |
+          pnpm -C native/spike-tauri tauri build --bundles ${{ matrix.bundles }}
+          mv native/spike-tauri/src-tauri/target/release/bundle native/spike-tauri/src-tauri/target/release/bundle-remote
+
+      - name: Build the local server
+        env:
+          DOCKER_BUILD: '1'
+          DATABASE_PATH: ':memory:'
+          CREDENTIAL_ENCRYPTION_SECRET: build-dummy-credential-encryption-secret-min32
+          BETTER_AUTH_SECRET: build-dummy-better-auth-secret-min-32-chars
+        run: |
+          pnpm build
+          node native/desktop/scripts/build-server.mjs
+          mkdir -p native/spike-tauri/src-tauri/resources
+          mv native/desktop/server native/spike-tauri/src-tauri/resources/server
+          node -e 'const { copyFileSync } = require("node:fs"); copyFileSync(process.execPath, "native/spike-tauri/src-tauri/resources/server/" + (process.platform === "win32" ? "node.exe" : "node"))'
+
+      - name: Package the local app
+        run: pnpm -C native/spike-tauri tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.local.conf.json
+
+      - name: List package sizes
+        run: find native/spike-tauri/src-tauri/target/release/bundle native/spike-tauri/src-tauri/target/release/bundle-remote -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.exe' -o -name '*.dmg' \) -exec ls -l {} +
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spike-tauri-${{ matrix.os }}
+          retention-days: 14
+          path: |
+            native/spike-tauri/src-tauri/target/release/bundle*/deb/*.deb
+            native/spike-tauri/src-tauri/target/release/bundle*/rpm/*.rpm
+            native/spike-tauri/src-tauri/target/release/bundle*/nsis/*.exe
+            native/spike-tauri/src-tauri/target/release/bundle*/dmg/*.dmg

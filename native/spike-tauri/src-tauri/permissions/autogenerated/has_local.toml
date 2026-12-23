@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-has-local"
+description = "Enables the has_local command without any pre-configured scope."
+commands.allow = ["has_local"]
+
+[[permission]]
+identifier = "deny-has-local"
+description = "Denies the has_local command without any pre-configured scope."
+commands.deny = ["has_local"]

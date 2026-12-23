@@ -1,0 +1,5 @@
+{
+  "identifier": "shell",
+  "windows": ["shell-*"],
+  "permissions": ["allow-has-local", "allow-list-servers", "allow-save-server", "allow-connect", "allow-connect-local"]
+}

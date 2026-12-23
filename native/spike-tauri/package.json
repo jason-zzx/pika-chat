@@ -1,0 +1,7 @@
+{
+  "name": "pika-chat-spike-tauri",
+  "version": "1.3.0",
+  "private": true,
+  "scripts": { "tauri": "tauri" },
+  "devDependencies": { "@tauri-apps/cli": "2.13.1" }
+}
