@@ -5,8 +5,12 @@
   "type": "module",
   "exports": {
     "./app": "./src/main.ts",
+    "./appearance": "./src/appearance.ts",
     "./host": "./src/host.ts",
-    "./servers": "./src/servers.ts"
+    "./page-theme": "./src/page-theme.ts",
+    "./servers": "./src/servers.ts",
+    "./style.css": "./src/style.css",
+    "./titlebar": "./src/titlebar.ts"
   },
   "scripts": {
     "build": "vite build",

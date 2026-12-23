@@ -133,6 +133,7 @@ export async function mountServerMenu(host: PikaShell) {
     requestAnimationFrame(positionPanel);
 
     (items.find((btn) => btn.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
+    host.rendered?.();
   };
 
   window.addEventListener("keydown", (event) => {
