@@ -1,7 +1,7 @@
 # Native Shell
 
 > Contracts between the web app and the native shells under `native/`
-> (Electron desktop and Android). Task context:
+> (Electron desktop, the remote-only Tauri desktop, and Android). Task context:
 > `.trellis/tasks/11-16-native-apps`.
 
 ---
@@ -31,6 +31,8 @@ interface PikaNative {
   openServers(screen: "list" | "add"): void;
   setTemporaryTopic?(topicId: string | null): void; // active temporary chat id for shell teardown (optional for older shells)
   setGenerating?(active: boolean): void; // whether a non-temporary local stream is active (optional for older shells)
+  trackGeneration?(generationId: string): void; // the shell follows this turn and notifies by itself (remote-only desktop)
+  clearTrackedGenerations?(): void; // signed out or another account: forget all of them; goes with trackGeneration
   shareLink?(input: { title: string; url: string }): void; // system share sheet (Android, macOS desktop)
   shareFile?(file: PikaNativeFile): void; // system share sheet for a generated file (Android*, macOS desktop)
   saveFile?(file: PikaNativeFile): void; // "Save as" for a generated file (Android* only)
@@ -56,6 +58,11 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
   report through `noteRegenFinished(topic, terminal, regenStreamId)` with the stream's last
   terminal chunk (`finish` / `error` notify, `abort` or none stays silent). Always handle it being
   absent (undefined in a browser). No Web Notification fallback.
+- **Shells that notify by themselves** define `trackGeneration`. `ChatPoolBridge` then hands over
+  the id of every non-temporary turn the page follows (own sends, regenerate, resumed turns of
+  other devices) and never calls `notify`: doing both would announce a reply twice.
+  `signOutAndReset()` and `AccountProvider` call `clearTrackedGenerations`, because an answer
+  that is already on its way would otherwise still count after signing out.
 - **MCP approval reminders:** `ChatPoolBridge` also calls `notify` for each
   newly observed pending approval ID in the account's active summary while
   hidden or unfocused. Use the app title, localized generic body and topic path,
@@ -236,11 +243,16 @@ warning before connecting. Existing callers only read `ok`.
 ## `window.pikaShell` (shell-ui <-> host)
 
 Defined in `native/shell-ui/src/host.ts`, implemented by the desktop
-`preload-shell.ts` and the Android host (`native/mobile/src/main.ts`). Desktop-only
-methods (`openLocalLog`, `getLocalError`, `setTheme`, `getDeveloperMode`,
-`setDeveloperMode`, `openDevTools`, `openDesktopLog`, `windowControls`, `serverMenu`)
-live under the optional `host.desktop` group; without it shell-ui hides the local row
-and welcome screen and opens the add form on first launch. On both desktop and Android,
+`preload-shell.ts`, the remote-only desktop app (`native/desktop-remote/src/chrome/main.ts`)
+and the Android host (`native/mobile/src/main.ts`). Desktop-only methods (`setTheme`,
+`getDeveloperMode`, `setDeveloperMode`, `openDevTools`, `openDesktopLog`, `windowControls`,
+`serverMenu`) live under the optional `host.desktop` group. A host that runs a local server
+also has the optional `host.local` group (`openLog`, `getError`); without it shell-ui hides
+the local row and welcome screen and opens the add form on first launch, and
+`ServerMenuData.localName` is absent. Test `host.local` for local mode, never `host.desktop`.
+`host.rendered?.()` tells the host that new content is on screen (used to reveal it without a
+flash of the previous one). `main.ts` must not await `mountShellPages()` at the top level:
+WebKitGTK 2.50 to 2.52 hangs when a frame is removed while its module still awaits. On both desktop and Android,
 shell-ui keeps only server management (no Settings screen in the server list) and renders a
 subtle footer showing the app version and a "Check for updates" action (on desktop, clicking
 the version 5 times activates `developerMode` without auto-opening DevTools). When
@@ -499,6 +511,63 @@ falls back to the list; only an empty query auto-connects or shows the welcome s
   into `macos-15-intel` (`--x64`) and `macos-latest` (`--arm64`) because `sharp`
   native binaries are arch-specific.
 
+## Remote-only desktop app (`native/desktop-remote`, Tauri 2)
+
+"Pika Chat Remote" only connects to servers and uses the system's engine (WebView2, WKWebView,
+WebKitGTK 2.42+). It has its own identifier `io.github.jasonzzx.pikachat.remote`, data, update
+feed and packages, and runs beside the full app. It implements the same `pikaNative` and
+`pikaShell`, so a change to either has to be made in three hosts.
+Its icons are the full app's with `#274C7F` for `#35564A`: replace the color in `src/app/icon.svg` and
+run `pnpm tauri icon` on a 1024 px picture of it.
+
+- **One window, two views.** The transparent shell view `chrome` lies above the server view
+  `remote-<uuid>`, covers only the title bar (`Screen::Strip`) and grows to the whole window for
+  shell pages and the server menu. The server page is covered, never hidden or reloaded. Only
+  Rust knows the screen; it waits for `rendered()` before growing the view.
+- **Permissions.** Server pages get a capability per origin with `page_*` commands only, and every
+  such command goes through `shell::from_page`, which checks view and origin. Write
+  `.webview("remote-*")`, never `.window(...)`: Tauri treats the two as alternatives, and both
+  views share a window. A new command must be listed in `build.rs` and in `capabilities/shell.json`
+  or `page.rs`. Parameter types validate, because Tauri parses them before the command runs.
+- **Never hold the `Shell` mutex** across an `await`, `cookies()`, or anything else that lets the
+  main loop run: on Linux those calls spin it, and the next event locks again.
+- **A profile per server**, by UUID. Changing the origin assigns a new UUID, since cookies do not
+  separate ports. Removed profiles are deleted again at the next start (`removedServers`).
+  WebKitGTK keeps its cache next to the cookies: clear it through `storage.rs`, never by folder.
+  WebView2 goes on saving cookies after a view has closed, and a view opened meanwhile finds none:
+  always wait for `views::profile_released` before opening a server.
+- **Connected means** the first theme message of the current attempt has arrived. Load events also
+  fire for `about:blank` and for errors.
+- **The app's own requests** all use `http.rs`: system proxy, system certificates, a limit for each
+  kind, and the profile's cookies as a header of that one request, so that a redirect to another
+  host or port does not get them.
+- **Notifications** (`watcher.rs`): a round every 10 s with 8 s for its requests asks
+  `GET /api/chat/generations/[id]` for each tracked turn, then the topic for title and path.
+  `completed`, `failed` / `interrupted` and new approvals notify once, `stopped` never;
+  401/403/404/410 forget the turn, anything else is tried again. Ended turns are remembered, since
+  the page may hand them over again. Nothing is posted while the window is in front.
+- **Platform code** lives in `views/<platform>.rs`. Windows focus events also fire when the keyboard
+  moves between the two views, and a hidden window can stay the foreground window: ask
+  `views::is_active`. Tao keeps its own idea of "minimized", so `views::present` always calls
+  `unminimize`. On Wayland a window only comes to the front by being shown anew.
+- **Notification clicks on Windows** start the app through its link protocol. Any web page can do
+  the same, so only `/assistant/` paths of the current server open; other links just show the window.
+- **Updates** (`updates.rs`, `tauri-plugin-updater`): the package stays in memory and only comes back from
+  the plugin if its signature fits `plugins.updater.pubkey`; `requireSignedVersion` also refuses an
+  old package offered as a new version. Never remove either. The app installs rpm files itself, since
+  Fedora refuses packages without a signature of their own unless told otherwise (`--nosignature`).
+  Only `window::quit` gives up the single instance: an app started during an installation would
+  delete the package or go on as the old version. A lost signing key, or another one, cuts off every
+  installed app; `release-assets.mjs` fails if the packages and the app disagree about it.
+- **Make a new HTTP client for each use.** reqwest reads the proxy of Windows and macOS once per client,
+  and the app runs for days.
+- **WebKitGTK does not pass on files dropped from other programs** (CVE-2025-13947);
+  `dropped-files.ts` and `views/linux.rs` make up for it, and only for drags of other programs.
+- **Tests:** `scripts/smoke-windows.ps1` operates the installed app with real input on the Windows
+  runner against `scripts/smoke-server.mjs`; macOS only starts it. Extend it with new behaviour
+  that depends on the platform. Upgrade Tauri on its own and repeat these checks: views in one
+  window are an `unstable` feature.
+
 ## Navigation rule: no in-app browser windows
 
 The desktop app never opens a second in-app window. `window.open` /
@@ -541,20 +610,22 @@ own), so `allowBuilds` needs only `esbuild`.
   injects it (esbuild `define`, electron-builder `extraMetadata.version`).
   The tag check ("Verify tag matches package.json version", `github.ref_type == 'tag'` only)
   runs once, in `quality-gate`, so a mismatched tag builds nothing past it.
-- `release.yml`: `build-docker`, `build-desktop` (ubuntu/windows/macos matrix) and
-  `build-android` each need `quality-gate`. `build-and-push` (the multi-arch manifest and the
-  `X.Y.Z` / `vX.Y.Z` / `X.Y` tags, plus `latest` unless the tag is a prerelease) needs
-  `[build-docker, build-desktop, build-android]`, and `create-release` needs
-  `[build-and-push, build-desktop, build-android]` and attaches everything, so one tag yields
-  the Docker image and one GitHub Release with the desktop installers and the APK together or
-  not at all: a failed native build pushes no image tags. The image now publishes after the
-  native builds, and a flaky native runner holds it until re-run; the per-arch
-  `docker-digest-*` artifacts are kept 7 days (was 1) so a re-run still finds them. Tags
-  containing `-` are prereleases. `workflow_dispatch` on a branch only builds artifacts
-  for testing: `build-and-push` is gated on
-  `github.ref_type == 'tag'` and `create-release` needs it, so both skip; otherwise a branch
-  run would publish `:latest` and a "Latest" release named after the branch
-  that electron-updater auto-installs. `ci.yml` has a `native` job (typecheck, tests, bundle).
+- `release.yml`: `build-docker`, `build-desktop` (ubuntu/windows/macos matrix), `build-android` and
+  `build-desktop-remote` (the reusable `desktop-remote.yml`, which `ci.yml` calls too) each need
+  `quality-gate`. `release-assets` waits for the three client builds and merges their files with
+  `native/desktop-remote/scripts/release-assets.mjs`, which fails on duplicate or missing names and
+  writes `latest-remote.json`, the update manifest of the remote-only app. `build-and-push` (the
+  multi-arch manifest and the `X.Y.Z` / `vX.Y.Z` / `X.Y` tags, plus `latest` unless the tag is a
+  prerelease) needs `[build-docker, release-assets]`, and `create-release` needs `build-and-push`:
+  one tag yields the Docker image and one GitHub Release with all clients, or nothing. A flaky
+  native runner holds the image until it is run again; the per-arch `docker-digest-*` artifacts are
+  kept 7 days for that. Tags containing `-` are prereleases. `workflow_dispatch` on a branch builds
+  and merges everything but publishes nothing: images are pushed, and `build-and-push` runs, only
+  for `github.ref_type == 'tag'`; otherwise a branch run would publish `:latest` and a "Latest"
+  release that both desktop apps install.
+- Artifacts named `desktop-*` and `android-apk` end up in the release. Download them without
+  `merge-multiple`, which overwrites files of the same name silently, and give anything else
+  (screenshots) another prefix.
 - Updates: electron-updater (GitHub provider) on Windows NSIS (`oneClick: false`,
   `allowToChangeInstallationDirectory: true`, `installer.nsh` cleaning updater cache and
   optional `%AppData%` wipe checkbox on real uninstall) and Linux AppImage/deb/rpm
