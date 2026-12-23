@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 80
-- **Last Active**: 2026-12-22
+- **Total Sessions**: 81
+- **Last Active**: 2026-12-23
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~99 | Active |
+| `journal-2.md` | ~122 | Active |
 | `journal-1.md` | ~2000 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 81 | 2026-12-23 | 验证 Tauri 桌面端与 Expo 移动端 | `0c9fef0`, `5ee2a19` | `dev-v1.4` |
 | 80 | 2026-12-22 | 聊天输入框斜杠命令与按消息版本保存技能选择 | `3382292`, `7aa956e` | `dev-v1.3` |
 | 79 | 2026-12-21 | MCP 非只读工具逐次审批 | `c808fe0`, `a1a4932` | `dev-v1.3` |
 | 78 | 2026-12-21 | 远程 MCP OAuth 授权与按需续期 | `990d1da`, `2fe48d7` | `dev-v1.3` |
