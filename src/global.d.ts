@@ -15,9 +15,11 @@ declare global {
   type DesktopStorageCategory = "webCache" | "updaterCache" | "logsAndTemp";
 
   interface DesktopStorageUsage {
-    localDataBytes: number;
+    /** Absent in shells without a local mode, as is `openLocalDataFolder`. */
+    localDataBytes?: number;
     webCacheBytes: number;
-    updaterCacheBytes: number;
+    /** Absent in shells that keep no update packages on the disk. */
+    updaterCacheBytes?: number;
     logsAndTempBytes: number;
   }
 
@@ -38,7 +40,7 @@ declare global {
     setHotkey(accelerator: string | null): Promise<{ ok: boolean }>;
     getStorageUsage(): Promise<DesktopStorageUsage>;
     clearStorage(category: DesktopStorageCategory): Promise<DesktopStorageUsage>;
-    openLocalDataFolder(): Promise<void>;
+    openLocalDataFolder?(): Promise<void>;
     checkForUpdates(): Promise<void>;
     openDevTools(): Promise<void>;
     openDesktopLog(): Promise<void>;

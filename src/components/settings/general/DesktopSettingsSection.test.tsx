@@ -118,6 +118,30 @@ describe("DesktopSettingsSection", () => {
     });
   });
 
+  it("leaves out what the shell does not keep", async () => {
+    window.pikaNative = {
+      serverName: "Home",
+      notify: vi.fn(),
+      showServerMenu: vi.fn(),
+      openServers: vi.fn(),
+      desktop: stubDesktop({
+        getStorageUsage: vi.fn().mockResolvedValue({
+          webCacheBytes: 1048576,
+          logsAndTempBytes: 1048576,
+        }),
+        openLocalDataFolder: undefined,
+      }),
+    };
+
+    renderWithIntl(<DesktopSettingsSection />);
+
+    expect(await screen.findByText(/\(2\.0 MB total\)/)).toBeInTheDocument();
+    expect(screen.getByText("Web & media cache")).toBeInTheDocument();
+    expect(screen.getByText("Logs & temporary files")).toBeInTheDocument();
+    expect(screen.queryByText("Local mode data")).toBeNull();
+    expect(screen.queryByText("Updater cache")).toBeNull();
+  });
+
   it("records a global shortcut, cancels on Escape, and reports registration errors", async () => {
     const setHotkey = vi
       .fn()
