@@ -23,7 +23,8 @@ if (chrome === "titlebar") {
 } else if (chrome === "menu") {
   await mountServerMenu(host);
 } else {
-  await mountShellPages();
+  // Not awaited: WebKitGTK 2.50 to 2.52 hangs when a frame is removed while its module still awaits.
+  void mountShellPages();
 }
 
 function readShellTheme(): DesktopThemeColors {
@@ -176,6 +177,7 @@ async function mountShellPages() {
     document.body.replaceChildren(view);
     view.querySelector<HTMLElement>("[data-focus]")?.focus();
     syncCanGoBack();
+    host.rendered?.();
   }
 
   function heading(title: string, body?: string) {

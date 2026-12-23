@@ -49,6 +49,8 @@ export interface PikaShell {
   returnToServer(): Promise<void>;
   setCanGoBack?(canGoBack: boolean): void;
   onBack?(listener: () => void): () => void;
+  // Called whenever a page or the server menu has put new content on screen.
+  rendered?(): void;
   checkForUpdates(): Promise<void>;
   // Only hosts that run a local server; without it there is no local row or welcome screen.
   local?: {
