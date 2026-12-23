@@ -9,7 +9,7 @@ use std::{
 
 use reqwest::{Client, cookie::Jar};
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, async_runtime};
+use tauri::{AppHandle, async_runtime};
 use tokio::time::{sleep, timeout};
 
 use crate::{
@@ -127,11 +127,12 @@ async fn ask_about_all(app: &AppHandle, was_watching: bool) {
         return;
     }
     let Some(jar) = http::cookies(&view, &server.to_url()).await.map(Arc::new) else { return };
+    let client = http::client();
     for (id, known) in tracked {
-        let (app, server, jar) = (app.clone(), server.clone(), jar.clone());
+        let (app, client, server, jar) = (app.clone(), client.clone(), server.clone(), jar.clone());
         async_runtime::spawn(async move {
             // Without an answer, such as while offline, the next round asks again.
-            let answer = ask(&app, &server, &jar, &id, &known, was_watching);
+            let answer = ask(&client, &server, &jar, &id, &known, was_watching);
             if let Ok(Ok(answer)) = timeout(ANSWER_TIMEOUT, answer).await {
                 log_error("notification", settle(&app, id, answer, was_watching).await);
             }
@@ -141,21 +142,20 @@ async fn ask_about_all(app: &AppHandle, was_watching: bool) {
 
 /// None when there is nothing to follow anymore: the topic is deleted, or the user has signed out.
 async fn ask(
-    app: &AppHandle,
+    client: &Client,
     server: &ServerUrl,
     jar: &Jar,
     id: &str,
     known: &HashSet<String>,
     was_watching: bool,
 ) -> reqwest::Result<Option<(Generation, Option<Toast>)>> {
-    let client = app.state::<Client>();
     let url = server.at(&["api", "chat", "generations", id]);
-    let Some(GenerationAnswer { generation }) = http::get(&client, url, jar).await? else { return Ok(None) };
+    let Some(GenerationAnswer { generation }) = http::get(client, url, jar).await? else { return Ok(None) };
     let news = generation.news(known).filter(|_| !was_watching);
     let Some(body) = news else { return Ok(Some((generation, None))) };
     let Some(topic_id) = &generation.topic_id else { return Ok(None) };
     let url = server.at(&["api", "topics", topic_id]);
-    let Some(Topic { title, assistant_id }) = http::get(&client, url, jar).await? else { return Ok(None) };
+    let Some(Topic { title, assistant_id }) = http::get(client, url, jar).await? else { return Ok(None) };
     let page = server.at(&["assistant", &assistant_id, topic_id]);
     Ok(Some((generation, Some(Toast { title, body, page }))))
 }

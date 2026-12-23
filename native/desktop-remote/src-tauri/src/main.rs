@@ -35,7 +35,6 @@ fn main() {
         .menu(menus::menu_bar)
         .on_web_content_process_terminate(|view| shell::on_incident(view, views::Incident::Crashed));
     builder
-        .manage(http::client())
         .manage(files::Downloads::default())
         .invoke_handler(tauri::generate_handler![
             connection::connect,

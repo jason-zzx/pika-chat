@@ -5,7 +5,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use reqwest::Client;
 use serde::Serialize;
 use tauri::{
     AppHandle, Manager, Url, Webview, async_runtime,
@@ -153,7 +152,7 @@ fn seed_theme(view: &Webview, url: &ServerUrl, theme: String) {
 
 /// Closes a server view that is no longer wanted.
 pub async fn leave(app: &AppHandle, remote: Remote) -> CommandResult {
-    if let Some(deletion) = delete_temporary_topic(app, &remote).await {
+    if let Some(deletion) = delete_temporary_topic(&remote).await {
         async_runtime::spawn(deletion);
     }
     on_main(app, move |app| {
@@ -165,11 +164,10 @@ pub async fn leave(app: &AppHandle, remote: Remote) -> CommandResult {
 
 /// Reads the cookies for deleting the page's temporary chat, for which the view must still be open, and returns the
 /// request. If that fails, the server deletes the chat in the end.
-pub async fn delete_temporary_topic(app: &AppHandle, remote: &Remote) -> Option<impl Future<Output = ()> + use<>> {
+pub async fn delete_temporary_topic(remote: &Remote) -> Option<impl Future<Output = ()> + use<>> {
     let url = remote.url.at(&["api", "topics", remote.temporary_topic.as_ref()?]);
     let cookie = http::cookie_header(&remote.view, &url).await;
-    let client = app.state::<Client>().inner().clone();
-    Some(async move { shell::log_error("temporary chat", http::delete(&client, url, cookie).await) })
+    Some(async move { shell::log_error("temporary chat", http::delete(url, cookie).await) })
 }
 
 /// Drops a server view that has not connected yet, so that it can no longer take over the window.

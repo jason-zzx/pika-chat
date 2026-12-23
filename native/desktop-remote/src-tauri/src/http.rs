@@ -1,20 +1,45 @@
 use std::{net::Ipv6Addr, time::Duration};
 
+#[cfg(target_os = "linux")]
+use reqwest::Proxy;
 use reqwest::{
-    Client, StatusCode,
+    Client, ClientBuilder, StatusCode,
     cookie::{CookieStore, Jar},
     header::{COOKIE, HeaderValue},
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use tauri::{State, Url, Webview, async_runtime, webview::Cookie};
+use tauri::{Url, Webview, async_runtime, webview::Cookie};
 
 use crate::config::ServerUrl;
 
+/// On Windows and macOS, a client keeps the proxy that the system had when it was made. So nobody keeps a client.
 pub fn client() -> Client {
+    configure(Client::builder()).build().expect("http client")
+}
+
+/// For all requests of the shell.
+fn configure(builder: ClientBuilder) -> ClientBuilder {
     // Requests that may take longer, such as downloads, still end when nothing arrives anymore.
     let timeout = Duration::from_secs(30);
-    Client::builder().connect_timeout(timeout).read_timeout(timeout).build().expect("http client")
+    let builder = builder.connect_timeout(timeout).read_timeout(timeout);
+    #[cfg(target_os = "linux")]
+    let builder = builder.proxy(Proxy::custom(system_proxy));
+    builder
+}
+
+/// Asks the same source as WebKitGTK. By itself, reqwest would only look at environment variables.
+#[cfg(target_os = "linux")]
+fn system_proxy(url: &Url) -> Option<String> {
+    use gtk::{gio, prelude::*};
+
+    let proxies = gio::ProxyResolver::default().lookup(url.as_str(), gio::Cancellable::NONE).ok()?;
+    let proxy = proxies.first().filter(|proxy| *proxy != "direct://")?;
+    // As in GIO, such a proxy gets the name of the host, not its address. That is what the "h" means to reqwest.
+    Some(match proxy.split_once("://") {
+        Some(("socks" | "socks5", address)) => format!("socks5h://{address}"),
+        _ => proxy.to_string(),
+    })
 }
 
 #[derive(Serialize)]
@@ -25,15 +50,15 @@ pub struct Health {
 
 /// None when the server cannot be reached; native/shell-ui decides what an answer means.
 #[tauri::command]
-pub async fn check_server(client: State<'_, Client>, url: ServerUrl) -> Result<Option<Health>, String> {
-    let request = client.get(format!("{url}/api/health")).timeout(Duration::from_secs(5));
+pub async fn check_server(url: ServerUrl) -> Result<Option<Health>, String> {
+    let request = client().get(format!("{url}/api/health")).timeout(Duration::from_secs(5));
     let Ok(response) = request.send().await else { return Ok(None) };
     Ok(Some(Health { ok: response.status().is_success(), body: response.json().await.ok() }))
 }
 
 /// Something that is gone already counts as deleted.
-pub async fn delete(client: &Client, url: Url, cookie: Option<HeaderValue>) -> reqwest::Result<()> {
-    let mut request = client.delete(url).timeout(Duration::from_secs(3));
+pub async fn delete(url: Url, cookie: Option<HeaderValue>) -> reqwest::Result<()> {
+    let mut request = client().delete(url).timeout(Duration::from_secs(3));
     if let Some(cookie) = cookie {
         request = request.header(COOKIE, cookie);
     }

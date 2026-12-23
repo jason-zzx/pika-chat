@@ -10,7 +10,7 @@ use std::{
 
 use percent_encoding::percent_decode_str;
 use reqwest::{
-    Client, Response,
+    Response,
     header::{CONTENT_DISPOSITION, COOKIE},
 };
 use tauri::{AppHandle, Manager, Url, Webview, async_runtime, webview::DownloadEvent};
@@ -53,7 +53,7 @@ pub fn open_attachment(view: Webview, url: Url) {
 
 async fn fetch_and_open(view: &Webview, url: Url) -> Result<(), Box<dyn Error + Send + Sync>> {
     let app = view.app_handle();
-    let mut request = app.state::<Client>().get(url.clone());
+    let mut request = http::client().get(url.clone());
     if let Some(cookie) = http::cookie_header(view, &url).await {
         request = request.header(COOKIE, cookie);
     }
