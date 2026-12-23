@@ -2,9 +2,11 @@ import type { ServerCheck } from "./host";
 
 export function normalizeServerUrl(input: string): string | null {
   const text = input.trim();
-  const url = URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
-  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return null;
-  return url.origin;
+  const href = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+  // Not URL.parse: the system web engine on macOS 14 does not have it.
+  if (!URL.canParse(href)) return null;
+  const url = new URL(href);
+  return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
 }
 
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;

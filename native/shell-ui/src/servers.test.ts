@@ -13,8 +13,9 @@ describe("normalizeServerUrl", () => {
     expect(normalizeServerUrl("http://example.com:80")).toBe("http://example.com");
   });
 
-  it("rejects empty input and non-http schemes", () => {
+  it("rejects empty or malformed input and non-http schemes", () => {
     expect(normalizeServerUrl("")).toBeNull();
+    expect(normalizeServerUrl("http://exa mple.com")).toBeNull();
     expect(normalizeServerUrl("ftp://example.com")).toBeNull();
     expect(normalizeServerUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeServerUrl("file:///etc/passwd")).toBeNull();
