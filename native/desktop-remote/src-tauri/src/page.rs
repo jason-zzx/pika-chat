@@ -1,10 +1,12 @@
 //! What a server page may ask of the shell (src/remote-bridge.ts).
 
+use serde::Deserialize;
 use serde_json::json;
 use tauri::{Webview, ipc::CapabilityBuilder};
 
 use crate::{
     config::Server,
+    connection,
     shell::{self, Anchor, CommandResult, ServersPage},
     theme::PageTheme,
 };
@@ -16,18 +18,25 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .remote(server.url.to_pattern())
         .webview("remote-*")
         .permission("allow-page-open-servers")
+        .permission("allow-page-set-temporary-topic")
         .permission("allow-page-show-server-menu")
         .permission("allow-page-theme")
+        .permission("allow-page-zoom")
 }
 
-pub fn script(server: &Server) -> String {
-    let argument = json!({ "origin": server.url, "platform": shell::PLATFORM, "serverName": server.name });
+pub fn script(server: &Server, connected_since: u64) -> String {
+    let argument = json!({
+        "origin": server.url,
+        "platform": shell::PLATFORM,
+        "serverName": server.name,
+        "connectedSince": connected_since,
+    });
     format!("((__PIKA__) => {{ {} }})({argument});", include_str!("../../dist/remote-bridge.js"))
 }
 
 #[tauri::command]
 pub async fn page_theme(webview: Webview, theme: PageTheme) -> CommandResult {
-    shell::from_page(webview, move |app| shell::report_theme(app, theme)).await
+    shell::from_page(webview, move |app| connection::report_theme(app, theme)).await
 }
 
 #[tauri::command]
@@ -38,4 +47,41 @@ pub async fn page_show_server_menu(webview: Webview, anchor: Anchor) -> CommandR
 #[tauri::command]
 pub async fn page_open_servers(webview: Webview, screen: ServersPage) -> CommandResult {
     shell::from_page(webview, move |app| shell::show_page(app, screen.query())).await
+}
+
+/// The id of a topic, as far as the shell needs to know: something to put into a path.
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+pub struct TopicId(pub String);
+
+impl TryFrom<String> for TopicId {
+    type Error = &'static str;
+
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        (1..=64).contains(&id.len()).then_some(Self(id)).ok_or("expected a topic id")
+    }
+}
+
+#[tauri::command]
+pub async fn page_set_temporary_topic(webview: Webview, id: Option<TopicId>) -> CommandResult {
+    shell::from_page(webview, move |app| {
+        if let Some(remote) = &mut shell::state(app).remote {
+            remote.temporary_topic = id.map(|id| id.0);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Zoom {
+    In,
+    Out,
+    Reset,
+}
+
+#[tauri::command]
+pub async fn page_zoom(webview: Webview, zoom: Zoom) -> CommandResult {
+    shell::from_page(webview, move |app| connection::zoom(app, zoom)).await
 }

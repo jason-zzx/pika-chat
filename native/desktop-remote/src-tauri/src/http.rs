@@ -1,14 +1,20 @@
-use std::time::Duration;
+use std::{net::Ipv6Addr, time::Duration};
 
-use reqwest::Client;
+use reqwest::{
+    Client, StatusCode,
+    cookie::{CookieStore, Jar},
+    header::{COOKIE, HeaderValue},
+};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::State;
+use tauri::{State, Url, Webview, async_runtime, webview::Cookie};
 
 use crate::config::ServerUrl;
 
 pub fn client() -> Client {
-    Client::new()
+    // Requests that may take longer, such as downloads, still end when nothing arrives anymore.
+    let timeout = Duration::from_secs(30);
+    Client::builder().connect_timeout(timeout).read_timeout(timeout).build().expect("http client")
 }
 
 #[derive(Serialize)]
@@ -23,4 +29,79 @@ pub async fn check_server(client: State<'_, Client>, url: ServerUrl) -> Result<O
     let request = client.get(format!("{url}/api/health")).timeout(Duration::from_secs(5));
     let Ok(response) = request.send().await else { return Ok(None) };
     Ok(Some(Health { ok: response.status().is_success(), body: response.json().await.ok() }))
+}
+
+/// Something that is gone already counts as deleted.
+pub async fn delete(client: &Client, url: Url, cookie: Option<HeaderValue>) -> reqwest::Result<()> {
+    let mut request = client.delete(url).timeout(Duration::from_secs(3));
+    if let Some(cookie) = cookie {
+        request = request.header(COOKIE, cookie);
+    }
+    let response = request.send().await?;
+    if response.status() == StatusCode::NOT_FOUND { Ok(()) } else { response.error_for_status().map(drop) }
+}
+
+/// The Cookie header that the pages in a view would send to this address.
+pub async fn cookie_header(view: &Webview, url: &Url) -> Option<HeaderValue> {
+    let view = view.clone();
+    // The answer comes from the event loop, so waiting for it there would never end.
+    let cookies = async_runtime::spawn_blocking(move || view.cookies()).await.ok()?.ok()?;
+    matching(cookies, url)
+}
+
+/// Leaves the rules about domains, paths, `Secure` and expiry to the jar. The jar itself must not go to the client:
+/// it ignores ports, so a redirect to another port of the same host would take the session along.
+fn matching(cookies: Vec<Cookie<'static>>, url: &Url) -> Option<HeaderValue> {
+    let jar = Jar::default();
+    for mut cookie in cookies {
+        // libsoup leaves out the brackets that belong to an IPv6 address in a URL.
+        if let Some(Ok(address)) = cookie.domain().map(str::parse::<Ipv6Addr>) {
+            cookie.set_domain(format!("[{address}]"));
+        }
+        jar.add_cookie_str(&cookie.to_string(), url);
+    }
+    jar.cookies(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sorted, because the jar keeps no order.
+    fn sent(cookies: &[&'static str], url: &str) -> Vec<String> {
+        let cookies = cookies.iter().map(|cookie| Cookie::parse(*cookie).unwrap()).collect();
+        let Some(header) = matching(cookies, &url.parse().unwrap()) else { return Vec::new() };
+        let mut sent: Vec<_> = header.to_str().unwrap().split("; ").map(str::to_owned).collect();
+        sent.sort();
+        sent
+    }
+
+    #[test]
+    fn cookies_go_only_to_their_own_domain() {
+        let cookies =
+            ["a=1; Domain=chat.example.com; Path=/", "b=2; Domain=.example.com; Path=/", "c=3; Domain=other.com"];
+        assert_eq!(sent(&cookies, "https://chat.example.com/x"), ["a=1", "b=2"]);
+        assert_eq!(sent(&cookies, "https://example.com/x"), ["b=2"]);
+        assert_eq!(sent(&cookies, "https://badexample.com/x"), [""; 0]);
+    }
+
+    #[test]
+    fn cookies_work_for_addresses() {
+        assert_eq!(sent(&["a=1; Domain=10.0.0.2; Path=/"], "http://10.0.0.2:3000/x"), ["a=1"]);
+        assert_eq!(sent(&["a=1; Domain=10.0.0.3; Path=/"], "http://10.0.0.2:3000/x"), [""; 0]);
+        assert_eq!(sent(&["a=1; Domain=::1; Path=/"], "http://[::1]:3000/x"), ["a=1"]);
+        assert_eq!(sent(&["a=1; Domain=[::1]; Path=/"], "http://[::1]:3000/x"), ["a=1"]);
+    }
+
+    #[test]
+    fn cookies_respect_path_and_secure() {
+        let cookies = ["a=1; Domain=h.com; Path=/api", "b=2; Domain=h.com; Path=/; Secure"];
+        assert_eq!(sent(&cookies, "http://h.com/api/topics/1"), ["a=1"]);
+        assert_eq!(sent(&cookies, "http://h.com/apis"), [""; 0]);
+        assert_eq!(sent(&cookies, "https://h.com/apis"), ["b=2"]);
+        assert_eq!(
+            sent(&["a=1; Domain=h.com; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT"], "http://h.com/"),
+            [""; 0]
+        );
+    }
 }

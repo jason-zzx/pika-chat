@@ -52,6 +52,13 @@ impl ServerUrl {
         format!("{}://{host}{port}", self.0.scheme())
     }
 
+    /// The host as cookies name it.
+    pub fn cookie_domain(&self) -> String {
+        let host = self.0.host_str().expect("http and https URLs have a host");
+        // libsoup leaves out the brackets of an IPv6 address.
+        if cfg!(target_os = "linux") { host.trim_matches(['[', ']']) } else { host }.to_owned()
+    }
+
     /// The host and port, which name a server that was saved without a name.
     pub fn host(&self) -> String {
         self.0.authority().to_owned()
@@ -63,6 +70,15 @@ pub struct Server {
     pub id: Uuid,
     pub name: String,
     pub url: ServerUrl,
+    /// In Electron's zoom levels: each one is a factor of 1.2.
+    #[serde(default)]
+    pub zoom: f64,
+}
+
+impl Server {
+    pub fn zoom_factor(&self) -> f64 {
+        1.2_f64.powf(self.zoom)
+    }
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -70,12 +86,21 @@ pub struct Server {
 pub struct Config {
     pub servers: Vec<Server>,
     pub last_server_id: Option<Uuid>,
+    /// When the app switched to that server, in milliseconds since 1970. The web app drops older drafts.
+    pub connected_since: u64,
     pub appearance: Appearance,
+    /// Their site data gets deleted again at the next start.
+    pub removed_servers: Vec<Uuid>,
 }
 
 impl Config {
     pub fn load(path: &Path) -> Self {
-        fs::read(path).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
+        // There is none before the first server.
+        let Ok(json) = fs::read(path) else { return Self::default() };
+        serde_json::from_slice(&json).unwrap_or_else(|error| {
+            log::error!("settings: {error}");
+            Self::default()
+        })
     }
 
     /// Renames a finished file into place, so that a crash cannot leave half of one behind.
