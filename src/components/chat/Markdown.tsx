@@ -2,7 +2,7 @@
 
 import { useMessages } from "next-intl";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import { Streamdown, type LinkSafetyConfig } from "streamdown";
+import { Streamdown, type LinkSafetyConfig, type MermaidOptions } from "streamdown";
 
 import type { CitationSource } from "@/lib/citation-sources";
 import { CITATION_COMPONENTS } from "./CitationSup";
@@ -100,6 +100,14 @@ const DARK_THEME_VARIABLES = {
   gridColor: "#3f3f46",
 };
 
+// Constants, not per-render objects: Streamdown redraws every diagram of a
+// message whose `config` identity changed, so a fresh object would redraw them
+// all on each streamed text update.
+const LIGHT_MERMAID: MermaidOptions = { config: { theme: "default" } };
+const DARK_MERMAID: MermaidOptions = {
+  config: { theme: "base", themeVariables: DARK_THEME_VARIABLES },
+};
+
 // The theme lives in a cookie + `dark` class on <html> (see
 // layout/use-theme-sync.ts), not in React context, so subscribe to class
 // mutations. SSR always reports light; mermaid only renders client-side, so
@@ -131,15 +139,6 @@ export default function Markdown({ text, citations }: MarkdownProps) {
     getDarkSnapshot,
     () => false,
   );
-  // Streamdown's memo comparator ignores the `mermaid` prop, so a fresh
-  // options object per render costs nothing (no reparse).
-  const mermaidOptions = {
-    config: {
-      theme: isDark ? "base" : "default",
-      ...(isDark ? { themeVariables: DARK_THEME_VARIABLES } : {}),
-    },
-  };
-
   // Streamdown's memo comparator ignores the `mermaid` prop, so an
   // already-rendered diagram would keep its old theme when isDark flips.
   // Remount via key, but only for messages that actually contain a mermaid
@@ -173,7 +172,7 @@ export default function Markdown({ text, citations }: MarkdownProps) {
       key={streamdownKey}
       className="chat-text chat-markdown space-y-3 [&_blockquote]:border-primary/50 [&_li]:py-0.5"
       plugins={plugins}
-      mermaid={mermaidOptions}
+      mermaid={isDark ? DARK_MERMAID : LIGHT_MERMAID}
       linkSafety={plainLinks ? PLAIN_LINKS : LINK_SAFETY}
       {...(plainLinks ? { controls: false } : {})}
       translations={translations}

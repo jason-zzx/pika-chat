@@ -249,6 +249,11 @@ Contracts that are easy to break (from `09-07-chat-renderer-syntax-plugins`):
   its baked-in theme across a dark/light toggle, so mermaid-containing
   messages pass a theme `key` to force remount. Do not key non-mermaid
   messages — that remounts (and reparses) every block on each theme toggle.
+- **Keep the `mermaid` prop's identity stable too.** The comparator ignoring
+  it does not make a fresh object free: once `children` changes, Streamdown
+  hands the new `config` to each diagram's effect and redraws it. Every
+  streamed text update then redrew all finished diagrams of that message,
+  restyling the whole document each time. Use the module-level constants.
 - Until plugins arrive, Streamdown renders its plain fallback; content stays
   readable and upgrades in place. Preserve that degraded path when touching
   the loader.
