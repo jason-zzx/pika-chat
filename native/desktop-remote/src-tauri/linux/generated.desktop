@@ -1,0 +1,6 @@
+# Tauri names this file after the product. The desktop looks the app up by its identifier, so it uses the other one.
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Exec={{exec}}
+Hidden=true

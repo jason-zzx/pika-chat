@@ -1,6 +1,15 @@
 {
   "bundle": {
-    "targets": ["nsis"]
+    "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "languages": ["English", "SimpChinese"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/installerSidebar.bmp",
+        "headerImage": "icons/installerHeader.bmp"
+      }
+    }
   },
   "plugins": {
     "deep-link": { "desktop": { "schemes": ["io.github.jasonzzx.pikachat.remote"] } }
