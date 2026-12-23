@@ -53,8 +53,7 @@ if (location.origin === __PIKA__.origin) {
         setHotkey: async (hotkey: string | null) => ({ ok: await invoke("page_set_hotkey", { hotkey }) }),
         getStorageUsage: () => invoke("page_storage_usage"),
         clearStorage: (category: string) => invoke("page_clear_storage", { category }),
-        // TODO(M4): updates.
-        checkForUpdates: async () => {},
+        checkForUpdates: () => invoke("page_check_for_updates"),
         openDevTools: () => invoke("page_open_dev_tools"),
         openDesktopLog: () => invoke("page_open_log"),
         setDeveloperMode: (enabled: boolean) => invoke("page_set_developer_mode", { enabled }),

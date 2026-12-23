@@ -37,7 +37,7 @@ window.pikaShell = {
   },
   connect: (id) => invoke("connect", { id }),
   returnToServer: () => invoke("return_to_server"),
-  checkForUpdates: async () => {},
+  checkForUpdates: () => invoke("check_for_updates"),
   desktop: {
     setTheme: (theme) => void invoke("set_shell_theme", { theme }),
     getDeveloperMode: () => invoke("developer_mode"),

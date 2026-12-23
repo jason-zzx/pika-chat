@@ -98,7 +98,7 @@ pub fn clean_up(app: &AppHandle) {
 }
 
 /// A path in a directory of its own, so that the file can keep its name.
-fn new_file(app: &AppHandle, name: &str) -> tauri::Result<PathBuf> {
+pub fn new_file(app: &AppHandle, name: &str) -> tauri::Result<PathBuf> {
     let dir = downloads_dir(app)?.join(Uuid::new_v4().to_string());
     fs::create_dir_all(&dir)?;
     Ok(dir.join(safe_name(name)))

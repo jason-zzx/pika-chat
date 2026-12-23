@@ -18,8 +18,8 @@ pub fn client() -> Client {
     configure(Client::builder()).build().expect("http client")
 }
 
-/// For all requests of the shell.
-fn configure(builder: ClientBuilder) -> ClientBuilder {
+/// For all requests of the shell, including those of the updater.
+pub fn configure(builder: ClientBuilder) -> ClientBuilder {
     // Requests that may take longer, such as downloads, still end when nothing arrives anymore.
     let timeout = Duration::from_secs(30);
     let builder = builder.connect_timeout(timeout).read_timeout(timeout);

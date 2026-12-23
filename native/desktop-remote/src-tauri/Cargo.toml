@@ -19,6 +19,7 @@ tauri = { version = "2.13.1", features = ["devtools", "linux-ksni", "tray-icon",
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
@@ -32,7 +33,8 @@ webkit2gtk = "3.1.0"
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-rfd = { version = "0.18.0", default-features = false }
+# Only with these controls do message boxes on Windows show the texts of their buttons.
+rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"

@@ -7,7 +7,11 @@ use std::{
 };
 
 use gdkx11::{X11Window, x11_get_server_time};
-use gtk::{FileChooserAction, FileChooserNative, ResponseType, gdk, gio, glib::TimeSpan, prelude::*};
+use gtk::{
+    ButtonsType, DialogFlags, FileChooserAction, FileChooserNative, MessageDialog, MessageType, ResponseType, gdk, gio,
+    glib::{MainContext, TimeSpan},
+    prelude::*,
+};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, webview::WebviewBuilder};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -19,7 +23,7 @@ use webkit2gtk::{
 use super::{EXPANDED, Incident, TITLEBAR};
 use crate::{
     config::{Bounds, WindowState},
-    shell::{log_error, on_incident},
+    shell::{APP_NAME, log_error, on_incident, on_main},
 };
 
 thread_local! {
@@ -57,7 +61,7 @@ pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Resul
     }
     gtk_window.set_decorated(true);
     let css = gtk::CssProvider::new();
-    css.load_from_data(b"decoration, window.csd { border-radius: 0; }").expect("valid css");
+    css.load_from_data(b"window decoration, window.csd { border-radius: 0; }").expect("valid css");
     let screen = GtkWindowExt::screen(&gtk_window).expect("window without a screen");
     gtk::StyleContext::add_provider_for_screen(&screen, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 
@@ -183,8 +187,20 @@ pub fn arrange(window: &Window, chrome: &Webview) -> tauri::Result<()> {
 
 pub fn present(window: &Window) -> tauri::Result<()> {
     let window = window.gtk_window()?;
+    if !is_wayland() || !window.is_active() {
+        raise(window.upcast_ref());
+    }
+    // They would stay behind the window.
+    let toplevels = gtk::Window::list_toplevels().into_iter().filter(|widget| widget.is_visible());
+    for dialog in toplevels.filter_map(|widget| widget.downcast::<gtk::Dialog>().ok()) {
+        raise(dialog.upcast_ref());
+    }
+    Ok(())
+}
+
+fn raise(window: &gtk::Window) {
     // Wayland does not let apps raise their windows, but a window that appears comes to the front.
-    if is_wayland() && !window.is_active() {
+    if is_wayland() {
         window.hide();
     }
     if let Some(x_window) = window.window().and_downcast_ref::<X11Window>() {
@@ -192,7 +208,6 @@ pub fn present(window: &Window) -> tauri::Result<()> {
         x_window.set_user_time(x11_get_server_time(x_window));
     }
     window.present();
-    Ok(())
 }
 
 pub fn hide(window: &Window) -> tauri::Result<()> {
@@ -257,6 +272,30 @@ pub fn watch(view: &Webview) -> tauri::Result<()> {
             }
         });
     })
+}
+
+/// Answers whether the user agrees.
+pub async fn ask(app: &AppHandle, text: String, yes: &'static str, no: Option<&'static str>) -> bool {
+    let (sender, answer) = oneshot::channel();
+    let shown = on_main(app, move |_| {
+        // With a parent, it would disappear together with the window.
+        let (parent, flags) = (None::<&gtk::Window>, DialogFlags::empty());
+        let dialog = MessageDialog::new(parent, flags, MessageType::Info, ButtonsType::None, &text);
+        dialog.set_title(APP_NAME);
+        if let Some(no) = no {
+            dialog.add_button(no, ResponseType::Cancel);
+        }
+        dialog.add_button(yes, ResponseType::Accept);
+        dialog.set_default_response(ResponseType::Accept);
+        MainContext::default().spawn_local(async move {
+            let response = dialog.run_future().await;
+            dialog.close();
+            let _ = sender.send(response == ResponseType::Accept);
+        });
+        Ok(())
+    });
+    log_error("dialog", shown.await);
+    answer.await.unwrap_or(false)
 }
 
 /// Answers with nothing if the user cancels.

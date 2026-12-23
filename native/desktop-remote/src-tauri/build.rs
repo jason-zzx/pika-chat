@@ -2,6 +2,7 @@ fn main() {
     // Listing the commands makes each one need a permission: the shell view gets its own from
     // capabilities/shell.json, server pages get theirs in src/page.rs.
     let commands = &[
+        "check_for_updates",
         "check_server",
         "close_menu",
         "connect",
@@ -11,6 +12,7 @@ fn main() {
         "open_log",
         "open_servers",
         "page_cancel_oauth",
+        "page_check_for_updates",
         "page_clear_storage",
         "page_clear_tracked_generations",
         "page_open_dev_tools",
