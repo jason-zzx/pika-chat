@@ -86,7 +86,7 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 - **Multi-Provider Support**: Connect OpenAI, Anthropic, Gemini, Ollama, OpenRouter, DeepSeek, or any OpenAI-compatible gateway; sync models from `/v1/models`, encrypt keys with AES-256-GCM, and isolate shared vs. personal configs.
 - **SQLite & S3 Storage**: Runs on embedded SQLite and local disk out of the box, or switches to S3-compatible storage (AWS S3, MinIO, R2, RustFS) with optional direct uploads (`S3_DIRECT_ACCESS=1`).
 - **Access Control & Quotas**: `Super Admin`, `Admin`, and `Member` roles, TOTP 2FA, and per-user/global storage quotas with orphan cleanup.
-- **Themes & Clients**: 8 light/dark presets, 4 text sizes, English & Simplified Chinese UI, installable PWA, Desktop (with zero-setup local mode), and Android 8.0+ apps.
+- **Themes & Clients**: 8 light/dark presets, 4 text sizes, English & Simplified Chinese UI, installable PWA, two Desktop apps (one with a zero-setup local mode, one small and remote-only), and Android 8.0+ apps.
 
 ---
 
@@ -172,16 +172,26 @@ Developing the Android app: see [`native/mobile/README.md`](native/mobile/README
 
 ## Desktop App
 
-A native desktop client (Electron) for Windows, macOS, and Linux that runs Pika Chat locally with no server setup or connects to remote Pika Chat servers, with system tray and global show/hide hotkey support.
+There are two desktop apps for Windows, macOS, and Linux. Both connect to remote Pika Chat servers and have a system tray, notifications, and a global show/hide hotkey. They keep separate data and can be installed side by side.
 
-- **Download** from [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases).
-- **Local Mode ("This computer")**: choose "Use on this computer" on first launch to run Pika Chat privately on your device with zero setup; data is stored under `<userData>/local/`.
+| | Pika Chat | Pika Chat Remote |
+|---|---|---|
+| **Choose it to** | Run Pika Chat on this computer, with or without servers | Only use servers you already have |
+| **Download** | 100–175 MB, brings its own browser engine | 2–5 MB, uses the system's browser engine |
+| **Files** | `pika-chat-<version>-…` | `pika-chat-remote-<version>-…` |
+| **Windows** (x64) | Installer or portable zip | Installer |
+| **macOS** (Apple silicon, Intel) | dmg | dmg, macOS 14 or later |
+| **Linux** (x64) | AppImage, deb, rpm | deb (Ubuntu 22.04, Debian 12 or later), rpm (Fedora) |
+
+- **Download** both from [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases).
+- **Local Mode ("This computer")**, Pika Chat only: choose "Use on this computer" on first launch to run Pika Chat privately on your device with zero setup; data is stored under `<userData>/local/`.
 - **Remote Servers**: connect to and switch between one or more remote Pika Chat servers anytime, each with an isolated sign-in session.
 - **Windows**: builds are unsigned; on the SmartScreen dialog choose "More info" → "Run anyway".
-- **macOS**: builds are unsigned; after moving the app to Applications run `xattr -dr com.apple.quarantine "/Applications/Pika Chat.app"` once.
-- **Linux**: GNOME needs the AppIndicator extension for the tray icon. Without a tray, relaunching the app shows the window.
+- **macOS**: builds are unsigned; after moving the app to Applications run `xattr -dr com.apple.quarantine "/Applications/Pika Chat.app"` once, or the same with `Pika Chat Remote.app`.
+- **Linux**: GNOME needs the AppIndicator extension for the tray icon. Without a tray, relaunching the app shows the window. In Pika Chat Remote, the global hotkey on Wayland needs a desktop that offers it (GNOME 48 or later).
+- **Proxies**: Pika Chat Remote does not support automatic proxy configuration (PAC) scripts or SOCKS proxies on Windows and macOS.
 
-Developing the desktop app (separate pnpm workspace under `native/`):
+Developing the desktop apps (separate pnpm workspace under `native/`; Pika Chat Remote also needs [Rust and the libraries for Tauri](https://tauri.app/start/prerequisites/)):
 
 ```bash
 DOCKER_BUILD=1 DATABASE_PATH=:memory: pnpm build
@@ -190,6 +200,8 @@ node native/desktop/scripts/build-server.mjs
 pnpm -C native -r typecheck && pnpm -C native -r test
 pnpm -C native/desktop start                          # run against local or remote servers
 pnpm -C native/desktop dist --linux AppImage deb rpm  # local package build
+pnpm -C native/desktop-remote start                   # run Pika Chat Remote
+pnpm -C native/desktop-remote dist                    # local package build of Pika Chat Remote
 ```
 
 ---
@@ -265,7 +277,7 @@ Configure Pika Chat through environment variables in your `.env` file or deploym
 - **Export & Sharing**: `jszip`, `modern-screenshot`, `qrcode`
 - **Object Storage**: `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/s3-request-presigner`
 - **Internationalization**: [next-intl](https://next-intl.dev/)
-- **Native Clients**: [Electron](https://www.electronjs.org/) (`electron-updater`), [Capacitor 9](https://capacitorjs.com/) (Android)
+- **Native Clients**: [Electron](https://www.electronjs.org/) (`electron-updater`), [Tauri 2](https://tauri.app/) (remote-only desktop app), [Capacitor 9](https://capacitorjs.com/) (Android)
 - **Testing**: [Vitest](https://vitest.dev/), React Testing Library, `:memory:` SQLite integration test harness
 
 ---

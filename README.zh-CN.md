@@ -86,7 +86,7 @@
 - **多服务商支持**：兼容主流厂商及 OpenAI 格式网关，支持 `/v1/models` 同步、AES-256-GCM 密钥加密及共享/私有配置隔离。
 - **SQLite 与 S3 存储**：开箱即用内置 SQLite 与本地磁盘，或切换至 S3 兼容存储（AWS S3、MinIO、R2、RustFS）并支持客户端直传（`S3_DIRECT_ACCESS=1`）。
 - **权限、2FA 与配额**：内置 `Super Admin` / `Admin` / `Member` 角色、TOTP 两步验证、全站/单用户存储配额及孤儿文件清理。
-- **主题与客户端**：8 套明暗预设、4 档对话字号、中英双语界面、可安装 PWA，并提供免配置本地模式的桌面端与 Android 8.0+ 客户端。
+- **主题与客户端**：8 套明暗预设、4 档对话字号、中英双语界面、可安装 PWA，并提供两个桌面端（一个带免配置本地模式，一个小巧、只连接远程服务器）与 Android 8.0+ 客户端。
 
 ---
 
@@ -172,16 +172,26 @@ Android 客户端要求 Android 8.0 或更高版本，用于连接一个或多�
 
 ## 桌面应用
 
-桌面客户端（Electron）支持 Windows、macOS 与 Linux，既可在本地“此电脑”模式免配置直接运行，也可连接远程服务器，并支持系统托盘与全局显示/隐藏快捷键。
+桌面端有两个应用，都支持 Windows、macOS 与 Linux，都能连接远程服务器，并提供系统托盘、通知和全局显示/隐藏快捷键。两者数据相互独立，可以同时安装。
 
-- **下载**：前往 [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases) 获取。
-- **本地模式（“此电脑”）**：首次启动选择“在此电脑上使用”即可在本机免配置运行，数据保存在系统应用数据目录（`<userData>/local/`）。
-- **连接远程服务器**：可随时添加并切换多个远程服务器，各服务器登录会话与本地数据相互独立。
+| | Pika Chat | Pika Chat Remote |
+|---|---|---|
+| **适合** | 在本机运行 Pika Chat，也可以连接服务器 | 只连接已有的服务器 |
+| **下载大小** | 100–175 MB，自带浏览器引擎 | 2–5 MB，使用系统的浏览器引擎 |
+| **文件名** | `pika-chat-<版本>-…` | `pika-chat-remote-<版本>-…` |
+| **Windows**（x64） | 安装程序或便携 zip | 安装程序 |
+| **macOS**（Apple 芯片、Intel） | dmg | dmg，需要 macOS 14 或更新版本 |
+| **Linux**（x64） | AppImage、deb、rpm | deb（Ubuntu 22.04、Debian 12 或更新版本）、rpm（Fedora） |
+
+- **下载**：两者都在 [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases)。
+- **本地模式（“此电脑”）**：仅 Pika Chat 提供。首次启动选择“在此电脑上使用”即可在本机免配置运行，数据保存在系统应用数据目录（`<userData>/local/`）。
+- **连接远程服务器**：可随时添加并切换多个远程服务器，各服务器登录会话相互独立。
 - **Windows**：安装包未签名，出现 SmartScreen 提示时点击“更多信息” → “仍要运行”。
-- **macOS**：应用未签名，拖入“应用程序”后执行一次 `xattr -dr com.apple.quarantine "/Applications/Pika Chat.app"`。
-- **Linux**：GNOME 需安装 AppIndicator 扩展才能显示托盘图标；没有托盘时，再次启动应用即可显示窗口。
+- **macOS**：应用未签名，拖入“应用程序”后执行一次 `xattr -dr com.apple.quarantine "/Applications/Pika Chat.app"`；Pika Chat Remote 则换成 `Pika Chat Remote.app`。
+- **Linux**：GNOME 需安装 AppIndicator 扩展才能显示托盘图标；没有托盘时，再次启动应用即可显示窗口。Pika Chat Remote 在 Wayland 上的全局快捷键需要桌面环境支持（GNOME 48 或更新版本）。
+- **代理**：Pika Chat Remote 在 Windows 和 macOS 上不支持自动配置脚本（PAC）和 SOCKS 代理。
 
-开发桌面应用（`native/` 下为独立的 pnpm 工作区）：
+开发桌面应用（`native/` 下为独立的 pnpm 工作区；Pika Chat Remote 另需安装 [Rust 和 Tauri 依赖的系统库](https://tauri.app/start/prerequisites/)）：
 
 ```bash
 DOCKER_BUILD=1 DATABASE_PATH=:memory: pnpm build
@@ -190,6 +200,8 @@ node native/desktop/scripts/build-server.mjs
 pnpm -C native -r typecheck && pnpm -C native -r test
 pnpm -C native/desktop start                          # 连接本地或远程服务器运行
 pnpm -C native/desktop dist --linux AppImage deb rpm  # 本地打包
+pnpm -C native/desktop-remote start                   # 运行 Pika Chat Remote
+pnpm -C native/desktop-remote dist                    # 打包 Pika Chat Remote
 ```
 
 ---
@@ -265,7 +277,7 @@ Pika Chat 通过根目录 `.env` 文件或容器环境进行配置：
 - **导出与分享**：`jszip`、`modern-screenshot`、`qrcode`
 - **对象存储适配**：`@aws-sdk/client-s3`、`@aws-sdk/s3-presigned-post`、`@aws-sdk/s3-request-presigner`
 - **国际化引擎**：[next-intl](https://next-intl.dev/)
-- **桌面与移动客户端**：[Electron](https://www.electronjs.org/)（集成 `electron-updater`）、[Capacitor 9](https://capacitorjs.com/)（Android）
+- **桌面与移动客户端**：[Electron](https://www.electronjs.org/)（集成 `electron-updater`）、[Tauri 2](https://tauri.app/)（仅远程桌面端）、[Capacitor 9](https://capacitorjs.com/)（Android）
 - **测试框架**：[Vitest](https://vitest.dev/)、React Testing Library、`:memory:` SQLite 集成测试套件
 
 ---
