@@ -12,13 +12,16 @@ percent-encoding = "2"
 reqwest = { version = "0.13.5", default-features = false, features = ["cookies", "json", "native-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# `unstable` is what allows two web views in one window.
-tauri = { version = "2.13.1", features = ["unstable"] }
+sys-locale = "0.3"
+# `unstable` is what allows two web views in one window. `linux-ksni` needs no library of the system for the tray.
+tauri = { version = "2.13.1", features = ["linux-ksni", "tray-icon", "unstable"] }
 tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
 tokio = { version = "1", features = ["sync", "time"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gdkx11 = "0.19.0"
 gtk = "0.19.0"
 webkit2gtk = "3.1.0"
 

@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     config::{Server, ServerUrl},
-    http,
+    http, menus,
     page::{self, Zoom},
     shell::{self, CommandResult, Screen, ServersPage, on_main, state},
     theme::PageTheme,
@@ -140,7 +140,11 @@ pub async fn leave(app: &AppHandle, remote: Remote) -> CommandResult {
     if let Some(deletion) = delete_temporary_topic(app, &remote).await {
         async_runtime::spawn(deletion);
     }
-    on_main(app, move |_| remote.view.close()).await
+    on_main(app, move |app| {
+        menus::refresh(app)?;
+        remote.view.close()
+    })
+    .await
 }
 
 /// Reads the cookies for deleting the page's temporary chat, for which the view must still be open, and returns the
@@ -284,6 +288,7 @@ pub async fn save_server(app: AppHandle, id: Option<Uuid>, name: String, url: Se
         Ok((server, outdated))
     })
     .await?;
+    on_main(&app, menus::refresh).await?;
     if let Some(id) = outdated {
         forget(&app, id).await?;
     }
@@ -293,11 +298,14 @@ pub async fn save_server(app: AppHandle, id: Option<Uuid>, name: String, url: Se
 #[tauri::command]
 pub async fn remove_server(app: AppHandle, id: Uuid) -> CommandResult {
     on_main(&app, move |app| {
-        let mut shell = state(app);
-        shell.config.servers.retain(|server| server.id != id);
-        shell.config.last_server_id.take_if(|last| *last == id);
-        shell.config.removed_servers.push(id);
-        shell.save()
+        {
+            let mut shell = state(app);
+            shell.config.servers.retain(|server| server.id != id);
+            shell.config.last_server_id.take_if(|last| *last == id);
+            shell.config.removed_servers.push(id);
+            shell.save()?;
+        }
+        menus::refresh(app)
     })
     .await?;
     forget(&app, id).await
@@ -328,13 +336,14 @@ pub async fn return_to_server(app: AppHandle) -> CommandResult {
     .await
 }
 
+pub fn select(app: &AppHandle, id: Uuid) -> tauri::Result<()> {
+    if state(app).active_server_id() == Some(id) {
+        return shell::uncover(app);
+    }
+    shell::show_page(app, format!("?connect={id}"))
+}
+
 #[tauri::command]
 pub async fn select_server(app: AppHandle, id: Uuid) -> CommandResult {
-    on_main(&app, move |app| {
-        if state(app).active_server_id() == Some(id) {
-            return shell::uncover(app);
-        }
-        shell::show_page(app, format!("?connect={id}"))
-    })
-    .await
+    on_main(&app, move |app| select(app, id)).await
 }

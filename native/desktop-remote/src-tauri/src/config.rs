@@ -81,6 +81,30 @@ impl Server {
     }
 }
 
+/// What the button in the title bar does. On macOS it only hides the window, as the system's own does.
+#[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseAction {
+    #[default]
+    Tray,
+    Quit,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct WindowState {
+    pub bounds: Option<Bounds>,
+    pub maximized: bool,
+}
+
+/// Where the window is while it does not fill the screen, in whatever unit the platform's code measures it.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct Bounds {
+    /// Wayland does not tell.
+    pub position: Option<(i32, i32)>,
+    pub size: (i32, i32),
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -89,6 +113,8 @@ pub struct Config {
     /// When the app switched to that server, in milliseconds since 1970. The web app drops older drafts.
     pub connected_since: u64,
     pub appearance: Appearance,
+    pub close_action: CloseAction,
+    pub window: WindowState,
     /// Their site data gets deleted again at the next start.
     pub removed_servers: Vec<Uuid>,
 }

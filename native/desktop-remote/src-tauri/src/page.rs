@@ -1,11 +1,11 @@
 //! What a server page may ask of the shell (src/remote-bridge.ts).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{Webview, ipc::CapabilityBuilder};
 
 use crate::{
-    config::Server,
+    config::{CloseAction, Server},
     connection,
     shell::{self, Anchor, CommandResult, ServersPage},
     theme::PageTheme,
@@ -18,7 +18,9 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .remote(server.url.to_pattern())
         .webview("remote-*")
         .permission("allow-page-open-servers")
+        .permission("allow-page-set-close-action")
         .permission("allow-page-set-temporary-topic")
+        .permission("allow-page-settings")
         .permission("allow-page-show-server-menu")
         .permission("allow-page-theme")
         .permission("allow-page-zoom")
@@ -84,4 +86,29 @@ pub enum Zoom {
 #[tauri::command]
 pub async fn page_zoom(webview: Webview, zoom: Zoom) -> CommandResult {
     shell::from_page(webview, move |app| connection::zoom(app, zoom)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    close_action: CloseAction,
+}
+
+#[tauri::command]
+pub async fn page_settings(webview: Webview) -> CommandResult<Settings> {
+    shell::from_page(webview, |app| {
+        let config = &shell::state(app).config;
+        Ok(Settings { close_action: config.close_action })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn page_set_close_action(webview: Webview, action: CloseAction) -> CommandResult {
+    shell::from_page(webview, move |app| {
+        let mut shell = shell::state(app);
+        shell.config.close_action = action;
+        shell.save()
+    })
+    .await
 }
