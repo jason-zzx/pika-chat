@@ -3,6 +3,7 @@ import { afterAll, afterEach, assert, beforeEach, expect, it, onTestFinished, vi
 
 import { GET as getApproval, POST as decideApproval } from "@/app/api/chat/generations/[id]/approvals/[approvalId]/route";
 import { GET as active } from "@/app/api/chat/generations/route";
+import { GET as statusOf } from "@/app/api/chat/generations/[id]/route";
 import { GET as resume } from "@/app/api/chat/generations/[id]/stream/route";
 import { POST as post } from "@/app/api/chat/route";
 import { replayModelMessages } from "@/lib/ai/model-messages";
@@ -179,6 +180,10 @@ it("waits offline before connecting, serves complete arguments to the owner only
   const summary = await activeList();
   expect(summary.generations).toMatchObject([{ id: turn.id, pendingApprovalIds: [first.approvalId, second.approvalId] }]);
   expect(await activeList(other)).toEqual({ generations: [] });
+  const status = (session = cookie) => statusOf(jsonRequest(`/api/chat/generations/${turn.id}`, { cookie: session }), { params: Promise.resolve({ id: turn.id }) });
+  expect(await (await status()).json()).toEqual({ generation: summary.generations[0] });
+  expect((await status(other)).status).toBe(404);
+  expect((await status("")).status).toBe(401);
   expect(JSON.stringify(summary)).not.toMatch(/GitHub|create_issue|privateProject|PRIVATE-tail/);
   await expect(send("busy")).rejects.toMatchObject({ status: 409, messageKey: "generation.topicBusy" });
 
@@ -227,6 +232,10 @@ it("waits offline before connecting, serves complete arguments to the owner only
     transcriptForSummary(saved), buildShareMessages(saved, { includeAttachments: true })])).not.toMatch(/PRIVATE-tail|privateProject|privateTitle/);
   expect(searchHistory({ assistantId, topicId, historyMessageIds: [turn.assistantMessageId] }, actor, { query: "PRIVATE-tail" })).toEqual([]);
   expect(await activeList()).toEqual({ generations: [] });
+  const { generation: ended } = await (await status()).json();
+  // The assistant lives in the turn's private input, which is erased when it ends.
+  expect(ended).toMatchObject({ id: turn.id, topicId, assistantId: null, status: "completed" });
+  expect(ended).not.toHaveProperty("pendingApprovalIds");
 });
 
 it("keeps parallel approvals bound to their own tool even if the provider repeats an ID within a step", async () => {
