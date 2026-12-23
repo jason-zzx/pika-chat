@@ -1,5 +1,7 @@
 import type { locales } from "@/i18n/locales";
 import type { McpOAuthStart } from "@/lib/schemas/mcp";
+import type { AvailableModel } from "@/lib/schemas/provider";
+import type { ComposerModelPick } from "@/stores/composer-store";
 
 import messages from "../messages/en.json";
 
@@ -90,6 +92,8 @@ declare global {
     /** Present when the page is one screen of the shell's own navigation (the shell also sets the `pika_embed` cookie):
      * the shell owns Back except while an overlay is open, and this leaves the page. */
     closePage?(): void;
+    /** Pick a model in a native sheet. Null when dismissed. Optional: without it the page shows its own picker. */
+    pickModel?(input: { models: AvailableModel[]; value: ComposerModelPick | null }): Promise<ComposerModelPick | null>;
     mcpOAuth?: PikaNativeMcpOAuth;
     navigation?: PikaNativeNavigation;
     desktop?: PikaNativeDesktop;

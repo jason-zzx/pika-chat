@@ -13,6 +13,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SharedTooltip } from "@/components/ui/tooltip";
+import { usePikaNative } from "@/hooks/use-pika-native";
 import { isImageGenerationModel } from "@/lib/image-capabilities";
 import {
   formatContextTokens,
@@ -56,6 +57,7 @@ export default function ModelPicker({
     ? (models.data ?? []).filter((model) => model.provenance === "own")
     : models.data ?? [];
   const selected = findAvailableModel(available, value);
+  const pickModel = usePikaNative()?.pickModel;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const filtered = available.filter((model) => modelMatchesQuery(model, query));
@@ -73,6 +75,14 @@ export default function ModelPicker({
     <Popover
       open={open}
       onOpenChange={(next) => {
+        if (next && pickModel && !allowClear) {
+          void pickModel({ models: available, value }).then((pick) => {
+            if (pick) {
+              onChange(pick);
+            }
+          });
+          return;
+        }
         setOpen(next);
         if (!next) {
           setQuery("");
