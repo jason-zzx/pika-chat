@@ -11,7 +11,8 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, W
 use tokio::sync::oneshot;
 use uuid::Uuid;
 use webkit2gtk::{
-    FileChooserRequestExt, NetworkError, PolicyError, SettingsExt, WebProcessTerminationReason, WebView, WebViewExt,
+    FileChooserRequestExt, NetworkError, PolicyError, SettingsExt, WebInspectorExt, WebProcessTerminationReason,
+    WebView, WebViewExt,
 };
 
 use super::{EXPANDED, Incident, TITLEBAR};
@@ -47,6 +48,12 @@ pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Resul
     let vbox = window.default_vbox()?;
     let container = vbox.children()[0].clone().downcast::<gtk::Container>().expect("tauri's view container");
     let chrome = container.children()[0].clone();
+    // Developer tools that dock in the shell view would leave no room for the title bar. They get a window instead.
+    let inspector = chrome.downcast_ref::<WebView>().and_then(WebViewExt::inspector).expect("a view has an inspector");
+    inspector.connect_attach(|inspector| {
+        inspector.detach();
+        true
+    });
     container.remove(&chrome);
     chrome.set_size_request(-1, -1);
     vbox.remove(&container);

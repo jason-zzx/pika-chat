@@ -40,10 +40,10 @@ window.pikaShell = {
   checkForUpdates: async () => {},
   desktop: {
     setTheme: (theme) => void invoke("set_shell_theme", { theme }),
-    getDeveloperMode: async () => false,
-    setDeveloperMode: async () => {},
-    openDevTools: async () => {},
-    openDesktopLog: async () => {},
+    getDeveloperMode: () => invoke("developer_mode"),
+    setDeveloperMode: (enabled) => invoke("set_developer_mode", { enabled }),
+    openDevTools: () => invoke("open_dev_tools"),
+    openDesktopLog: () => invoke("open_log"),
     windowControls: {
       minimize: () => void invoke("window_control", { action: "minimize" }),
       toggleMaximize: () => void invoke("window_control", { action: "toggle-maximize" }),

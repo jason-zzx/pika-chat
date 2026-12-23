@@ -10,6 +10,7 @@ use crate::{
     config::{CloseAction, Server},
     connection,
     hotkey::{self, Hotkey},
+    logger,
     shell::{self, Anchor, CommandResult, ServersPage},
     theme::PageTheme,
 };
@@ -22,10 +23,13 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .webview("remote-*")
         .permission("allow-page-cancel-oauth")
         .permission("allow-page-clear-tracked-generations")
+        .permission("allow-page-open-dev-tools")
+        .permission("allow-page-open-log")
         .permission("allow-page-open-oauth")
         .permission("allow-page-open-servers")
         .permission("allow-page-prepare-oauth")
         .permission("allow-page-set-close-action")
+        .permission("allow-page-set-developer-mode")
         .permission("allow-page-set-hotkey")
         .permission("allow-page-set-notifications-enabled")
         .permission("allow-page-set-temporary-topic")
@@ -126,6 +130,7 @@ pub struct Settings {
     close_action: CloseAction,
     hotkey: Option<Hotkey>,
     notifications_enabled: bool,
+    developer_mode: bool,
 }
 
 #[tauri::command]
@@ -136,6 +141,7 @@ pub async fn page_settings(webview: Webview) -> CommandResult<Settings> {
             close_action: config.close_action,
             hotkey: config.hotkey.clone(),
             notifications_enabled: config.notifications_enabled,
+            developer_mode: config.developer_mode,
         })
     })
     .await
@@ -167,4 +173,19 @@ pub async fn page_set_hotkey(webview: Webview, hotkey: Option<Hotkey>) -> Comman
     let app = webview.app_handle().clone();
     shell::from_page(webview, |_| Ok(())).await?;
     hotkey::replace(&app, hotkey).await
+}
+
+#[tauri::command]
+pub async fn page_set_developer_mode(webview: Webview, enabled: bool) -> CommandResult {
+    shell::from_page(webview, move |app| shell::develop(app, enabled)).await
+}
+
+#[tauri::command]
+pub async fn page_open_dev_tools(webview: Webview) -> CommandResult {
+    shell::from_page(webview, shell::show_dev_tools).await
+}
+
+#[tauri::command]
+pub async fn page_open_log(webview: Webview) -> CommandResult {
+    shell::from_page(webview, logger::reveal).await
 }

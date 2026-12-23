@@ -123,6 +123,7 @@ pub struct Config {
     pub hotkey: Option<Hotkey>,
     pub close_action: CloseAction,
     pub notifications_enabled: bool,
+    pub developer_mode: bool,
     pub window: WindowState,
     /// Their site data gets deleted again at the next start.
     pub removed_servers: Vec<Uuid>,
@@ -138,6 +139,7 @@ impl Default for Config {
             hotkey: Some(Hotkey::default()),
             close_action: CloseAction::default(),
             notifications_enabled: true,
+            developer_mode: false,
             window: WindowState::default(),
             removed_servers: Vec::new(),
         }
