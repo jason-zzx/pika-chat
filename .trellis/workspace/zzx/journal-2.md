@@ -97,3 +97,26 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 81: 验证 Tauri 桌面端与 Expo 移动端
+<!-- trellis-session: v=2 fp=0695f0a50e8314b3 -->
+
+**Date**: 2026-12-23
+**Task**: 验证 Tauri 桌面端与 Expo 移动端
+**Branch**: `dev-v1.4`
+
+### Summary
+
+用原型验证桌面端改用 Tauri + Node、移动端改用 Expo（原生页面 + WebView 聊天页），两端结论均为建议继续。Linux、Windows 和一台 Android 16 手机实测通过；macOS 只打过包，审批通知、Windows 上失败与停止的通知、iOS 未验证。期间修复了流式输出时反复重画流程图的问题并补回归测试。原型保留在 spike/tauri-expo（6419ff4），不合并，正式迁移另立任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0c9fef0` | fix(chat): stop redrawing finished diagrams while a reply streams |
+| `5ee2a19` | docs(trellis): plan the Tauri and Expo validation and record Linux results |
+
+### Status
+
+[OK] **Completed**
