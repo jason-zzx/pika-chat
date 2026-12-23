@@ -74,7 +74,7 @@ pub fn quit(app: &AppHandle) -> tauri::Result<()> {
     let app = app.clone();
     async_runtime::spawn(async move {
         if let Some(remote) = remote
-            && let Some(deletion) = connection::delete_temporary_topic(&app, &remote).await
+            && let Some(deletion) = connection::delete_temporary_topic(&remote).await
         {
             deletion.await;
         }
