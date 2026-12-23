@@ -1,0 +1,20 @@
+{
+  "identifier": "shell",
+  "webviews": ["chrome"],
+  "permissions": [
+    "allow-check-server",
+    "allow-close-menu",
+    "allow-connect",
+    "allow-list-servers",
+    "allow-open-servers",
+    "allow-remove-server",
+    "allow-return-to-server",
+    "allow-save-server",
+    "allow-select-server",
+    "allow-set-shell-theme",
+    "allow-shell-ready",
+    "allow-shell-shown",
+    "allow-titlebar-state",
+    "allow-window-control"
+  ]
+}
