@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "window.pikaNative / window.pikaShell contracts, theme sync, downloads, OAuth and release rules the new shell must follow"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Turn states and approvals behind the shell-side notifications (R16-R18)"}
+{"file": ".trellis/spec/backend/temporary-chat.md", "reason": "Deletion of the active temporary chat on quit and server switch (R23)"}
+{"file": ".trellis/spec/backend/mcp-client.md", "reason": "OAuth handoff between the page, the shell and the system browser (R22)"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Conventions for the web changes in the chat pool and the desktop settings section"}
+{"file": ".trellis/tasks/12-23-tauri-desktop-remote/research/tauri-remote-findings.md", "reason": "Verified view layout, frameless window, Wayland hotkey and packaging facts"}
+{"file": ".trellis/tasks/archive/2026-12/12-22-native-tauri-expo-spike/research/phase1-tauri.md", "reason": "Prototype results: notification clicks on Windows, performance baseline and memory options"}

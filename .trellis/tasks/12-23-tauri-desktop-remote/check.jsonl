@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify new members stay optional and the full version and Android are unchanged (R30)"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Verify which turn states notify and that stopped, temporary and foreign turns stay silent"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Verify the web changes follow the frontend conventions"}
+{"file": ".trellis/tasks/12-23-tauri-desktop-remote/research/tauri-remote-findings.md", "reason": "Verify the shell follows the three layout rules and the hotkey identity requirement"}
+{"file": ".trellis/tasks/archive/2026-12/12-22-native-tauri-expo-spike/research/phase1-tauri.md", "reason": "Compare measurements with the prototype and Electron baseline (R29)"}
