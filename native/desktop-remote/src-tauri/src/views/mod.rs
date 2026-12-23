@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     AppHandle, Manager, Webview, WebviewUrl, Window,
     utils::config::BackgroundThrottlingPolicy,
-    webview::{NewWindowResponse, PermissionKind, PermissionResponse, WebviewBuilder},
+    webview::{NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, WebviewBuilder},
     window::{Color, WindowBuilder},
 };
 use uuid::Uuid;
 
-use crate::{config::Server, files, page};
+use crate::{config::Server, files, oauth, page};
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
@@ -103,6 +103,12 @@ pub fn open_remote(
                 files::open_external(target);
             }
             stays
+        })
+        // A sign-in belongs to the page that has asked for it.
+        .on_page_load(|view, load| {
+            if load.event() == PageLoadEvent::Started {
+                oauth::cancel(view.app_handle());
+            }
         })
         .on_new_window(move |target, _| {
             if !origin.is_origin_of(&target) {
