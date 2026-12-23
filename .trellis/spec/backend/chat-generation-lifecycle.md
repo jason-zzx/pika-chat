@@ -26,6 +26,7 @@ Primary owners:
 | `POST /api/topics/[id]/messages/[messageId]/regenerate` | Existing body/edit + optional `requestId`; 200 SSE, no `data-topic`; `x-pika-stream-id` and `x-pika-generation-id` identify the generation |
 | `GET /api/chat/generations?active=true` | `{ generations: GenerationSummary[] }`, current account only; optional `pendingApprovalIds: string[]` for live waits, no message body |
 | `GET /api/chat/generations?requestId=...` | `{ generation: GenerationSummary }`; mutually exclusive query mode |
+| `GET /api/chat/generations/[id]` | `{ generation: GenerationSummary }` of one own turn in any state, live approvals included; otherwise 404. For native shells that follow a turn without a page |
 | `GET /api/chat/generations/[id]/stream` | Active: current-state prefix (leads with `start`, never `data-topic`) + live chunks. Terminal: 204, refetch history. Deleted target: 410 |
 | `POST /api/chat/stop` | Existing `{ streamId }`; value is the durable generation ID, not an HTTP connection |
 | `subscribeToGeneration(entry, { reconnect? }): ReadableStream<ChatChunk>` | Current-state prefix + live chunks; a send's POST prefix starts with `data-topic`, a `reconnect` prefix omits it; stream/reader cancellation detaches only this subscriber |
