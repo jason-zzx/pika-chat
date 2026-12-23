@@ -1,0 +1,27 @@
+fn main() {
+    // Listing the commands makes each one need a permission: the shell view gets its own from
+    // capabilities/shell.json, server pages get theirs in src/page.rs.
+    let commands = &[
+        "check_server",
+        "close_menu",
+        "connect",
+        "list_servers",
+        "open_servers",
+        "page_open_servers",
+        "page_show_server_menu",
+        "page_theme",
+        "remove_server",
+        "return_to_server",
+        "save_server",
+        "select_server",
+        "set_shell_theme",
+        "shell_ready",
+        "shell_shown",
+        "titlebar_state",
+        "window_control",
+    ];
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands)),
+    )
+    .expect("tauri build script failed");
+}

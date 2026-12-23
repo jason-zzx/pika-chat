@@ -1,0 +1,24 @@
+@import "@pika/shell-ui/style.css";
+
+/* The server page shows through everything below the title bar that no frame covers. */
+body.chrome-titlebar {
+  background: transparent;
+}
+
+/* Follows the server page at once. The fade from shell-ui would also play as the window opens. */
+.titlebar {
+  transition: none;
+}
+
+iframe {
+  position: fixed;
+  top: 34px;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 34px);
+  border: 0;
+}
+
+iframe.loading {
+  opacity: 0;
+}

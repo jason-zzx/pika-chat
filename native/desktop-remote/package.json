@@ -1,0 +1,19 @@
+{
+  "name": "pika-chat-desktop-remote",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -C ../shell-ui build && node scripts/build.mjs",
+    "start": "pnpm build && tauri dev --no-dev-server",
+    "dist": "pnpm build && tauri build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@pika/shell-ui": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}
