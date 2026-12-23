@@ -14,6 +14,7 @@ mod shell;
 mod storage;
 mod theme;
 mod toast;
+mod updates;
 mod views;
 mod watcher;
 mod window;
@@ -35,6 +36,7 @@ fn main() {
         .menu(menus::menu_bar)
         .on_web_content_process_terminate(|view| shell::on_incident(view, views::Incident::Crashed));
     builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(files::Downloads::default())
         .invoke_handler(tauri::generate_handler![
             connection::connect,
@@ -47,6 +49,7 @@ fn main() {
             oauth::page_cancel_oauth,
             oauth::page_open_oauth,
             oauth::page_prepare_oauth,
+            page::page_check_for_updates,
             page::page_clear_storage,
             page::page_clear_tracked_generations,
             page::page_open_dev_tools,
@@ -73,6 +76,7 @@ fn main() {
             shell::shell_ready,
             shell::shell_shown,
             shell::titlebar_state,
+            updates::check_for_updates,
             window::window_control,
         ])
         .on_menu_event(menus::on_event)

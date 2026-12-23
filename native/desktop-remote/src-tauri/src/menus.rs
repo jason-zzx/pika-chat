@@ -14,7 +14,7 @@ use crate::{
     i18n::STRINGS,
     logger,
     shell::{self, APP_NAME, ServersPage, log_error, state},
-    window,
+    updates, window,
 };
 
 const TRAY: &str = "pika-chat-remote";
@@ -88,8 +88,10 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     let result = match event.id().as_ref() {
         "show-or-hide" => window::show_or_hide(app),
         "servers" => window::present(app).and_then(|()| shell::show_page(app, ServersPage::List.query())),
-        // TODO(M4): check for updates.
-        "updates" => window::present(app),
+        "updates" => {
+            updates::start(app);
+            Ok(())
+        }
         "dev-tools" => window::present(app).and_then(|()| shell::show_dev_tools(app)),
         "log" => logger::reveal(app),
         "quit" => window::quit(app),

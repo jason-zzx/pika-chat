@@ -59,28 +59,37 @@ pub fn toggle(app: &AppHandle) -> tauri::Result<()> {
 
 /// Deletes the page's temporary chat, then ends the app.
 pub fn quit(app: &AppHandle) -> tauri::Result<()> {
+    if state(app).is_quitting {
+        return Ok(());
+    }
+    let deletion = shut_down(app)?;
+    // Whoever starts the app again in the meantime gets a new one.
+    tauri_plugin_single_instance::destroy(app);
+    let app = app.clone();
+    async_runtime::spawn(async move {
+        deletion.await;
+        app.exit(0);
+    });
+    Ok(())
+}
+
+/// Takes everything away from the screen and lets go of the page. Deleting its temporary chat is left to the caller.
+pub fn shut_down(app: &AppHandle) -> tauri::Result<impl Future<Output = ()> + use<>> {
     let remote = {
         let mut shell = state(app);
-        if std::mem::replace(&mut shell.is_quitting, true) {
-            return Ok(());
-        }
+        shell.is_quitting = true;
         log_error("settings", shell.save());
         shell.remote.take()
     };
     views::hide(&views::window(app)?)?;
     menus::remove_tray(app);
-    // Whoever starts the app again in the meantime gets a new one.
-    tauri_plugin_single_instance::destroy(app);
-    let app = app.clone();
-    async_runtime::spawn(async move {
+    Ok(async move {
         if let Some(remote) = remote
             && let Some(deletion) = connection::delete_temporary_topic(&remote).await
         {
             deletion.await;
         }
-        app.exit(0);
-    });
-    Ok(())
+    })
 }
 
 pub fn on_event(window: &Window, event: &WindowEvent) {

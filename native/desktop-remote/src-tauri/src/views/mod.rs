@@ -11,6 +11,8 @@ use tauri::{
 };
 use uuid::Uuid;
 
+#[cfg(not(target_os = "linux"))]
+use crate::shell::APP_NAME;
 use crate::{config::Server, files, oauth, page};
 
 #[cfg(target_os = "linux")]
@@ -190,7 +192,7 @@ fn is_reachable(window: &Window, (x, y): (i32, i32), width: i32) -> tauri::Resul
 pub use platform::{focus, is_active, profile_released};
 
 #[cfg(target_os = "linux")]
-pub use platform::{ask_where_to_save, hide, is_wayland, present};
+pub use platform::{ask, ask_where_to_save, hide, is_wayland, present};
 
 #[cfg(not(target_os = "linux"))]
 pub fn is_wayland() -> bool {
@@ -211,6 +213,20 @@ pub fn ask_where_to_save(
     let (sender, receiver) = tokio::sync::oneshot::channel();
     tauri::async_runtime::spawn(async move { sender.send(answer.await.map(|file| file.path().to_owned())) });
     Ok(receiver)
+}
+
+/// Answers whether the user agrees. The dialog has no parent: the window may be hidden.
+#[cfg(not(target_os = "linux"))]
+pub async fn ask(_: &AppHandle, text: String, yes: &'static str, no: Option<&'static str>) -> bool {
+    use rfd::{AsyncMessageDialog, MessageButtons, MessageDialogResult};
+
+    let yes = yes.to_owned();
+    let buttons = match no {
+        Some(no) => MessageButtons::OkCancelCustom(yes.clone(), no.into()),
+        None => MessageButtons::OkCustom(yes.clone()),
+    };
+    let dialog = AsyncMessageDialog::new().set_title(APP_NAME).set_description(text).set_buttons(buttons);
+    dialog.show().await == MessageDialogResult::Custom(yes)
 }
 
 pub fn expand(app: &AppHandle, expanded: bool) -> tauri::Result<()> {

@@ -14,6 +14,7 @@ use crate::{
     shell::{self, Anchor, CommandResult, ServersPage},
     storage::{self, Category, Usage},
     theme::PageTheme,
+    updates,
 };
 
 /// Lets pages of this server, in any server view, use the commands below and nothing else.
@@ -23,6 +24,7 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .remote(server.url.to_pattern())
         .webview("remote-*")
         .permission("allow-page-cancel-oauth")
+        .permission("allow-page-check-for-updates")
         .permission("allow-page-clear-storage")
         .permission("allow-page-clear-tracked-generations")
         .permission("allow-page-open-dev-tools")
@@ -192,6 +194,15 @@ pub async fn page_clear_storage(webview: Webview, category: Category) -> Command
     shell::from_page(webview, |_| Ok(())).await?;
     storage::clear(&app, category).await?;
     storage::measure(&app).map_err(|error| error.to_string())
+}
+
+/// Answers once the user has read the outcome.
+#[tauri::command]
+pub async fn page_check_for_updates(webview: Webview) -> CommandResult {
+    let app = webview.app_handle().clone();
+    shell::from_page(webview, |_| Ok(())).await?;
+    updates::check(&app).await;
+    Ok(())
 }
 
 #[tauri::command]

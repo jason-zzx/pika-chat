@@ -20,6 +20,15 @@ pub struct Strings {
     pub approval_needed: &'static str,
     /// What the browser shows at the end.
     pub signed_in: &'static str,
+    /// These take a version. As in the full version (native/desktop/src/i18n.ts).
+    pub up_to_date: fn(&str) -> String,
+    pub update_downloading: fn(&str) -> String,
+    pub update_ready: fn(&str) -> String,
+    pub update_error: &'static str,
+    pub restart_install: &'static str,
+    pub later: &'static str,
+    pub download: &'static str,
+    pub ok: &'static str,
     #[cfg(target_os = "macos")]
     pub menu_bar: MenuBar,
 }
@@ -52,6 +61,14 @@ const EN: Strings = Strings {
     reply_failed: "Reply failed",
     approval_needed: "An MCP tool is waiting for your approval",
     signed_in: "Return to Pika Chat Remote to see the authorization result. You can close this tab.",
+    up_to_date: |version| format!("Pika Chat Remote {version} is up to date."),
+    update_downloading: |version| format!("Version {version} is available and is being downloaded."),
+    update_ready: |version| format!("Version {version} is ready to install."),
+    update_error: "The update could not be completed. You can download the latest version from the releases page.",
+    restart_install: "Restart and install",
+    later: "Later",
+    download: "Download",
+    ok: "OK",
     #[cfg(target_os = "macos")]
     menu_bar: MenuBar {
         file: "File",
@@ -81,6 +98,14 @@ const ZH_CN: Strings = Strings {
     reply_failed: "回复失败",
     approval_needed: "有 MCP 工具等待你确认",
     signed_in: "请返回 Pika Chat Remote 查看授权结果。你可以关闭此标签页。",
+    up_to_date: |version| format!("Pika Chat Remote {version} 已是最新版本。"),
+    update_downloading: |version| format!("发现新版本 {version}，正在下载。"),
+    update_ready: |version| format!("新版本 {version} 已准备好安装。"),
+    update_error: "更新未能完成。你可以前往发布页面下载最新版本。",
+    restart_install: "重启并安装",
+    later: "稍后",
+    download: "下载",
+    ok: "确定",
     #[cfg(target_os = "macos")]
     menu_bar: MenuBar {
         file: "文件",
