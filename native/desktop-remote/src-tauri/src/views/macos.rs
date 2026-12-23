@@ -1,3 +1,6 @@
+//! WebKit gives videos the whole screen in a window of its own. `main` handles crashed views, and nothing tells about
+//! failed loads, so that a server that does not answer only runs out of time.
+
 use objc2_app_kit::{NSView, NSWindowOrderingMode};
 use tauri::{LogicalPosition, LogicalSize, Webview, Window, Wry, webview::WebviewBuilder};
 

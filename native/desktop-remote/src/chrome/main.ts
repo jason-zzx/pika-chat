@@ -82,6 +82,8 @@ window.pikaChrome = {
     menuData = menu;
     if (awaited?.frame.className) awaited.frame.remove();
     awaited = null;
+    // The page so far may still be checking a server. It must not connect to it anymore.
+    if (pageFrame?.contentWindow) pageFrame.contentWindow.pikaShell.connect = () => new Promise(() => {});
     if (page !== null) {
       // Stays invisible over the current content until it has rendered.
       const frame = createFrame(`shell/index.html${page}`);
@@ -114,7 +116,18 @@ window.pikaChrome = {
 };
 
 await mountTitlebar(window.pikaShell);
+// As with the title bars of the system.
+for (const button of document.querySelectorAll<HTMLElement>(".titlebar button")) button.tabIndex = -1;
+// Tab leaves a shell page after its last element. The page still has to get the keys that follow, such as Escape.
+addEventListener("keydown", (event) => {
+  const page = (pageFrame ?? menuFrame).contentWindow;
+  page?.focus();
+  page?.dispatchEvent(new KeyboardEvent("keydown", event));
+});
+addEventListener("contextmenu", (event) => event.preventDefault());
 document.querySelector(".titlebar")?.addEventListener("mousedown", (event) => {
+  // Keeps the focus of this document in the frame of the shell page.
+  event.preventDefault();
   // WebView2 drags `app-region: drag` areas itself, but passes on clicks that do not move the window.
   if (CSS.supports("-webkit-app-region", "drag")) return;
   if (!(event instanceof MouseEvent) || event.button !== 0) return;
@@ -123,7 +136,15 @@ document.querySelector(".titlebar")?.addEventListener("mousedown", (event) => {
 });
 // A click on the title bar gives this view the keyboard, on WebKitGTK as late as on release. Not every drag ends with
 // this event, and after a double click it happens outside the title bar.
-window.addEventListener("mouseup", () => void invoke("window_control", { action: "focus" }));
+window.addEventListener("mouseup", (event) => {
+  if (event.target instanceof HTMLIFrameElement) {
+    // The engine leaves events over a frame to the frame, but wry makes up those for the side buttons on Linux.
+    event.preventDefault();
+    event.target.contentWindow?.dispatchEvent(new MouseEvent("mouseup", event));
+    return;
+  }
+  void invoke("window_control", { action: "focus" });
+});
 menuFrame.hidden = true;
 document.body.append(menuFrame);
 void invoke("shell_ready");

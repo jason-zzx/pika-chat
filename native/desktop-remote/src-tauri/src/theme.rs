@@ -49,7 +49,7 @@ fn is_rgba(text: &str) -> bool {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Theme {
-    is_dark: bool,
+    pub is_dark: bool,
     background: Opaque,
     foreground: Paint,
     muted_foreground: Paint,
@@ -107,11 +107,21 @@ pub enum Mode {
     System,
 }
 
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::System => "system",
+        }
+    }
+}
+
 /// The last server's choice of theme, which the shell pages mirror.
 #[derive(Clone, PartialEq, Deserialize, Serialize)]
 pub struct Appearance {
     pub mode: Mode,
-    preset: String,
+    pub preset: String,
 }
 
 impl Default for Appearance {

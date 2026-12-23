@@ -5,9 +5,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{
     AppHandle, Manager, Webview, WebviewUrl, Window,
-    webview::WebviewBuilder,
+    webview::{NewWindowResponse, WebviewBuilder},
     window::{Color, WindowBuilder},
 };
+use uuid::Uuid;
 
 use crate::{config::Server, page};
 
@@ -25,6 +26,16 @@ mod platform;
 const TITLEBAR: f64 = 34.0;
 
 static EXPANDED: AtomicBool = AtomicBool::new(false);
+
+/// What happens to a view, apart from the messages of its page.
+#[derive(Clone, Copy, Debug)]
+pub enum Incident {
+    /// No answer to a navigation. An error page from the server is an answer.
+    #[cfg_attr(target_os = "macos", expect(dead_code))]
+    Unreachable,
+    /// The process of the page is gone.
+    Crashed,
+}
 
 pub fn window(app: &AppHandle) -> tauri::Result<Window> {
     app.get_window("main").ok_or(tauri::Error::WindowNotFound)
@@ -45,27 +56,54 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<Window> {
 pub fn add_chrome(window: &Window) -> tauri::Result<()> {
     let builder = WebviewBuilder::new("chrome", WebviewUrl::App("index.html".into()))
         .transparent(true)
+        .browser_accelerator_keys(false)
+        .on_navigation(|target| target.scheme() == "tauri" || target.host_str() == Some("tauri.localhost"))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
         .initialization_script_for_all_frames(include_str!("../../../dist/shell-frame.js"));
-    platform::add_chrome(window, builder)
+    platform::add_chrome(window, builder)?;
+    #[cfg(not(target_os = "macos"))]
+    platform::watch(&chrome(window.app_handle())?)?;
+    Ok(())
 }
 
-/// Opens a server below the shell view, with cookies and site data of its own.
-pub fn open_remote(app: &AppHandle, label: &str, server: &Server, background: Color) -> tauri::Result<Webview> {
+/// Opens an empty view for a server below the shell view, with cookies and site data of its own.
+pub fn open_remote(
+    app: &AppHandle,
+    server: &Server,
+    connected_since: u64,
+    background: Color,
+) -> tauri::Result<Webview> {
+    let label = format!("remote-{}", server.id);
     let url = server.url.clone();
     let builder = WebviewBuilder::new(label, WebviewUrl::External("about:blank".parse().expect("url")))
         .background_color(background)
+        .browser_accelerator_keys(false)
+        .general_autofill_enabled(false)
         // The shell page keeps the keyboard until the server's page is there, so that Escape can cancel.
         .focused(false)
-        .initialization_script(page::script(server))
-        .on_navigation(move |target| target.as_str() == "about:blank" || url.is_origin_of(target));
+        .initialization_script(page::script(server, connected_since))
+        .on_navigation(move |target| target.scheme() == "about" || url.is_origin_of(target));
     #[cfg(target_os = "linux")]
-    let builder = builder.data_directory(app.path().app_local_data_dir()?.join("profiles").join(server.id.to_string()));
+    let builder = builder.data_directory(platform::profile_dir(app, server.id)?);
     #[cfg(not(target_os = "linux"))]
     let builder = builder.profile_identifier(*server.id.as_bytes());
 
     let view = platform::add_remote(&window(app)?, &chrome(app)?, builder)?;
-    view.navigate(server.url.to_url())?;
+    #[cfg(not(target_os = "macos"))]
+    platform::watch(&view)?;
+    view.set_zoom(server.zoom_factor())?;
     Ok(view)
+}
+
+/// Deletes the cookies and site data of a server. Its view must be closed.
+pub async fn remove_profile(app: &AppHandle, id: Uuid) -> tauri::Result<()> {
+    #[cfg(not(target_os = "linux"))]
+    return app.remove_profile(*id.as_bytes()).await;
+    #[cfg(target_os = "linux")]
+    match std::fs::remove_dir_all(platform::profile_dir(app, id)?) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Gives a view the keyboard.
@@ -81,7 +119,7 @@ pub fn is_active(window: &Window) -> bool {
 }
 
 #[cfg(windows)]
-pub use platform::{focus, is_active};
+pub use platform::{focus, is_active, profile_released};
 
 pub fn expand(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     EXPANDED.store(expanded, Ordering::Relaxed);
@@ -102,7 +140,7 @@ fn set_bounds(window: &Window, chrome: &Webview) -> tauri::Result<()> {
         return Ok(());
     }
     let size = window.inner_size()?;
-    let titlebar = (TITLEBAR * window.scale_factor()?).round() as u32;
+    let titlebar = if window.is_fullscreen()? { 0 } else { (TITLEBAR * window.scale_factor()?).round() as u32 };
     let bounds = |top: u32, bottom: u32| Rect {
         position: PhysicalPosition::new(0, top).into(),
         size: PhysicalSize::new(size.width, bottom - top).into(),

@@ -1,7 +1,20 @@
-use tauri::{PhysicalPosition, PhysicalSize, Webview, Window, Wry, webview::WebviewBuilder};
+use std::{
+    fs::OpenOptions,
+    os::windows::fs::OpenOptionsExt,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Webview, Window, Wry, webview::WebviewBuilder};
+use tokio::time::sleep;
+use uuid::Uuid;
+use webview2_com::{
+    ContainsFullScreenElementChangedEventHandler, Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
+    ProcessFailedEventHandler,
+};
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{ERROR_SHARING_VIOLATION, HWND},
         UI::{
             Input::KeyboardAndMouse::GetFocus,
             WindowsAndMessaging::{
@@ -10,10 +23,32 @@ use windows::{
             },
         },
     },
-    core::w,
+    core::{BOOL, Interface, w},
 };
 
+use super::Incident;
 pub(super) use super::set_bounds as arrange;
+use crate::shell::{log_error, on_incident};
+
+/// Where WebView2 keeps the profile that Tauri names after the identifier.
+pub fn profile_dir(app: &AppHandle, server: Uuid) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_local_data_dir()?.join("EBWebView").join(format!("WV2Profile_{}", server.simple())))
+}
+
+/// Completes when WebView2 has let go of a server's profile. It still saves the cookies for a while after a view has
+/// closed. A view that opens in the meantime finds none, as if the user had signed out, and loses its own.
+pub async fn profile_released(app: &AppHandle, server: Uuid) -> tauri::Result<()> {
+    let cookies = profile_dir(app, server)?.join("Network").join("Cookies");
+    let is_in_use = || {
+        let opened = OpenOptions::new().read(true).share_mode(0).open(&cookies);
+        opened.is_err_and(|error| error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32))
+    };
+    let since = Instant::now();
+    while is_in_use() && since.elapsed() < Duration::from_secs(10) {
+        sleep(Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
 
 pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Result<()> {
     let chrome = window.add_child(builder, PhysicalPosition::new(0, 0), PhysicalSize::new(0, 0))?;
@@ -48,6 +83,74 @@ pub fn focus(view: &Webview) -> tauri::Result<()> {
             let _ = controller.MoveFocus(Default::default());
         }
     })
+}
+
+pub fn watch(view: &Webview) -> tauri::Result<()> {
+    let (label, watched_since) = (view.label().to_owned(), Instant::now());
+    let (failed, crashed, fullscreen) = (view.clone(), view.clone(), view.clone());
+    view.with_webview(move |view| {
+        let watched = (|| unsafe {
+            let view = view.controller().CoreWebView2()?;
+            let token = &mut 0;
+            let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                if args.is_some_and(|args| got_no_answer(&args).unwrap_or(false)) {
+                    on_incident(&failed, Incident::Unreachable);
+                }
+                Ok(())
+            }));
+            view.add_NavigationCompleted(&handler, token)?;
+            let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                if let Some(args) = args {
+                    args.ProcessFailedKind(&mut kind)?;
+                    process_failed(&crashed, watched_since, kind);
+                }
+                Ok(())
+            }));
+            view.add_ProcessFailed(&handler, token)?;
+            let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |view, _| {
+                let mut is_fullscreen = BOOL::default();
+                if let Some(view) = view {
+                    view.ContainsFullScreenElement(&mut is_fullscreen)?;
+                    log_error("full screen", fullscreen.window().set_fullscreen(is_fullscreen.as_bool()));
+                }
+                Ok(())
+            }));
+            view.add_ContainsFullScreenElementChanged(&handler, token)
+        })();
+        log_error(&label, watched);
+    })
+}
+
+/// Whether a navigation failed without an answer from the server. It did not if it gave way to another one, was
+/// refused, or turned into a download.
+fn got_no_answer(args: &ICoreWebView2NavigationCompletedEventArgs) -> windows::core::Result<bool> {
+    let (mut succeeded, mut status, mut error) = (BOOL::default(), 0, COREWEBVIEW2_WEB_ERROR_STATUS::default());
+    unsafe {
+        args.IsSuccess(&mut succeeded)?;
+        args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?.HttpStatusCode(&mut status)?;
+        args.WebErrorStatus(&mut error)?;
+    }
+    let is_over = [COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED]
+        .contains(&error);
+    Ok(!succeeded.as_bool() && status == 0 && !is_over)
+}
+
+/// `watched_since` tells for how long the app has been running, as far as the shell view is concerned.
+fn process_failed(view: &Webview, watched_since: Instant, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) {
+    match kind {
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => on_incident(view, Incident::Crashed),
+        // Closes every view, and each one reports it. Only starting over helps, unless that has just been tried.
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED if view.label() == "chrome" => {
+            if watched_since.elapsed() < Duration::from_secs(10) {
+                view.app_handle().exit(1);
+            } else {
+                view.app_handle().request_restart();
+            }
+        }
+        // WebView2 replaces its other processes itself.
+        _ => {}
+    }
 }
 
 /// Puts the shell view above the server view, and the resize strip above both.

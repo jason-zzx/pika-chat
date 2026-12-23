@@ -2,21 +2,22 @@
 
 use std::{
     collections::HashSet,
-    fs,
+    fmt, fs,
     path::PathBuf,
     sync::{Mutex, MutexGuard},
+    time::Instant,
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Webview, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Webview, Window, WindowEvent, async_runtime};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::{
     config::{Config, Server, ServerUrl},
-    page,
-    theme::{Appearance, Mode, PageTheme, Theme},
-    views,
+    connection::{self, Remote},
+    theme::{Appearance, Mode, Theme},
+    views::{self, Incident},
 };
 
 pub const PLATFORM: &str = if cfg!(windows) {
@@ -31,14 +32,15 @@ const APP_NAME: &str = "Pika Chat Remote";
 
 pub type CommandResult<T = ()> = Result<T, String>;
 
-/// Where the server menu opens, measured from the top left corner of the server page.
+/// Where the server menu opens, measured from the top left corner of the server page. The page counts in its own
+/// pixels, which its zoom enlarges.
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub struct Anchor {
     pub x: f64,
     pub y: f64,
 }
 
-enum Screen {
+pub enum Screen {
     /// Only the title bar; the server page has the rest of the window.
     Strip,
     /// A shell page, by its query string, over the whole window.
@@ -47,26 +49,23 @@ enum Screen {
     Menu(Anchor),
 }
 
-struct Remote {
-    view: Webview,
-    server_id: Uuid,
-    /// Set by the first message from the server's page. "Load finished" events also report failed loads.
-    connected: bool,
-}
-
-struct Shell {
-    config: Config,
+pub struct Shell {
+    pub config: Config,
     config_path: PathBuf,
-    screen: Screen,
+    pub screen: Screen,
     /// Counts the scenes sent to the shell view, which reports each one after rendering it; late reports are ignored.
     scene: u32,
-    remote: Option<Remote>,
-    views_opened: u32,
+    pub remote: Option<Remote>,
+    /// Counts the attempts to connect.
+    pub attempts: u32,
     /// Servers whose pages may already call the shell. Tauri cannot take a permission back, so each is given once.
-    allowed: HashSet<ServerUrl>,
-    shell_theme: Theme,
-    server_theme: Theme,
+    pub allowed: HashSet<ServerUrl>,
+    pub shell_theme: Theme,
+    pub server_theme: Theme,
     maximized: bool,
+    chrome_crashed: Option<Instant>,
+    /// Set when the shell view kept crashing and was left alone.
+    chrome_is_gone: bool,
 }
 
 #[derive(Serialize)]
@@ -96,8 +95,14 @@ struct Scene<'a> {
 }
 
 impl Shell {
-    fn active_server_id(&self) -> Option<Uuid> {
-        self.remote.as_ref().filter(|remote| remote.connected).map(|remote| remote.server_id)
+    pub fn active_server_id(&self) -> Option<Uuid> {
+        self.remote.as_ref().filter(|remote| remote.is_connected()).map(|remote| remote.server_id)
+    }
+
+    /// The shell's appearance as the web app stores it (src/lib/theme.ts).
+    pub fn theme_cookie(&self) -> String {
+        let Appearance { mode, preset } = &self.config.appearance;
+        format!("{}:{}:{preset}", mode.name(), if self.shell_theme.is_dark { "dark" } else { "light" })
     }
 
     fn titlebar(&self) -> Titlebar {
@@ -121,18 +126,18 @@ impl Shell {
         })
     }
 
-    fn save(&self) -> tauri::Result<()> {
+    pub fn save(&self) -> tauri::Result<()> {
         Ok(self.config.save(&self.config_path)?)
     }
 }
 
-fn state(app: &AppHandle) -> MutexGuard<'_, Shell> {
+pub fn state(app: &AppHandle) -> MutexGuard<'_, Shell> {
     app.state::<Mutex<Shell>>().inner().lock().expect("shell state")
 }
 
 /// Runs a command's work in the event loop. Views belong to the main thread, and creating one directly inside a
 /// command deadlocks on Windows.
-async fn on_main<T: Send + 'static>(
+pub async fn on_main<T: Send + 'static>(
     app: &AppHandle,
     work: impl FnOnce(&AppHandle) -> tauri::Result<T> + Send + 'static,
 ) -> CommandResult<T> {
@@ -161,6 +166,13 @@ pub async fn from_page(
     .await
 }
 
+/// For work that nobody waits for.
+pub fn log_error<E: fmt::Display>(context: &str, result: Result<(), E>) {
+    if let Err(error) = result {
+        log::error!("{context}: {error}");
+    }
+}
+
 /// Calls a function of `window.pikaChrome` (src/chrome/main.ts).
 fn call(function: &str, argument: &impl Serialize) -> String {
     format!("pikaChrome.{function}({})", serde_json::to_string(argument).expect("plain data"))
@@ -170,7 +182,8 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let config_dir = app.path().app_config_dir()?;
     fs::create_dir_all(&config_dir)?;
     let config_path = config_dir.join("config.json");
-    let config = Config::load(&config_path);
+    let mut config = Config::load(&config_path);
+    let removed = std::mem::take(&mut config.removed_servers);
 
     let window = views::open_window(app)?;
     let theme = Theme::fallback(match config.appearance.mode {
@@ -184,13 +197,41 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         screen: Screen::Page(String::new()),
         scene: 0,
         remote: None,
-        views_opened: 0,
+        attempts: 0,
         allowed: HashSet::new(),
         shell_theme: theme.clone(),
         server_theme: theme,
         maximized: false,
+        chrome_crashed: None,
+        chrome_is_gone: false,
     }));
+    if !removed.is_empty() {
+        state(app).save()?;
+    }
+    for id in removed {
+        let app = app.clone();
+        async_runtime::spawn(async move { log_error("site data", views::remove_profile(&app, id).await) });
+    }
     views::add_chrome(&window)
+}
+
+pub fn on_incident(view: &Webview, incident: Incident) {
+    log::warn!("{} is {incident:?}", view.label());
+    log_error(
+        view.label(),
+        if view.label() == "chrome" { chrome_crashed(view) } else { connection::on_incident(view, incident) },
+    );
+}
+
+/// The shell view loads again and shows the current screen, see `shell_ready`. If that does not help, it stays away
+/// until the user comes back to the window.
+fn chrome_crashed(chrome: &Webview) -> tauri::Result<()> {
+    let is_gone = {
+        let mut shell = state(chrome.app_handle());
+        shell.chrome_is_gone = connection::crashed_again(&mut shell.chrome_crashed);
+        shell.chrome_is_gone
+    };
+    if is_gone { Ok(()) } else { chrome.reload() }
 }
 
 fn show(app: &AppHandle, screen: Screen) -> tauri::Result<()> {
@@ -239,22 +280,36 @@ fn focus(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Uncovers the server page, which has stayed loaded underneath.
-fn uncover(app: &AppHandle) -> tauri::Result<()> {
+pub fn uncover(app: &AppHandle) -> tauri::Result<()> {
     show(app, Screen::Strip)?;
     focus(app)
 }
 
 /// Covers the server page with a shell page.
 pub fn show_page(app: &AppHandle, query: impl Into<String>) -> tauri::Result<()> {
-    cancel_connection(app)?;
+    connection::cancel(app)?;
+    let server_view = {
+        let mut shell = state(app);
+        // The shell pages mirror the server's appearance, but only report their colors after loading.
+        if !matches!(shell.screen, Screen::Page(_)) {
+            shell.shell_theme = shell.server_theme.clone();
+        }
+        shell.remote.as_ref().map(|remote| remote.view.clone())
+    };
+    if let Some(view) = server_view {
+        // Without this, the window would stay in full screen, without a title bar, after changing to another server.
+        view.eval("document.exitFullscreen().catch(() => {})")?;
+    }
     show(app, Screen::Page(query.into()))
 }
 
 pub fn show_menu(app: &AppHandle, anchor: Anchor) -> tauri::Result<()> {
-    if !matches!(state(app).screen, Screen::Strip) {
-        return Ok(());
-    }
-    show(app, Screen::Menu(anchor))
+    let factor = {
+        let shell = state(app);
+        let Screen::Strip = shell.screen else { return Ok(()) };
+        shell.active_server_id().and_then(|id| shell.config.server(id)).map_or(1.0, Server::zoom_factor)
+    };
+    show(app, Screen::Menu(Anchor { x: (anchor.x * factor).round(), y: (anchor.y * factor).round() }))
 }
 
 fn dismiss_menu(app: &AppHandle) -> tauri::Result<()> {
@@ -264,74 +319,48 @@ fn dismiss_menu(app: &AppHandle) -> tauri::Result<()> {
     uncover(app)
 }
 
-/// Drops a server view that has not connected yet, so that it can no longer take over the window.
-fn cancel_connection(app: &AppHandle) -> tauri::Result<()> {
-    let pending = state(app).remote.take_if(|remote| !remote.connected);
-    pending.map_or(Ok(()), |remote| remote.view.close())
-}
-
-fn open_server(app: &AppHandle, id: Uuid) -> tauri::Result<()> {
-    let (server, label, background, is_new, previous) = {
-        let mut shell = state(app);
-        let server = shell.config.server(id).cloned().ok_or_else(|| std::io::Error::other("unknown server"))?;
-        shell.views_opened += 1;
-        (
-            server.clone(),
-            format!("remote-{}", shell.views_opened),
-            shell.shell_theme.background(),
-            shell.allowed.insert(server.url),
-            shell.remote.take(),
-        )
-    };
-    if let Some(remote) = previous {
-        remote.view.close()?;
-    }
-    if is_new {
-        app.add_capability(page::capability(&server))?;
-    }
-    let view = views::open_remote(app, &label, &server, background)?;
-    state(app).remote = Some(Remote { view, server_id: id, connected: false });
-    Ok(())
-}
-
-pub fn report_theme(app: &AppHandle, theme: PageTheme) -> tauri::Result<()> {
-    let is_first = {
-        let mut shell = state(app);
-        let shell = &mut *shell;
-        let Some(remote) = &mut shell.remote else { return Ok(()) };
-        let is_first = !remote.connected;
-        remote.connected = true;
-        let appearance = theme.appearance().filter(|appearance| *appearance != shell.config.appearance);
-        shell.server_theme = theme.colors;
-        if is_first || appearance.is_some() {
-            shell.config.last_server_id = Some(remote.server_id);
-            shell.config.appearance = appearance.unwrap_or_else(|| shell.config.appearance.clone());
-            shell.save()?;
-        }
-        is_first
-    };
-    if is_first {
-        return uncover(app);
-    }
+/// Shows new colors from the server page.
+pub fn repaint(app: &AppHandle) -> tauri::Result<()> {
     refresh(app)?;
     let menu = state(app).menu().map(|menu| call("menu", &menu));
     menu.map_or(Ok(()), |script| views::chrome(app)?.eval(script))
+}
+
+/// Deletes the page's temporary chat, then ends the app.
+fn quit(app: &AppHandle) -> tauri::Result<()> {
+    views::window(app)?.hide()?;
+    let remote = state(app).remote.take();
+    let app = app.clone();
+    async_runtime::spawn(async move {
+        if let Some(remote) = remote
+            && let Some(deletion) = connection::delete_temporary_topic(&app, &remote).await
+        {
+            deletion.await;
+        }
+        app.exit(0);
+    });
+    Ok(())
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     let result = match event {
         WindowEvent::Resized(_) => resized(app, window),
+        WindowEvent::Focused(true) if std::mem::take(&mut state(app).chrome_is_gone) => {
+            views::chrome(app).and_then(|chrome| chrome.reload())
+        }
         WindowEvent::Focused(true) => focus(app),
         // Leaves the focus alone: taking it back now could pull it from the window the user went to.
         WindowEvent::Focused(false) if matches!(state(app).screen, Screen::Menu(_)) && !views::is_active(window) => {
             show(app, Screen::Strip)
         }
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            quit(app)
+        }
         _ => Ok(()),
     };
-    if let Err(error) = result {
-        log::error!("{event:?}: {error}");
-    }
+    log_error("window event", result);
 }
 
 fn resized(app: &AppHandle, window: &Window) -> tauri::Result<()> {
@@ -416,87 +445,6 @@ pub async fn set_shell_theme(app: AppHandle, theme: Theme) -> CommandResult {
     .await
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerList {
-    servers: Vec<Server>,
-    last_server_id: Option<Uuid>,
-    active_server_id: Option<Uuid>,
-}
-
-/// Also how the shell pages leave a connection attempt: every way back goes through here or `return_to_server`.
-#[tauri::command]
-pub async fn list_servers(app: AppHandle) -> CommandResult<ServerList> {
-    on_main(&app, |app| {
-        cancel_connection(app)?;
-        let shell = state(app);
-        Ok(ServerList {
-            servers: shell.config.servers.clone(),
-            last_server_id: shell.config.last_server_id,
-            active_server_id: shell.active_server_id(),
-        })
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn save_server(app: AppHandle, id: Option<Uuid>, name: String, url: ServerUrl) -> CommandResult<Server> {
-    on_main(&app, move |app| {
-        let name = Some(name.trim()).filter(|name| !name.is_empty()).map_or_else(|| url.host(), str::to_owned);
-        let (server, outdated) = {
-            let mut shell = state(app);
-            let shell = &mut *shell;
-            let existing = shell.config.servers.iter_mut().find(|server| Some(server.id) == id);
-            let server = Server { id: existing.as_ref().map_or_else(Uuid::new_v4, |server| server.id), name, url };
-            let moved = existing.as_ref().is_some_and(|existing| existing.url != server.url);
-            match existing {
-                Some(existing) => *existing = server.clone(),
-                None => shell.config.servers.push(server.clone()),
-            }
-            shell.save()?;
-            let outdated = shell.remote.take_if(|remote| moved && remote.server_id == server.id);
-            (server, outdated)
-        };
-        if let Some(remote) = outdated {
-            remote.view.close()?;
-        }
-        Ok(server)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn remove_server(app: AppHandle, id: Uuid) -> CommandResult {
-    on_main(&app, move |app| {
-        let removed = {
-            let mut shell = state(app);
-            shell.config.servers.retain(|server| server.id != id);
-            shell.config.last_server_id.take_if(|last| *last == id);
-            shell.save()?;
-            shell.remote.take_if(|remote| remote.server_id == id)
-        };
-        removed.map_or(Ok(()), |remote| remote.view.close())
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn connect(app: AppHandle, id: Uuid) -> CommandResult {
-    on_main(&app, move |app| open_server(app, id)).await
-}
-
-#[tauri::command]
-pub async fn return_to_server(app: AppHandle) -> CommandResult {
-    on_main(&app, |app| {
-        cancel_connection(app)?;
-        if state(app).remote.is_none() {
-            return show_page(app, ServersPage::List.query());
-        }
-        uncover(app)
-    })
-    .await
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ServersPage {
@@ -516,17 +464,6 @@ impl ServersPage {
 #[tauri::command]
 pub async fn open_servers(app: AppHandle, screen: ServersPage) -> CommandResult {
     on_main(&app, move |app| show_page(app, screen.query())).await
-}
-
-#[tauri::command]
-pub async fn select_server(app: AppHandle, id: Uuid) -> CommandResult {
-    on_main(&app, move |app| {
-        if state(app).active_server_id() == Some(id) {
-            return uncover(app);
-        }
-        show_page(app, format!("?connect={id}"))
-    })
-    .await
 }
 
 #[tauri::command]
