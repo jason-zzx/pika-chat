@@ -2,11 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::{Webview, ipc::CapabilityBuilder};
+use tauri::{Manager, Webview, ipc::CapabilityBuilder};
 
 use crate::{
     config::{CloseAction, Server},
     connection,
+    hotkey::{self, Hotkey},
     shell::{self, Anchor, CommandResult, ServersPage},
     theme::PageTheme,
 };
@@ -19,6 +20,7 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .webview("remote-*")
         .permission("allow-page-open-servers")
         .permission("allow-page-set-close-action")
+        .permission("allow-page-set-hotkey")
         .permission("allow-page-set-temporary-topic")
         .permission("allow-page-settings")
         .permission("allow-page-show-server-menu")
@@ -92,13 +94,14 @@ pub async fn page_zoom(webview: Webview, zoom: Zoom) -> CommandResult {
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     close_action: CloseAction,
+    hotkey: Option<Hotkey>,
 }
 
 #[tauri::command]
 pub async fn page_settings(webview: Webview) -> CommandResult<Settings> {
     shell::from_page(webview, |app| {
         let config = &shell::state(app).config;
-        Ok(Settings { close_action: config.close_action })
+        Ok(Settings { close_action: config.close_action, hotkey: config.hotkey.clone() })
     })
     .await
 }
@@ -111,4 +114,12 @@ pub async fn page_set_close_action(webview: Webview, action: CloseAction) -> Com
         shell.save()
     })
     .await
+}
+
+/// Answers whether the shortcut could be had.
+#[tauri::command]
+pub async fn page_set_hotkey(webview: Webview, hotkey: Option<Hotkey>) -> CommandResult<bool> {
+    let app = webview.app_handle().clone();
+    shell::from_page(webview, |_| Ok(())).await?;
+    hotkey::replace(&app, hotkey).await
 }

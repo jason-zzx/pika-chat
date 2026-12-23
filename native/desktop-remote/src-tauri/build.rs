@@ -9,6 +9,7 @@ fn main() {
         "open_servers",
         "page_open_servers",
         "page_set_close_action",
+        "page_set_hotkey",
         "page_set_temporary_topic",
         "page_settings",
         "page_show_server_menu",

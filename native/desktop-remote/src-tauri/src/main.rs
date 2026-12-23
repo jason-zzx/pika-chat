@@ -3,6 +3,7 @@
 mod config;
 mod connection;
 mod files;
+mod hotkey;
 mod http;
 mod i18n;
 mod logger;
@@ -41,6 +42,7 @@ fn main() {
             http::check_server,
             page::page_open_servers,
             page::page_set_close_action,
+            page::page_set_hotkey,
             page::page_set_temporary_topic,
             page::page_settings,
             page::page_show_server_menu,
@@ -62,7 +64,7 @@ fn main() {
             shell::start(app.handle())?;
             // Not every desktop has a place for it. Without it, starting the app again brings the window back.
             log_error("tray", menus::add_tray(app.handle()));
-            Ok(())
+            Ok(hotkey::start(app.handle())?)
         })
         .build(tauri::generate_context!())
         .expect("failed to start")

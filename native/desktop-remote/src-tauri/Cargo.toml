@@ -15,12 +15,16 @@ serde_json = "1"
 sys-locale = "0.3"
 # `unstable` is what allows two web views in one window. `linux-ksni` needs no library of the system for the tray.
 tauri = { version = "2.13.1", features = ["linux-ksni", "tray-icon", "unstable"] }
+tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 tokio = { version = "1", features = ["sync", "time"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# From 0.14 on it needs another version of zbus than the tray and the single instance.
+ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts"] }
+futures-util = { version = "0.3", default-features = false }
 gdkx11 = "0.19.0"
 gtk = "0.19.0"
 webkit2gtk = "3.1.0"
