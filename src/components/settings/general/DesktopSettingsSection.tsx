@@ -139,6 +139,7 @@ export default function DesktopSettingsSection() {
     quit: tDesktop("closeActionQuit"),
   };
 
+  // Undefined bytes: this shell does not keep such data. Null: not known yet.
   const storageRows = [
     {
       key: "localData",
@@ -147,7 +148,7 @@ export default function DesktopSettingsSection() {
       bytes: usage ? usage.localDataBytes : null,
       actionLabel: tStorage("openFolder"),
       disabled: !usage || usage.localDataBytes === 0,
-      onAction: () => void desktop.openLocalDataFolder(),
+      onAction: () => void desktop.openLocalDataFolder?.(),
     },
     {
       key: "webCache",
@@ -178,7 +179,7 @@ export default function DesktopSettingsSection() {
         !usage || usage.logsAndTempBytes === 0 || busyCategory !== null,
       onAction: () => void onClearCategory("logsAndTemp"),
     },
-  ];
+  ].filter((row) => row.bytes !== undefined);
 
   return (
     <>
@@ -279,9 +280,9 @@ export default function DesktopSettingsSection() {
           usage
             ? tStorage("description", {
                 total: formatBytes(
-                  usage.localDataBytes +
+                  (usage.localDataBytes ?? 0) +
                     usage.webCacheBytes +
-                    usage.updaterCacheBytes +
+                    (usage.updaterCacheBytes ?? 0) +
                     usage.logsAndTempBytes,
                 ),
               })
@@ -297,7 +298,7 @@ export default function DesktopSettingsSection() {
                 description={row.description}
                 control={
                   <div className="flex items-center gap-3">
-                    {row.bytes !== null ? (
+                    {typeof row.bytes === "number" ? (
                       <span className="font-mono text-sm text-muted-foreground tabular-nums">
                         {formatBytes(row.bytes)}
                       </span>
