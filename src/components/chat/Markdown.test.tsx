@@ -66,6 +66,13 @@ describe("Markdown", () => {
     );
   });
 
+  it("keeps the diagram options identical while text streams in, so finished diagrams are not redrawn", () => {
+    renderWithIntl(<Markdown text={MERMAID_TEXT} />);
+    const before = lastMermaidProp;
+    renderWithIntl(<Markdown text={`${MERMAID_TEXT}\n\nmore`} />);
+    expect(lastMermaidProp).toBe(before);
+  });
+
   it("does not remount a message without a mermaid fence on theme change", async () => {
     renderWithIntl(<Markdown text="plain **text**" />);
     const before = screen.getByTestId("streamdown");
