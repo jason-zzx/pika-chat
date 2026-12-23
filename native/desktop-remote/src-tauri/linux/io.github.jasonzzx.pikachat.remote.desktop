@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pika Chat Remote
+Comment=Desktop app for your Pika Chat servers
+Exec=pika-chat-remote
+Icon=pika-chat-remote
+StartupWMClass=pika-chat-remote
+Categories=Network;Chat;

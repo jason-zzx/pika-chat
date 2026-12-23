@@ -28,6 +28,13 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "jason-zzx",
+    "homepage": "https://github.com/jason-zzx/pika-chat",
+    "copyright": "Copyright (c) 2026 jason-zzx",
+    "license": "MIT",
+    "category": "Productivity",
+    "shortDescription": "Desktop app for your Pika Chat servers",
+    "longDescription": "Connects to the Pika Chat servers you add. Running Pika Chat on this computer itself takes the full desktop app.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

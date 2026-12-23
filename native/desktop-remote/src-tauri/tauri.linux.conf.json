@@ -1,5 +1,26 @@
 {
   "bundle": {
-    "targets": ["deb", "rpm"]
+    "targets": ["deb", "rpm"],
+    "linux": {
+      "deb": {
+        "section": "net",
+        "depends": ["libwebkit2gtk-4.1-0 (>= 2.42)", "libssl3"],
+        "recommends": ["gstreamer1.0-libav"],
+        "compression": { "type": "xz", "level": 9 },
+        "desktopTemplate": "linux/generated.desktop",
+        "files": {
+          "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": "linux/io.github.jasonzzx.pikachat.remote.desktop"
+        }
+      },
+      "rpm": {
+        "depends": ["libssl.so.3()(64bit)"],
+        "recommends": ["gstreamer1-plugin-libav"],
+        "compression": { "type": "xz", "level": 9 },
+        "desktopTemplate": "linux/generated.desktop",
+        "files": {
+          "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": "linux/io.github.jasonzzx.pikachat.remote.desktop"
+        }
+      }
+    }
   }
 }
