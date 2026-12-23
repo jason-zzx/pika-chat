@@ -10,7 +10,7 @@ use tokio::time::sleep;
 use uuid::Uuid;
 use webview2_com::{
     ContainsFullScreenElementChangedEventHandler, Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
-    ProcessFailedEventHandler,
+    ProcessFailedEventHandler, ScreenCaptureStartingEventHandler,
 };
 use windows::{
     Win32::{
@@ -116,7 +116,12 @@ pub fn watch(view: &Webview) -> tauri::Result<()> {
                 }
                 Ok(())
             }));
-            view.add_ContainsFullScreenElementChanged(&handler, token)
+            view.add_ContainsFullScreenElementChanged(&handler, token)?;
+            // WebView2 does not treat capturing the screen as a permission.
+            let handler = ScreenCaptureStartingEventHandler::create(Box::new(|_, args| {
+                args.map_or(Ok(()), |args| args.SetCancel(true))
+            }));
+            view.cast::<ICoreWebView2_27>()?.add_ScreenCaptureStarting(&handler, token)
         })();
         log_error(&label, watched);
     })
