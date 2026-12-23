@@ -49,10 +49,11 @@ describe("confirmed sign-out document boundary", () => {
       return new Response(null, { status: 204 });
     });
     const setTemporaryTopic = vi.fn();
+    const clearTrackedGenerations = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("window", {
       location: { replace },
-      pikaNative: { setTemporaryTopic },
+      pikaNative: { setTemporaryTopic, clearTrackedGenerations },
     });
     signOut.mockImplementation(async () => {
       order.push("signOut");
@@ -69,16 +70,18 @@ describe("confirmed sign-out document boundary", () => {
     });
     expect(useTemporaryTopicStore.getState().temporaryTopicId).toBeNull();
     expect(setTemporaryTopic).toHaveBeenCalledWith(null);
+    expect(clearTrackedGenerations).toHaveBeenCalledOnce();
     expect(replace).toHaveBeenCalledWith("/sign-in");
   });
 
   it("keeps temporary topic state when Better Auth sign-out fails", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     const setTemporaryTopic = vi.fn();
+    const clearTrackedGenerations = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("window", {
       location: { replace },
-      pikaNative: { setTemporaryTopic },
+      pikaNative: { setTemporaryTopic, clearTrackedGenerations },
     });
     signOut.mockResolvedValue({ data: null, error: { message: "Unavailable" } });
     useTemporaryTopicStore.setState({ temporaryTopicId: "t-temp" });
@@ -87,6 +90,7 @@ describe("confirmed sign-out document boundary", () => {
 
     expect(useTemporaryTopicStore.getState().temporaryTopicId).toBe("t-temp");
     expect(setTemporaryTopic).not.toHaveBeenCalled();
+    expect(clearTrackedGenerations).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });
 });

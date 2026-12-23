@@ -176,6 +176,19 @@ describe("ChatPoolBridge reply notification", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it("leaves reply and approval notifications to a shell that follows turns itself", () => {
+    if (window.pikaNative) window.pikaNative.trackGeneration = vi.fn();
+    const { queryClient } = setup({ hidden: true, focused: false });
+    act(() => {
+      queryClient.setQueryData(generationKeys.active(null), {
+        generations: [generationSummary({ kind: "send", pendingApprovalIds: ["a1"] })],
+      });
+    });
+    act(() => chatControl.onFinish?.({ isError: false }));
+    expect(getTopic).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("does nothing outside the desktop shell", () => {
     delete window.pikaNative;
     setup({ hidden: true, focused: false });

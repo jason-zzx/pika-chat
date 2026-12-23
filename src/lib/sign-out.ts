@@ -34,6 +34,7 @@ export async function signOutAndReset(): Promise<void> {
     useTemporaryTopicStore.getState().consumeTemporaryTopic(temporaryTopicId);
     window.pikaNative?.setTemporaryTopic?.(null);
   }
+  window.pikaNative?.clearTrackedGenerations?.();
   clearPendingGenerationRequests();
   clearNavState();
   window.location.replace("/sign-in");
