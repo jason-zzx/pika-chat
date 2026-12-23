@@ -29,6 +29,14 @@ if (location.origin === __PIKA__.origin) {
       setTemporaryTopic: (id: string | null) => void invoke("page_set_temporary_topic", { id }),
       trackGeneration: (id: string) => void invoke("page_track_generation", { id }),
       clearTrackedGenerations: () => void invoke("page_clear_tracked_generations"),
+      mcpOAuth: {
+        prepare: async () => ({ kind: "desktop", port: await invoke("page_prepare_oauth") }),
+        open: async ({ authorizationUrl, requestId }: { authorizationUrl: string; requestId: string }) => {
+          const ticket = await invoke("page_open_oauth", { authorizationUrl, requestId });
+          return ticket && { ticket, requestId };
+        },
+        cancel: () => void invoke("page_cancel_oauth"),
+      },
       navigation: {
         setCanGoBack: () => {},
         onBack: (listener: () => void) => {

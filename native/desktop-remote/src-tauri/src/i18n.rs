@@ -16,6 +16,8 @@ pub struct Strings {
     pub reply_finished: &'static str,
     pub reply_failed: &'static str,
     pub approval_needed: &'static str,
+    /// What the browser shows at the end.
+    pub signed_in: &'static str,
     #[cfg(target_os = "macos")]
     pub menu_bar: MenuBar,
 }
@@ -45,6 +47,7 @@ const EN: Strings = Strings {
     reply_finished: "Reply finished",
     reply_failed: "Reply failed",
     approval_needed: "An MCP tool is waiting for your approval",
+    signed_in: "Return to Pika Chat Remote to see the authorization result. You can close this tab.",
     #[cfg(target_os = "macos")]
     menu_bar: MenuBar {
         file: "File",
@@ -71,6 +74,7 @@ const ZH_CN: Strings = Strings {
     reply_finished: "回复已完成",
     reply_failed: "回复失败",
     approval_needed: "有 MCP 工具等待你确认",
+    signed_in: "请返回 Pika Chat Remote 查看授权结果。你可以关闭此标签页。",
     #[cfg(target_os = "macos")]
     menu_bar: MenuBar {
         file: "文件",

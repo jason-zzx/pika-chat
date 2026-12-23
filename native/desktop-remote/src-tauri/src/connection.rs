@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::{
     config::{Server, ServerUrl},
     http, menus,
+    oauth::SignIn,
     page::{self, Zoom},
     shell::{self, CommandResult, Screen, ServersPage, on_main, state},
     theme::PageTheme,
@@ -43,6 +44,7 @@ pub struct Remote {
     connected_since: u64,
     pub temporary_topic: Option<String>,
     pub tracked: Tracked,
+    pub sign_in: Option<SignIn>,
     crashed: Option<Instant>,
 }
 
@@ -129,6 +131,7 @@ fn open(
         connected_since,
         temporary_topic: None,
         tracked: Tracked::new(),
+        sign_in: None,
         crashed: None,
     });
     Ok((view, url, theme))

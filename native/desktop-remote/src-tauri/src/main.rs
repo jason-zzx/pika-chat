@@ -8,6 +8,7 @@ mod http;
 mod i18n;
 mod logger;
 mod menus;
+mod oauth;
 mod page;
 mod shell;
 mod theme;
@@ -43,6 +44,9 @@ fn main() {
             connection::save_server,
             connection::select_server,
             http::check_server,
+            oauth::page_cancel_oauth,
+            oauth::page_open_oauth,
+            oauth::page_prepare_oauth,
             page::page_clear_tracked_generations,
             page::page_open_servers,
             page::page_set_close_action,
