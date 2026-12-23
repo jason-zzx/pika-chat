@@ -52,8 +52,12 @@ export async function register(): Promise<void> {
       );
       await ensureLocalAdmin(env.LOCAL_ADMIN_PASSWORD);
 
-      // Electron's utilityProcess.parentPort delivers "shutdown" on every OS;
-      // on Windows kill() gives SQLite no chance to checkpoint WAL cleanly.
+      // On Windows kill() gives SQLite no chance to checkpoint WAL cleanly.
+      const shutdown = () => {
+        closeDb();
+        process.exit(0);
+      };
+      // Electron's utilityProcess.parentPort delivers "shutdown" on every OS.
       const parentPort = (
         process as NodeJS.Process & {
           parentPort?: {
@@ -62,11 +66,13 @@ export async function register(): Promise<void> {
         }
       ).parentPort;
       parentPort?.on("message", (event) => {
-        if (event.data === "shutdown") {
-          closeDb();
-          process.exit(0);
-        }
+        if (event.data === "shutdown") shutdown();
       });
+      // A shell that spawns plain Node holds our stdin open instead: the pipe
+      // closes when it quits, and also when it crashes.
+      if (env.LOCAL_STDIN_SHUTDOWN !== undefined) {
+        process.stdin.on("end", shutdown).resume();
+      }
     }
 
     const { startGenerationRunner } = await import(
