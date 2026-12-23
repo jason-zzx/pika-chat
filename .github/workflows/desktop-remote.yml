@@ -2,12 +2,19 @@ name: Desktop Remote
 
 on:
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        description: Signs the files for the updater. Without it there are only packages.
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        description: Password of the key
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A called workflow has the caller's name and would cancel it without the suffix.
+  group: ${{ github.workflow }}-${{ github.ref }}-desktop-remote
   cancel-in-progress: true
 
 jobs:
@@ -49,18 +56,19 @@ jobs:
 
       - name: Package
         id: package
-        run: pnpm dist
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          pnpm dist ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}
+          node scripts/release-assets.mjs rename src-tauri/target/release/bundle
 
       - name: Upload packages
         uses: actions/upload-artifact@v7
         with:
           name: desktop-remote-${{ matrix.os }}
           retention-days: 14
-          path: |
-            native/desktop-remote/src-tauri/target/release/bundle/*/*.deb
-            native/desktop-remote/src-tauri/target/release/bundle/*/*.rpm
-            native/desktop-remote/src-tauri/target/release/bundle/*/*.exe
-            native/desktop-remote/src-tauri/target/release/bundle/*/*.dmg
+          path: native/desktop-remote/src-tauri/target/release/bundle/*/pika-chat-remote-*
           if-no-files-found: error
 
       - name: Lint and test
@@ -96,6 +104,7 @@ jobs:
         if: ${{ !cancelled() && steps.package.outcome == 'success' && runner.os != 'Linux' }}
         uses: actions/upload-artifact@v7
         with:
-          name: desktop-remote-smoke-${{ matrix.os }}
+          # The release collects every artifact named desktop-*.
+          name: smoke-desktop-remote-${{ matrix.os }}
           retention-days: 14
           path: native/desktop-remote/smoke
