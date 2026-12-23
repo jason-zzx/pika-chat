@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{
     AppHandle, Manager, Webview, WebviewUrl, Window,
+    utils::config::BackgroundThrottlingPolicy,
     webview::{NewWindowResponse, PermissionKind, PermissionResponse, WebviewBuilder},
     window::{Color, WindowBuilder},
 };
@@ -24,6 +25,11 @@ mod platform;
 
 /// As in native/shell-ui/src/style.css and src/chrome/style.css.
 const TITLEBAR: f64 = 34.0;
+
+/// For WebView2, which wants the same for all views. The last one keeps the timers of a hidden page at full speed, the
+/// others are wry's own.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling";
 
 static EXPANDED: AtomicBool = AtomicBool::new(false);
 
@@ -56,6 +62,7 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<Window> {
 pub fn add_chrome(window: &Window) -> tauri::Result<()> {
     let builder = WebviewBuilder::new("chrome", WebviewUrl::App("index.html".into()))
         .transparent(true)
+        .additional_browser_args(BROWSER_ARGS)
         .browser_accelerator_keys(false)
         .on_navigation(|target| target.scheme() == "tauri" || target.host_str() == Some("tauri.localhost"))
         .on_new_window(|_, _| NewWindowResponse::Deny)
@@ -80,6 +87,9 @@ pub fn open_remote(
     let url = server.url.clone();
     let builder = WebviewBuilder::new(label, WebviewUrl::External("about:blank".parse().expect("url")))
         .background_color(background)
+        .additional_browser_args(BROWSER_ARGS)
+        // The same for macOS.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .browser_accelerator_keys(false)
         .general_autofill_enabled(false)
         // The page takes dropped files itself.
@@ -144,11 +154,39 @@ pub fn is_active(window: &Window) -> bool {
     window.is_focused().unwrap_or(false)
 }
 
+/// Brings the window to the front, wherever it was.
+#[cfg(not(target_os = "linux"))]
+pub fn present(window: &Window) -> tauri::Result<()> {
+    // Always: tao misses some ways to restore a window on Windows, and ignores `set_focus` while it thinks it minimized.
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn hide(window: &Window) -> tauri::Result<()> {
+    window.hide()
+}
+
+/// Whether the title bar would be within reach at this place. Monitors come and go.
+#[cfg(not(windows))]
+fn is_reachable(window: &Window, (x, y): (i32, i32), width: i32) -> tauri::Result<bool> {
+    let middle = (x + width / 2, y + TITLEBAR as i32 / 2);
+    Ok(window.available_monitors()?.iter().any(|monitor| {
+        let position = monitor.position().to_logical::<i32>(monitor.scale_factor());
+        let size = monitor.size().to_logical::<i32>(monitor.scale_factor());
+        (position.x..position.x + size.width).contains(&middle.0)
+            && (position.y..position.y + size.height).contains(&middle.1)
+    }))
+}
+
 #[cfg(windows)]
 pub use platform::{focus, is_active, profile_released};
 
 #[cfg(target_os = "linux")]
-pub use platform::ask_where_to_save;
+pub use platform::{ask_where_to_save, hide, present};
+
+pub use platform::{bounds, restore};
 
 /// Answers with nothing if the user cancels.
 #[cfg(not(target_os = "linux"))]

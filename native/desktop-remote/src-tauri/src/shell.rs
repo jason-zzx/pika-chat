@@ -1,23 +1,25 @@
-//! The state of the window: what the shell view shows, and which server view lies below it.
+//! What the window shows: the shell view on top, and the server view below it.
 
 use std::{
     collections::HashSet,
-    fmt, fs,
+    fmt, fs, io,
     path::PathBuf,
     sync::{Mutex, MutexGuard},
     time::Instant,
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Webview, Window, WindowEvent, async_runtime};
+use tauri::{AppHandle, Manager, Webview, async_runtime};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::{
     config::{Config, Server, ServerUrl},
     connection::{self, Remote},
+    menus,
     theme::{Appearance, Mode, Theme},
     views::{self, Incident},
+    window,
 };
 
 pub const PLATFORM: &str = if cfg!(windows) {
@@ -28,7 +30,7 @@ pub const PLATFORM: &str = if cfg!(windows) {
     "linux"
 };
 
-const APP_NAME: &str = "Pika Chat Remote";
+pub const APP_NAME: &str = "Pika Chat Remote";
 
 pub type CommandResult<T = ()> = Result<T, String>;
 
@@ -62,10 +64,13 @@ pub struct Shell {
     pub allowed: HashSet<ServerUrl>,
     pub shell_theme: Theme,
     pub server_theme: Theme,
-    maximized: bool,
+    /// Not known until the first screen is ready.
+    pub visible: Option<bool>,
+    pub lost_focus: Option<Instant>,
+    pub is_quitting: bool,
     chrome_crashed: Option<Instant>,
     /// Set when the shell view kept crashing and was left alone.
-    chrome_is_gone: bool,
+    pub chrome_is_gone: bool,
 }
 
 #[derive(Serialize)]
@@ -111,7 +116,7 @@ impl Shell {
         Titlebar {
             platform: PLATFORM,
             title: server.map_or(APP_NAME.into(), |server| format!("{} · {APP_NAME}", server.name)),
-            is_maximized: self.maximized,
+            is_maximized: self.config.window.maximized,
             theme: if on_page { &self.shell_theme } else { &self.server_theme }.clone(),
         }
     }
@@ -148,10 +153,10 @@ pub async fn on_main<T: Send + 'static>(
 }
 
 /// Runs a request from a server page, unless the page no longer belongs to the current server.
-pub async fn from_page(
+pub async fn from_page<T: Send + 'static>(
     webview: Webview,
-    work: impl FnOnce(&AppHandle) -> tauri::Result<()> + Send + 'static,
-) -> CommandResult {
+    work: impl FnOnce(&AppHandle) -> tauri::Result<T> + Send + 'static,
+) -> CommandResult<T> {
     on_main(&webview.app_handle().clone(), move |app| {
         let url = webview.url()?;
         let is_current = {
@@ -161,7 +166,7 @@ pub async fn from_page(
                     && shell.config.server(remote.server_id).is_some_and(|server| server.url.is_origin_of(&url))
             })
         };
-        if is_current { work(app) } else { Ok(()) }
+        if is_current { work(app) } else { Err(io::Error::other("no longer the current page").into()) }
     })
     .await
 }
@@ -201,7 +206,9 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         allowed: HashSet::new(),
         shell_theme: theme.clone(),
         server_theme: theme,
-        maximized: false,
+        visible: None,
+        lost_focus: None,
+        is_quitting: false,
         chrome_crashed: None,
         chrome_is_gone: false,
     }));
@@ -234,7 +241,7 @@ fn chrome_crashed(chrome: &Webview) -> tauri::Result<()> {
     if is_gone { Ok(()) } else { chrome.reload() }
 }
 
-fn show(app: &AppHandle, screen: Screen) -> tauri::Result<()> {
+pub fn show(app: &AppHandle, screen: Screen) -> tauri::Result<()> {
     let is_strip = matches!(screen, Screen::Strip);
     let script = {
         let mut shell = state(app);
@@ -255,11 +262,12 @@ fn show(app: &AppHandle, screen: Screen) -> tauri::Result<()> {
         views::expand(app, false)?;
     }
     views::chrome(app)?.eval(script)?;
+    menus::refresh(app)?;
     refresh(app)
 }
 
 /// Brings the window's title and colors in line with the current screen.
-fn refresh(app: &AppHandle) -> tauri::Result<()> {
+pub fn refresh(app: &AppHandle) -> tauri::Result<()> {
     let titlebar = state(app).titlebar();
     let window = views::window(app)?;
     window.set_title(&titlebar.title)?;
@@ -267,16 +275,21 @@ fn refresh(app: &AppHandle) -> tauri::Result<()> {
     views::chrome(app)?.eval(call("titlebar", &titlebar))
 }
 
+/// The view that shows the current screen.
+fn active_view(app: &AppHandle) -> tauri::Result<Webview> {
+    let shell = state(app);
+    let remote = shell.remote.as_ref().filter(|_| matches!(shell.screen, Screen::Strip));
+    remote.map_or_else(|| views::chrome(app), |remote| Ok(remote.view.clone()))
+}
+
 /// Gives keyboard input to the view that shows the current screen.
-fn focus(app: &AppHandle) -> tauri::Result<()> {
-    let server_view = {
-        let shell = state(app);
-        shell.remote.as_ref().filter(|_| matches!(shell.screen, Screen::Strip)).map(|remote| remote.view.clone())
-    };
-    match server_view {
-        Some(view) => views::focus(&view),
-        None => views::focus(&views::chrome(app)?),
-    }
+pub fn focus(app: &AppHandle) -> tauri::Result<()> {
+    views::focus(&active_view(app)?)
+}
+
+/// Runs one of the shortcuts in src/shortcuts.ts.
+pub fn press(app: &AppHandle, key: &str) -> tauri::Result<()> {
+    active_view(app)?.eval(format!("dispatchEvent(new CustomEvent('pika-shortcut', {{ detail: '{key}' }}))"))
 }
 
 /// Uncovers the server page, which has stayed loaded underneath.
@@ -312,7 +325,7 @@ pub fn show_menu(app: &AppHandle, anchor: Anchor) -> tauri::Result<()> {
     show(app, Screen::Menu(Anchor { x: (anchor.x * factor).round(), y: (anchor.y * factor).round() }))
 }
 
-fn dismiss_menu(app: &AppHandle) -> tauri::Result<()> {
+pub fn dismiss_menu(app: &AppHandle) -> tauri::Result<()> {
     if !matches!(state(app).screen, Screen::Menu(_)) {
         return Ok(());
     }
@@ -324,53 +337,6 @@ pub fn repaint(app: &AppHandle) -> tauri::Result<()> {
     refresh(app)?;
     let menu = state(app).menu().map(|menu| call("menu", &menu));
     menu.map_or(Ok(()), |script| views::chrome(app)?.eval(script))
-}
-
-/// Deletes the page's temporary chat, then ends the app.
-fn quit(app: &AppHandle) -> tauri::Result<()> {
-    views::window(app)?.hide()?;
-    let remote = state(app).remote.take();
-    let app = app.clone();
-    async_runtime::spawn(async move {
-        if let Some(remote) = remote
-            && let Some(deletion) = connection::delete_temporary_topic(&app, &remote).await
-        {
-            deletion.await;
-        }
-        app.exit(0);
-    });
-    Ok(())
-}
-
-pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    let app = window.app_handle();
-    let result = match event {
-        WindowEvent::Resized(_) => resized(app, window),
-        WindowEvent::Focused(true) if std::mem::take(&mut state(app).chrome_is_gone) => {
-            views::chrome(app).and_then(|chrome| chrome.reload())
-        }
-        WindowEvent::Focused(true) => focus(app),
-        // Leaves the focus alone: taking it back now could pull it from the window the user went to.
-        WindowEvent::Focused(false) if matches!(state(app).screen, Screen::Menu(_)) && !views::is_active(window) => {
-            show(app, Screen::Strip)
-        }
-        WindowEvent::CloseRequested { api, .. } => {
-            api.prevent_close();
-            quit(app)
-        }
-        _ => Ok(()),
-    };
-    log_error("window event", result);
-}
-
-fn resized(app: &AppHandle, window: &Window) -> tauri::Result<()> {
-    dismiss_menu(app)?;
-    views::arrange(app)?;
-    let maximized = window.is_maximized()?;
-    if std::mem::replace(&mut state(app).maximized, maximized) == maximized {
-        return Ok(());
-    }
-    refresh(app)
 }
 
 /// The shell view has loaded.
@@ -394,7 +360,9 @@ pub async fn shell_shown(app: AppHandle, scene: u32) -> CommandResult {
             return Ok(());
         }
         views::expand(app, true)?;
-        views::window(app)?.show()?;
+        if state(app).visible.is_none() {
+            window::present(app)?;
+        }
         focus(app)
     })
     .await
@@ -403,37 +371,6 @@ pub async fn shell_shown(app: AppHandle, scene: u32) -> CommandResult {
 #[tauri::command]
 pub fn titlebar_state(app: AppHandle) -> Titlebar {
     state(&app).titlebar()
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum WindowAction {
-    Minimize,
-    ToggleMaximize,
-    Close,
-    Drag,
-    /// Takes the keyboard back from the title bar, for the view that shows the current screen.
-    Focus,
-}
-
-#[tauri::command]
-pub async fn window_control(app: AppHandle, action: WindowAction) -> CommandResult {
-    on_main(&app, move |app| {
-        dismiss_menu(app)?;
-        let window = views::window(app)?;
-        match action {
-            WindowAction::Minimize => window.minimize(),
-            WindowAction::ToggleMaximize if window.is_maximized()? => window.unmaximize(),
-            WindowAction::ToggleMaximize => window.maximize(),
-            WindowAction::Close => window.close(),
-            WindowAction::Drag => {
-                window.start_dragging()?;
-                focus(app)
-            }
-            WindowAction::Focus => focus(app),
-        }
-    })
-    .await
 }
 
 #[tauri::command]

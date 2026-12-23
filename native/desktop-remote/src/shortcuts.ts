@@ -1,10 +1,17 @@
+declare global {
+  interface WindowEventMap {
+    "pika-shortcut": CustomEvent<string>;
+  }
+}
+
 type Actions = {
   back: () => void;
   openServers: () => void;
   zoom?: (zoom: "in" | "out" | "reset") => void;
 };
 
-/** Stands in for the shortcuts and the context menu of the browser engine. On macOS, the menu bar has the keys. */
+/** Stands in for the shortcuts and the context menu of the browser engine. On macOS, the menu bar has the keys and tells
+ * about them with `pika-shortcut` events (src-tauri/src/menus.rs). */
 export function listenForShortcuts({ back, openServers, zoom }: Actions) {
   const shortcuts: Record<string, (() => void) | undefined> = {
     R: () => location.reload(),
@@ -26,7 +33,10 @@ export function listenForShortcuts({ back, openServers, zoom }: Actions) {
     },
     true,
   );
-  if (navigator.platform.startsWith("Mac")) return;
+  if (navigator.platform.startsWith("Mac")) {
+    addEventListener("pika-shortcut", ({ detail }) => (detail === "back" ? back() : shortcuts[detail]?.()));
+    return;
+  }
 
   addEventListener(
     "keydown",

@@ -124,6 +124,9 @@ addEventListener("keydown", (event) => {
   page?.focus();
   page?.dispatchEvent(new KeyboardEvent("keydown", event));
 });
+addEventListener("pika-shortcut", ({ type, detail }) => {
+  (pageFrame ?? menuFrame).contentWindow?.dispatchEvent(new CustomEvent(type, { detail }));
+});
 addEventListener("contextmenu", (event) => event.preventDefault());
 document.querySelector(".titlebar")?.addEventListener("mousedown", (event) => {
   // Keeps the focus of this document in the frame of the shell page.

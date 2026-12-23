@@ -4,16 +4,30 @@ mod config;
 mod connection;
 mod files;
 mod http;
+mod i18n;
 mod logger;
+mod menus;
 mod page;
 mod shell;
 mod theme;
 mod views;
+mod window;
+
+use shell::log_error;
+use tauri::{AppHandle, RunEvent};
 
 fn main() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default()
+        // Comes first, so that a second instance ends before it does anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            // The user has started the app while it was running.
+            let handle = app.clone();
+            log_error("start", app.run_on_main_thread(move || log_error("start", window::present(&handle))));
+        }));
     #[cfg(target_os = "macos")]
-    let builder = builder.on_web_content_process_terminate(|view| shell::on_incident(view, views::Incident::Crashed));
+    let builder = builder
+        .menu(menus::menu_bar)
+        .on_web_content_process_terminate(|view| shell::on_incident(view, views::Incident::Crashed));
     builder
         .manage(http::client())
         .manage(files::Downloads::default())
@@ -26,7 +40,9 @@ fn main() {
             connection::select_server,
             http::check_server,
             page::page_open_servers,
+            page::page_set_close_action,
             page::page_set_temporary_topic,
+            page::page_settings,
             page::page_show_server_menu,
             page::page_theme,
             page::page_zoom,
@@ -36,14 +52,32 @@ fn main() {
             shell::shell_ready,
             shell::shell_shown,
             shell::titlebar_state,
-            shell::window_control,
+            window::window_control,
         ])
-        .on_window_event(shell::on_window_event)
+        .on_menu_event(menus::on_event)
+        .on_window_event(window::on_event)
         .setup(|app| {
             logger::start(app.handle())?;
             files::clean_up(app.handle());
-            Ok(shell::start(app.handle())?)
+            shell::start(app.handle())?;
+            // Not every desktop has a place for it. Without it, starting the app again brings the window back.
+            log_error("tray", menus::add_tray(app.handle()));
+            Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("failed to start");
+        .build(tauri::generate_context!())
+        .expect("failed to start")
+        .run(on_event);
+}
+
+fn on_event(app: &AppHandle, event: RunEvent) {
+    match event {
+        // Without a code it does not come from `window::quit`.
+        RunEvent::ExitRequested { code: None, api, .. } => {
+            api.prevent_exit();
+            log_error("quit", window::quit(app));
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => log_error("reopen", window::present(app)),
+        _ => {}
+    }
 }

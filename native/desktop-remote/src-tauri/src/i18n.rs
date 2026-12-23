@@ -1,0 +1,74 @@
+//! The texts of the shell itself: its menus and dialogs. The pages bring their own.
+
+use std::sync::LazyLock;
+
+pub struct Strings {
+    pub show: &'static str,
+    pub hide: &'static str,
+    pub switch_server: &'static str,
+    pub servers: &'static str,
+    pub check_for_updates: &'static str,
+    pub quit: &'static str,
+    #[cfg(target_os = "macos")]
+    pub menu_bar: MenuBar,
+}
+
+#[cfg(target_os = "macos")]
+pub struct MenuBar {
+    pub file: &'static str,
+    pub edit: &'static str,
+    pub view: &'static str,
+    pub window: &'static str,
+    pub back: &'static str,
+    pub reload: &'static str,
+    pub zoom_in: &'static str,
+    pub zoom_out: &'static str,
+    pub reset_zoom: &'static str,
+}
+
+const EN: Strings = Strings {
+    show: "Show Pika Chat Remote",
+    hide: "Hide Pika Chat Remote",
+    switch_server: "Switch server",
+    servers: "Servers…",
+    check_for_updates: "Check for Updates…",
+    quit: "Quit",
+    #[cfg(target_os = "macos")]
+    menu_bar: MenuBar {
+        file: "File",
+        edit: "Edit",
+        view: "View",
+        window: "Window",
+        back: "Back",
+        reload: "Reload",
+        zoom_in: "Zoom In",
+        zoom_out: "Zoom Out",
+        reset_zoom: "Actual Size",
+    },
+};
+
+const ZH_CN: Strings = Strings {
+    show: "显示 Pika Chat Remote",
+    hide: "隐藏 Pika Chat Remote",
+    switch_server: "切换服务器",
+    servers: "服务器…",
+    check_for_updates: "检查更新…",
+    quit: "退出",
+    #[cfg(target_os = "macos")]
+    menu_bar: MenuBar {
+        file: "文件",
+        edit: "编辑",
+        view: "视图",
+        window: "窗口",
+        back: "返回",
+        reload: "重新加载",
+        zoom_in: "放大",
+        zoom_out: "缩小",
+        reset_zoom: "实际大小",
+    },
+};
+
+pub static STRINGS: LazyLock<Strings> = LazyLock::new(|| {
+    let is_chinese = sys_locale::get_locale().is_some_and(|locale| locale.to_lowercase().starts_with("zh"));
+    if is_chinese { ZH_CN } else { EN }
+});

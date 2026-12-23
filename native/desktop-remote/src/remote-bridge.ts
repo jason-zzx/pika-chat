@@ -35,11 +35,16 @@ if (location.origin === __PIKA__.origin) {
           };
         },
       },
-      // TODO(M3, M4): settings, storage, updates and logs. Until then the settings page shows fixed values.
+      // TODO(M3, M4): notifications, storage, updates and logs. Until then the settings page shows fixed values.
       desktop: {
         platform: __PIKA__.platform,
-        getSettings: async () => ({ closeAction: "quit", hotkey: null, notificationsEnabled: false, developerMode: false }),
-        setCloseAction: async () => {},
+        getSettings: async () => ({
+          ...(await invoke<object>("page_settings")),
+          hotkey: null,
+          notificationsEnabled: false,
+          developerMode: false,
+        }),
+        setCloseAction: (action: string) => invoke("page_set_close_action", { action }),
         setNotificationsEnabled: async () => {},
         setHotkey: async () => ({ ok: false }),
         getStorageUsage: async () => usage,

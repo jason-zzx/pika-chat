@@ -5,6 +5,7 @@ use std::{
     sync::atomic::Ordering,
 };
 
+use gdkx11::{X11Window, x11_get_server_time};
 use gtk::{FileChooserAction, FileChooserNative, ResponseType, gdk, gio, prelude::*};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, webview::WebviewBuilder};
 use tokio::sync::oneshot;
@@ -14,7 +15,14 @@ use webkit2gtk::{
 };
 
 use super::{EXPANDED, Incident, TITLEBAR};
-use crate::shell::on_incident;
+use crate::{
+    config::{Bounds, WindowState},
+    shell::on_incident,
+};
+
+fn is_wayland() -> bool {
+    gdk::Display::default().is_some_and(|display| display.backend().is_wayland())
+}
 
 pub fn profile_dir(app: &AppHandle, server: Uuid) -> tauri::Result<PathBuf> {
     Ok(app.path().app_local_data_dir()?.join("profiles").join(server.to_string()))
@@ -53,7 +61,7 @@ pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Resul
     // The minimum in tauri.conf.json, which GTK takes to include the shadow.
     overlay.set_size_request(640, 480);
     vbox.pack_start(&overlay, true, true, 0);
-    overlay.show_all();
+    vbox.show_all();
     Ok(())
 }
 
@@ -143,6 +151,63 @@ pub fn arrange(window: &Window, chrome: &Webview) -> tauri::Result<()> {
         view.inner().set_visible(has_titlebar || expanded);
         view.inner().queue_resize();
     })
+}
+
+pub fn present(window: &Window) -> tauri::Result<()> {
+    let window = window.gtk_window()?;
+    // Wayland does not let apps raise their windows, but a window that appears comes to the front.
+    if is_wayland() && !window.is_active() {
+        window.hide();
+    }
+    if let Some(x_window) = window.window().and_downcast_ref::<X11Window>() {
+        // The window manager compares this with the last time that the user did something in another window.
+        x_window.set_user_time(x11_get_server_time(x_window));
+    }
+    window.present();
+    Ok(())
+}
+
+pub fn hide(window: &Window) -> tauri::Result<()> {
+    let window = window.gtk_window()?;
+    window.hide();
+    // X11 forgets the size that a maximized window goes back to, so `restore` starts over. See there.
+    if !is_wayland() {
+        window.unmaximize();
+    }
+    Ok(())
+}
+
+/// Nothing while the window fills the screen.
+pub fn bounds(window: &Window) -> tauri::Result<Option<Bounds>> {
+    let window = window.gtk_window()?;
+    let filling = gdk::WindowState::MAXIMIZED | gdk::WindowState::FULLSCREEN;
+    if window.window().is_none_or(|window| window.state().intersects(filling)) {
+        return Ok(None);
+    }
+    // Tauri would count the shadow as well.
+    Ok(Some(Bounds { position: (!is_wayland()).then(|| window.position()), size: window.size() }))
+}
+
+pub fn restore(window: &Window, WindowState { bounds, maximized }: WindowState) -> tauri::Result<()> {
+    let gtk_window = window.gtk_window()?;
+    // On X11, a window that was hidden while maximized keeps telling that it has no shadow. The window manager would
+    // take the room for the shadow as a part of the window.
+    if let Some(x_window) = gtk_window.window().filter(|_| !is_wayland()) {
+        let shadow = (x_window.width() - gtk_window.size().0) / 2;
+        x_window.set_shadow_width(shadow, shadow, shadow, shadow);
+    }
+    if let Some(Bounds { position, size }) = bounds {
+        gtk_window.resize(size.0, size.1);
+        if let Some(position) = position
+            && super::is_reachable(window, position, size.0)?
+        {
+            gtk_window.move_(position.0, position.1);
+        }
+    }
+    if maximized {
+        gtk_window.maximize();
+    }
+    Ok(())
 }
 
 pub fn watch(view: &Webview) -> tauri::Result<()> {

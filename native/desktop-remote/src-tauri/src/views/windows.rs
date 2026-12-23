@@ -14,12 +14,12 @@ use webview2_com::{
 };
 use windows::{
     Win32::{
-        Foundation::{ERROR_SHARING_VIOLATION, HWND},
+        Foundation::{ERROR_SHARING_VIOLATION, HWND, RECT},
         UI::{
             Input::KeyboardAndMouse::GetFocus,
             WindowsAndMessaging::{
-                FindWindowExW, GetForegroundWindow, HWND_TOP, IsChild, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                SetWindowPos,
+                FindWindowExW, GetForegroundWindow, GetWindowPlacement, HWND_TOP, IsChild, IsWindowVisible, SW_HIDE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT,
             },
         },
     },
@@ -28,7 +28,10 @@ use windows::{
 
 use super::Incident;
 pub(super) use super::set_bounds as arrange;
-use crate::shell::{log_error, on_incident};
+use crate::{
+    config::{Bounds, WindowState},
+    shell::{log_error, on_incident},
+};
 
 /// Where WebView2 keeps the profile that Tauri names after the identifier.
 pub fn profile_dir(app: &AppHandle, server: Uuid) -> tauri::Result<PathBuf> {
@@ -68,8 +71,9 @@ pub fn add_remote(window: &Window, chrome: &Webview, builder: WebviewBuilder<Wry
 }
 
 /// The window's focus events do not tell: it also "loses" the focus when the keyboard moves from one view to the other.
+/// After hiding, Windows sometimes leaves it in the foreground.
 pub fn is_active(window: &Window) -> bool {
-    window.hwnd().is_ok_and(|window| window == unsafe { GetForegroundWindow() })
+    window.hwnd().is_ok_and(|window| unsafe { window == GetForegroundWindow() && IsWindowVisible(window).as_bool() })
 }
 
 /// Leaves a view alone that has the keyboard already. WebView2 would report its focus as lost and regained, and the
@@ -83,6 +87,37 @@ pub fn focus(view: &Webview) -> tauri::Result<()> {
             let _ = controller.MoveFocus(Default::default());
         }
     })
+}
+
+fn placement() -> WINDOWPLACEMENT {
+    WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() }
+}
+
+/// Windows itself knows the place of a maximized or minimized window.
+pub fn bounds(window: &Window) -> tauri::Result<Option<Bounds>> {
+    if window.is_fullscreen()? {
+        return Ok(None);
+    }
+    let mut placement = placement();
+    let known = unsafe { GetWindowPlacement(window.hwnd()?, &mut placement) };
+    let RECT { left, top, right, bottom } = placement.rcNormalPosition;
+    Ok(known.is_ok().then_some(Bounds { position: Some((left, top)), size: (right - left, bottom - top) }))
+}
+
+/// Windows moves a window that would be out of sight. The window must still be hidden.
+pub fn restore(window: &Window, WindowState { bounds, maximized }: WindowState) -> tauri::Result<()> {
+    if let Some(Bounds { position: Some((left, top)), size }) = bounds {
+        let placement = WINDOWPLACEMENT {
+            showCmd: SW_HIDE.0 as u32,
+            rcNormalPosition: RECT { left, top, right: left + size.0, bottom: top + size.1 },
+            ..placement()
+        };
+        // On a monitor with another scale, arriving there changes the size. The second time it stays.
+        for _ in 0..2 {
+            log_error("window", unsafe { SetWindowPlacement(window.hwnd()?, &placement) });
+        }
+    }
+    if maximized { window.maximize() } else { Ok(()) }
 }
 
 pub fn watch(view: &Webview) -> tauri::Result<()> {
