@@ -4,7 +4,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     panic,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 
@@ -38,7 +38,7 @@ impl Log for Logger {
     fn flush(&self) {}
 }
 
-fn dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+pub fn dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     app.path().app_log_dir()
 }
 
@@ -46,11 +46,15 @@ fn path(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(dir(app)?.join("desktop.log"))
 }
 
+fn former(path: &Path) -> PathBuf {
+    path.with_extension("log.1")
+}
+
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
     fs::create_dir_all(dir(app)?)?;
     let path = path(app)?;
     if fs::metadata(&path).is_ok_and(|file| file.len() > MAX_BYTES) {
-        fs::rename(&path, path.with_extension("log.1"))?;
+        fs::rename(&path, former(&path))?;
     }
     let file = OpenOptions::new().create(true).append(true).open(path)?;
     if log::set_boxed_logger(Box::new(Logger(Mutex::new(file)))).is_ok() {
@@ -58,6 +62,15 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         panic::set_hook(Box::new(|info| log::error!("{info}")));
     }
     log::info!("started v{} on {}", app.package_info().version, std::env::consts::OS);
+    Ok(())
+}
+
+/// The file stays open, and goes on from its new end.
+pub fn clear(app: &AppHandle) -> tauri::Result<()> {
+    let path = path(app)?;
+    File::create(&path)?;
+    // There is none unless the log was full once.
+    let _ = fs::remove_file(former(&path));
     Ok(())
 }
 

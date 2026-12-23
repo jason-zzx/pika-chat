@@ -12,6 +12,7 @@ use crate::{
     hotkey::{self, Hotkey},
     logger,
     shell::{self, Anchor, CommandResult, ServersPage},
+    storage::{self, Category, Usage},
     theme::PageTheme,
 };
 
@@ -22,6 +23,7 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .remote(server.url.to_pattern())
         .webview("remote-*")
         .permission("allow-page-cancel-oauth")
+        .permission("allow-page-clear-storage")
         .permission("allow-page-clear-tracked-generations")
         .permission("allow-page-open-dev-tools")
         .permission("allow-page-open-log")
@@ -35,6 +37,7 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .permission("allow-page-set-temporary-topic")
         .permission("allow-page-settings")
         .permission("allow-page-show-server-menu")
+        .permission("allow-page-storage-usage")
         .permission("allow-page-theme")
         .permission("allow-page-track-generation")
         .permission("allow-page-zoom")
@@ -173,6 +176,22 @@ pub async fn page_set_hotkey(webview: Webview, hotkey: Option<Hotkey>) -> Comman
     let app = webview.app_handle().clone();
     shell::from_page(webview, |_| Ok(())).await?;
     hotkey::replace(&app, hotkey).await
+}
+
+#[tauri::command]
+pub async fn page_storage_usage(webview: Webview) -> CommandResult<Usage> {
+    let app = webview.app_handle().clone();
+    shell::from_page(webview, |_| Ok(())).await?;
+    storage::measure(&app).map_err(|error| error.to_string())
+}
+
+/// Answers with what is left.
+#[tauri::command]
+pub async fn page_clear_storage(webview: Webview, category: Category) -> CommandResult<Usage> {
+    let app = webview.app_handle().clone();
+    shell::from_page(webview, |_| Ok(())).await?;
+    storage::clear(&app, category).await?;
+    storage::measure(&app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

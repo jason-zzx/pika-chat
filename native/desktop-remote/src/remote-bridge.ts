@@ -16,7 +16,6 @@ declare const __APP_VERSION__: string;
 if (location.origin === __PIKA__.origin) {
   const openServers = (screen: "list" | "add") => void invoke("page_open_servers", { screen });
   const backListeners = new Set<() => void>();
-  const usage = { webCacheBytes: 0, logsAndTempBytes: 0 };
   Object.assign(window, {
     pikaNative: {
       serverName: __PIKA__.serverName,
@@ -52,9 +51,9 @@ if (location.origin === __PIKA__.origin) {
         setCloseAction: (action: string) => invoke("page_set_close_action", { action }),
         setNotificationsEnabled: (enabled: boolean) => invoke("page_set_notifications_enabled", { enabled }),
         setHotkey: async (hotkey: string | null) => ({ ok: await invoke("page_set_hotkey", { hotkey }) }),
-        // TODO(M4): storage and updates.
-        getStorageUsage: async () => usage,
-        clearStorage: async () => usage,
+        getStorageUsage: () => invoke("page_storage_usage"),
+        clearStorage: (category: string) => invoke("page_clear_storage", { category }),
+        // TODO(M4): updates.
         checkForUpdates: async () => {},
         openDevTools: () => invoke("page_open_dev_tools"),
         openDesktopLog: () => invoke("page_open_log"),

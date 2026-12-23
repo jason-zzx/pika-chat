@@ -39,8 +39,12 @@ webview2-com = "0.39.1"
 windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 mac-usernotifications = "0.3.1"
+objc2 = "0.6"
 objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["WKWebsiteDataRecord", "WKWebsiteDataStore", "block2"] }
 
 [profile.release]
 codegen-units = 1

@@ -88,11 +88,11 @@ fn file_name(response: &Response) -> String {
     percent_decode_str(encoded).decode_utf8_lossy().into_owned()
 }
 
-fn downloads_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+pub fn downloads_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_cache_dir()?.join("downloads"))
 }
 
-/// Removes what earlier sessions left behind.
+/// Removes attachments and unfinished downloads.
 pub fn clean_up(app: &AppHandle) {
     let _ = downloads_dir(app).map(fs::remove_dir_all);
 }

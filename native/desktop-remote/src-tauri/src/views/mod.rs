@@ -197,7 +197,7 @@ pub fn is_wayland() -> bool {
     false
 }
 
-pub use platform::{bounds, restore};
+pub use platform::{bounds, clear_cache, profile_dir, restore};
 
 /// Answers with nothing if the user cancels.
 #[cfg(not(target_os = "linux"))]

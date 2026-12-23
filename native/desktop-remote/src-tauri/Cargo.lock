@@ -2592,13 +2592,17 @@ name = "pika-chat-remote"
 version = "0.0.0"
 dependencies = [
  "ashpd",
+ "block2",
  "futures-util",
  "gdkx11",
  "gtk",
  "httparse",
  "log",
  "mac-usernotifications",
+ "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "percent-encoding",
  "reqwest",
  "rfd",

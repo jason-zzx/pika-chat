@@ -6,11 +6,12 @@ use std::{
 };
 
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Webview, Window, Wry, webview::WebviewBuilder};
-use tokio::time::sleep;
+use tokio::{sync::oneshot, time::sleep};
 use uuid::Uuid;
 use webview2_com::{
-    ContainsFullScreenElementChangedEventHandler, Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
-    ProcessFailedEventHandler, ScreenCaptureStartingEventHandler,
+    ClearBrowsingDataCompletedHandler, ContainsFullScreenElementChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, ProcessFailedEventHandler,
+    ScreenCaptureStartingEventHandler,
 };
 use windows::{
     Win32::{
@@ -30,7 +31,7 @@ use super::Incident;
 pub(super) use super::set_bounds as arrange;
 use crate::{
     config::{Bounds, WindowState},
-    shell::{log_error, on_incident},
+    shell::{log_error, on_incident, state},
 };
 
 /// Where WebView2 keeps the profile that Tauri names after the identifier.
@@ -51,6 +52,28 @@ pub async fn profile_released(app: &AppHandle, server: Uuid) -> tauri::Result<()
         sleep(Duration::from_millis(20)).await;
     }
     Ok(())
+}
+
+/// Has WebView2 clear its disk cache of the current server. Nothing for others: that takes a view.
+pub fn clear_cache(app: &AppHandle, server: Uuid) -> tauri::Result<Option<oneshot::Receiver<()>>> {
+    let current =
+        state(app).remote.as_ref().filter(|remote| remote.server_id == server).map(|remote| remote.view.clone());
+    let Some(view) = current else { return Ok(None) };
+    let (sender, cleared) = oneshot::channel();
+    view.with_webview(move |view| {
+        let started = (|| unsafe {
+            let profile = view.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?;
+            let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+                log_error("cache", result);
+                let _ = sender.send(());
+                Ok(())
+            }));
+            let profile = profile.cast::<ICoreWebView2Profile2>()?;
+            profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE, &handler)
+        })();
+        log_error("cache", started);
+    })?;
+    Ok(Some(cleared))
 }
 
 pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Result<()> {

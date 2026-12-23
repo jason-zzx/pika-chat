@@ -1,11 +1,44 @@
 //! WebKit gives videos the whole screen in a window of its own. `main` handles crashed views, and nothing tells about
 //! failed loads, so that a server that does not answer only runs out of time.
 
+use std::{cell::Cell, path::PathBuf};
+
+use block2::RcBlock;
+use objc2::MainThreadMarker;
 use objc2_app_kit::{NSView, NSWindowOrderingMode};
-use tauri::{LogicalPosition, LogicalSize, Webview, Window, Wry, webview::WebviewBuilder};
+use objc2_foundation::{NSDate, NSSet, NSUUID};
+use objc2_web_kit::{WKWebsiteDataStore, WKWebsiteDataTypeDiskCache};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, webview::WebviewBuilder};
+use tokio::sync::oneshot;
+use uuid::Uuid;
 
 pub(super) use super::set_bounds as arrange;
 use crate::config::{Bounds, WindowState};
+
+/// Where WebKit keeps a data store that has an identifier.
+pub fn profile_dir(app: &AppHandle, server: Uuid) -> tauri::Result<PathBuf> {
+    let webkit = app.path().home_dir()?.join("Library/WebKit").join(&app.config().identifier);
+    Ok(webkit.join("WebsiteDataStore").join(server.to_string()))
+}
+
+/// Has WebKit clear its disk cache of a server, which does not need to be open.
+pub fn clear_cache(_: &AppHandle, server: Uuid) -> tauri::Result<Option<oneshot::Receiver<()>>> {
+    let (sender, cleared) = oneshot::channel();
+    let sender = Cell::new(Some(sender));
+    let done = RcBlock::new(move || {
+        let _ = sender.take().map(|sender| sender.send(()));
+    });
+    let main_thread = MainThreadMarker::new().expect("runs on the main thread");
+    let id = NSUUID::from_bytes(*server.as_bytes());
+    unsafe {
+        WKWebsiteDataStore::dataStoreForIdentifier(&id, main_thread).removeDataOfTypes_modifiedSince_completionHandler(
+            &NSSet::setWithObject(WKWebsiteDataTypeDiskCache),
+            &NSDate::distantPast(),
+            &done,
+        );
+    }
+    Ok(Some(cleared))
+}
 
 pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Result<()> {
     let chrome = window.add_child(builder, LogicalPosition::new(0, 0), LogicalSize::new(0, 0))?;
