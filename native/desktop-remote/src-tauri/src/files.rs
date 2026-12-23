@@ -37,7 +37,8 @@ pub struct Downloads(Mutex<Vec<(Url, PathBuf)>>);
 
 pub fn open_external(url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
-        log_error("link", open_url(url, None::<&str>));
+        // The error can contain the address: that of a storage server has a signature that grants access.
+        log_error("link", open_url(url, None::<&str>).map_err(|_| "could not open the browser"));
     }
 }
 

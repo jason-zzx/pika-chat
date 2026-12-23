@@ -16,7 +16,7 @@ declare const __APP_VERSION__: string;
 if (location.origin === __PIKA__.origin) {
   const openServers = (screen: "list" | "add") => void invoke("page_open_servers", { screen });
   const backListeners = new Set<() => void>();
-  const usage = { localDataBytes: 0, webCacheBytes: 0, updaterCacheBytes: 0, logsAndTempBytes: 0 };
+  const usage = { webCacheBytes: 0, logsAndTempBytes: 0 };
   Object.assign(window, {
     pikaNative: {
       serverName: __PIKA__.serverName,
@@ -46,23 +46,19 @@ if (location.origin === __PIKA__.origin) {
           };
         },
       },
-      // TODO(M4): storage, updates and logs. Until then the settings page shows fixed values.
       desktop: {
         platform: __PIKA__.platform,
-        getSettings: async () => ({
-          ...(await invoke<object>("page_settings")),
-          developerMode: false,
-        }),
+        getSettings: () => invoke("page_settings"),
         setCloseAction: (action: string) => invoke("page_set_close_action", { action }),
         setNotificationsEnabled: (enabled: boolean) => invoke("page_set_notifications_enabled", { enabled }),
         setHotkey: async (hotkey: string | null) => ({ ok: await invoke("page_set_hotkey", { hotkey }) }),
+        // TODO(M4): storage and updates.
         getStorageUsage: async () => usage,
         clearStorage: async () => usage,
-        openLocalDataFolder: async () => {},
         checkForUpdates: async () => {},
-        openDevTools: async () => {},
-        openDesktopLog: async () => {},
-        setDeveloperMode: async () => {},
+        openDevTools: () => invoke("page_open_dev_tools"),
+        openDesktopLog: () => invoke("page_open_log"),
+        setDeveloperMode: (enabled: boolean) => invoke("page_set_developer_mode", { enabled }),
       },
     },
   });

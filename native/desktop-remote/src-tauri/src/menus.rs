@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     connection,
     i18n::STRINGS,
+    logger,
     shell::{self, APP_NAME, ServersPage, log_error, state},
     window,
 };
@@ -49,9 +50,10 @@ pub fn refresh(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let (servers, active, is_visible) = {
+    let (servers, active, is_visible, developer_mode) = {
         let shell = state(app);
-        (shell.config.servers.clone(), shell.active_server_id(), shell.visible == Some(true))
+        let is_visible = shell.visible == Some(true);
+        (shell.config.servers.clone(), shell.active_server_id(), is_visible, shell.config.developer_mode)
     };
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
     let switch = Submenu::new(app, STRINGS.switch_server, !servers.is_empty())?;
@@ -61,7 +63,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         let is_active = active == Some(server.id);
         switch.append(&CheckMenuItem::with_id(app, server.id, name, true, is_active, None::<&str>)?)?;
     }
-    Menu::with_items(
+    let menu = Menu::with_items(
         app,
         &[
             &item("show-or-hide", if is_visible { STRINGS.hide } else { STRINGS.show })?,
@@ -69,10 +71,17 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &switch,
             &item("servers", STRINGS.servers)?,
             &item("updates", STRINGS.check_for_updates)?,
-            &PredefinedMenuItem::separator(app)?,
-            &item("quit", STRINGS.quit)?,
         ],
-    )
+    )?;
+    if developer_mode {
+        menu.append_items(&[
+            &PredefinedMenuItem::separator(app)?,
+            &item("dev-tools", STRINGS.open_dev_tools)?,
+            &item("log", STRINGS.open_log)?,
+        ])?;
+    }
+    menu.append_items(&[&PredefinedMenuItem::separator(app)?, &item("quit", STRINGS.quit)?])?;
+    Ok(menu)
 }
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
@@ -81,6 +90,8 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "servers" => window::present(app).and_then(|()| shell::show_page(app, ServersPage::List.query())),
         // TODO(M4): check for updates.
         "updates" => window::present(app),
+        "dev-tools" => window::present(app).and_then(|()| shell::show_dev_tools(app)),
+        "log" => logger::reveal(app),
         "quit" => window::quit(app),
         id => match Uuid::parse_str(id) {
             Ok(server) => window::present(app).and_then(|()| connection::select(app, server)),

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::{
     config::{Config, Server, ServerUrl},
     connection::{self, Remote},
-    menus,
+    logger, menus,
     theme::{Appearance, Mode, Theme},
     toast,
     views::{self, Incident},
@@ -293,6 +293,25 @@ pub fn press(app: &AppHandle, key: &str) -> tauri::Result<()> {
     active_view(app)?.eval(format!("dispatchEvent(new CustomEvent('pika-shortcut', {{ detail: '{key}' }}))"))
 }
 
+pub fn develop(app: &AppHandle, enabled: bool) -> tauri::Result<()> {
+    {
+        let mut shell = state(app);
+        shell.config.developer_mode = enabled;
+        shell.save()?;
+    }
+    menus::refresh(app)
+}
+
+/// The engine always has them ready, but nothing else leads there: the pages replace its context menu, and its
+/// shortcuts are off.
+pub fn show_dev_tools(app: &AppHandle) -> tauri::Result<()> {
+    if !state(app).config.developer_mode {
+        return Err(io::Error::other("developer mode is off").into());
+    }
+    active_view(app)?.open_devtools();
+    Ok(())
+}
+
 /// Uncovers the server page, which has stayed loaded underneath.
 pub fn uncover(app: &AppHandle) -> tauri::Result<()> {
     show(app, Screen::Strip)?;
@@ -407,4 +426,24 @@ pub async fn open_servers(app: AppHandle, screen: ServersPage) -> CommandResult 
 #[tauri::command]
 pub async fn close_menu(app: AppHandle) -> CommandResult {
     on_main(&app, dismiss_menu).await
+}
+
+#[tauri::command]
+pub fn developer_mode(app: AppHandle) -> bool {
+    state(&app).config.developer_mode
+}
+
+#[tauri::command]
+pub async fn set_developer_mode(app: AppHandle, enabled: bool) -> CommandResult {
+    on_main(&app, move |app| develop(app, enabled)).await
+}
+
+#[tauri::command]
+pub async fn open_dev_tools(app: AppHandle) -> CommandResult {
+    on_main(&app, show_dev_tools).await
+}
+
+#[tauri::command]
+pub async fn open_log(app: AppHandle) -> CommandResult {
+    on_main(&app, logger::reveal).await
 }
