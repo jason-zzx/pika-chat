@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "window.pikaNative contract and shell behaviour that both prototypes must keep optional and compatible"}
+{"file": ".trellis/spec/backend/local-mode.md", "reason": "Local server env, sign-in and shutdown rules reused by the bundled Node server (S2)"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Generation statuses and ownership rules behind the status endpoint and background notifications (S1, S3)"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Error envelope for the new single-generation route"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Layout and picker conventions for embed mode and the native picker hook (S4, S5)"}
+{"file": ".trellis/tasks/12-22-native-tauri-expo-spike/research/framework-findings.md", "reason": "Measured sizes, platform support facts and version numbers"}

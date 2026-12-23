@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify new pikaNative members stay optional and existing shells are unaffected"}
+{"file": ".trellis/spec/backend/chat-generation-lifecycle.md", "reason": "Verify the status endpoint and notification rules match generation semantics"}
+{"file": ".trellis/spec/backend/local-mode.md", "reason": "Verify the stdin shutdown path does not change Electron local mode"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend review checklist for the server changes"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend review checklist for embed mode and picker changes"}
