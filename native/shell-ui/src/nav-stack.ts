@@ -14,7 +14,7 @@ export type InitialStackInput = {
   search: string;
   servers: Server[];
   lastServerId: string | null;
-  hasDesktop: boolean;
+  hasLocal: boolean;
 };
 
 export function resolveInitialStack(input: InitialStackInput): ShellScreen[] {
@@ -22,13 +22,13 @@ export function resolveInitialStack(input: InitialStackInput): ShellScreen[] {
   const failedId = params.get("failed");
   const connectId = params.get("connect");
 
-  if (input.hasDesktop && failedId === LOCAL_SERVER_ID) {
+  if (input.hasLocal && failedId === LOCAL_SERVER_ID) {
     return [{ kind: "error", serverId: LOCAL_SERVER_ID, reason: "unreachable" }];
   }
   if (failedId && input.servers.some((s) => s.id === failedId)) {
     return [{ kind: "error", serverId: failedId, reason: "unreachable" }];
   }
-  if (input.hasDesktop && connectId === LOCAL_SERVER_ID) {
+  if (input.hasLocal && connectId === LOCAL_SERVER_ID) {
     return [{ kind: "connecting", serverId: LOCAL_SERVER_ID }];
   }
   if (connectId && input.servers.some((s) => s.id === connectId)) {
@@ -38,14 +38,14 @@ export function resolveInitialStack(input: InitialStackInput): ShellScreen[] {
     return [{ kind: "form", allowCancel: true }];
   }
   if (input.search === "") {
-    if (input.hasDesktop && input.lastServerId === LOCAL_SERVER_ID) {
+    if (input.hasLocal && input.lastServerId === LOCAL_SERVER_ID) {
       return [{ kind: "connecting", serverId: LOCAL_SERVER_ID }];
     }
     if (input.lastServerId && input.servers.some((s) => s.id === input.lastServerId)) {
       return [{ kind: "connecting", serverId: input.lastServerId }];
     }
     if (input.servers.length === 0) {
-      return input.hasDesktop ? [{ kind: "welcome" }] : [{ kind: "form", allowCancel: false }];
+      return input.hasLocal ? [{ kind: "welcome" }] : [{ kind: "form", allowCancel: false }];
     }
   }
   return [{ kind: "list" }];

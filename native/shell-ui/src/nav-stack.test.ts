@@ -13,56 +13,56 @@ const s2: Server = { id: "s2", name: "Beta", url: "https://beta.example.com" };
 
 describe("resolveInitialStack", () => {
   it("routes explicit query modes to single-entry stacks", () => {
-    expect(resolveInitialStack({ search: "?list", servers: [s1], lastServerId: "s1", hasDesktop: true })).toEqual([
+    expect(resolveInitialStack({ search: "?list", servers: [s1], lastServerId: "s1", hasLocal: true })).toEqual([
       { kind: "list" },
     ]);
-    expect(resolveInitialStack({ search: "?add", servers: [s1], lastServerId: "s1", hasDesktop: true })).toEqual([
+    expect(resolveInitialStack({ search: "?add", servers: [s1], lastServerId: "s1", hasLocal: true })).toEqual([
       { kind: "form", allowCancel: true },
     ]);
-    expect(resolveInitialStack({ search: "?connect=s2", servers: [s1, s2], lastServerId: "s1", hasDesktop: false })).toEqual([
+    expect(resolveInitialStack({ search: "?connect=s2", servers: [s1, s2], lastServerId: "s1", hasLocal: false })).toEqual([
       { kind: "connecting", serverId: "s2" },
     ]);
-    expect(resolveInitialStack({ search: "?failed=s1", servers: [s1], lastServerId: "s1", hasDesktop: false })).toEqual([
+    expect(resolveInitialStack({ search: "?failed=s1", servers: [s1], lastServerId: "s1", hasLocal: false })).toEqual([
       { kind: "error", serverId: "s1", reason: "unreachable" },
     ]);
   });
 
-  it("handles desktop local server connect and failed modes", () => {
+  it("handles local server connect and failed modes", () => {
     expect(
-      resolveInitialStack({ search: "?connect=local", servers: [], lastServerId: null, hasDesktop: true }),
+      resolveInitialStack({ search: "?connect=local", servers: [], lastServerId: null, hasLocal: true }),
     ).toEqual([{ kind: "connecting", serverId: LOCAL_SERVER_ID }]);
     expect(
-      resolveInitialStack({ search: "?failed=local", servers: [], lastServerId: null, hasDesktop: true }),
+      resolveInitialStack({ search: "?failed=local", servers: [], lastServerId: null, hasLocal: true }),
     ).toEqual([{ kind: "error", serverId: LOCAL_SERVER_ID, reason: "unreachable" }]);
-    // Mobile ignores local ids and falls back to list.
+    // Hosts without local mode ignore local ids and fall back to list.
     expect(
-      resolveInitialStack({ search: "?connect=local", servers: [s1], lastServerId: null, hasDesktop: false }),
+      resolveInitialStack({ search: "?connect=local", servers: [s1], lastServerId: null, hasLocal: false }),
     ).toEqual([{ kind: "list" }]);
   });
 
   it("falls back to list for unknown server ids", () => {
-    expect(resolveInitialStack({ search: "?connect=missing", servers: [s1], lastServerId: "s1", hasDesktop: true })).toEqual([
+    expect(resolveInitialStack({ search: "?connect=missing", servers: [s1], lastServerId: "s1", hasLocal: true })).toEqual([
       { kind: "list" },
     ]);
-    expect(resolveInitialStack({ search: "?failed=missing", servers: [s1], lastServerId: "s1", hasDesktop: true })).toEqual([
+    expect(resolveInitialStack({ search: "?failed=missing", servers: [s1], lastServerId: "s1", hasLocal: true })).toEqual([
       { kind: "list" },
     ]);
   });
 
   it("auto-connects on empty query or shows first-launch screen", () => {
-    expect(resolveInitialStack({ search: "", servers: [s1], lastServerId: "s1", hasDesktop: false })).toEqual([
+    expect(resolveInitialStack({ search: "", servers: [s1], lastServerId: "s1", hasLocal: false })).toEqual([
       { kind: "connecting", serverId: "s1" },
     ]);
-    expect(resolveInitialStack({ search: "", servers: [], lastServerId: LOCAL_SERVER_ID, hasDesktop: true })).toEqual([
+    expect(resolveInitialStack({ search: "", servers: [], lastServerId: LOCAL_SERVER_ID, hasLocal: true })).toEqual([
       { kind: "connecting", serverId: LOCAL_SERVER_ID },
     ]);
-    expect(resolveInitialStack({ search: "", servers: [], lastServerId: null, hasDesktop: true })).toEqual([
+    expect(resolveInitialStack({ search: "", servers: [], lastServerId: null, hasLocal: true })).toEqual([
       { kind: "welcome" },
     ]);
-    expect(resolveInitialStack({ search: "", servers: [], lastServerId: null, hasDesktop: false })).toEqual([
+    expect(resolveInitialStack({ search: "", servers: [], lastServerId: null, hasLocal: false })).toEqual([
       { kind: "form", allowCancel: false },
     ]);
-    expect(resolveInitialStack({ search: "", servers: [s1], lastServerId: null, hasDesktop: false })).toEqual([
+    expect(resolveInitialStack({ search: "", servers: [s1], lastServerId: null, hasLocal: false })).toEqual([
       { kind: "list" },
     ]);
   });

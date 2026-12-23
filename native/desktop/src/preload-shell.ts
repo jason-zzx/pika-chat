@@ -25,9 +25,11 @@ const shell: PikaShell = {
   returnToServer: () => ipcRenderer.invoke("shell:returnToServer"),
   onBack: (listener) => subscribe("shell:back", () => listener()),
   checkForUpdates: () => ipcRenderer.invoke("shell:checkForUpdates"),
+  local: {
+    openLog: () => ipcRenderer.invoke("shell:openLocalLog"),
+    getError: () => ipcRenderer.invoke("shell:getLocalError"),
+  },
   desktop: {
-    openLocalLog: () => ipcRenderer.invoke("shell:openLocalLog"),
-    getLocalError: () => ipcRenderer.invoke("shell:getLocalError"),
     setTheme: (theme: DesktopThemeColors) => ipcRenderer.send("shell:setTheme", theme),
     getDeveloperMode: () => ipcRenderer.invoke("shell:getDeveloperMode"),
     setDeveloperMode: (enabled: boolean) => ipcRenderer.invoke("shell:setDeveloperMode", enabled),

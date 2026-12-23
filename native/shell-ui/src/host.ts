@@ -33,7 +33,7 @@ export type TitlebarState = {
 export type ServerMenuData = {
   servers: Server[];
   activeServerId: string | null;
-  localName: string;
+  localName?: string; // absent without local mode
   anchor: { x: number; y: number };
   theme: DesktopThemeColors;
 };
@@ -50,9 +50,12 @@ export interface PikaShell {
   setCanGoBack?(canGoBack: boolean): void;
   onBack?(listener: () => void): () => void;
   checkForUpdates(): Promise<void>;
+  // Only hosts that run a local server; without it there is no local row or welcome screen.
+  local?: {
+    openLog(): Promise<void>;
+    getError(): Promise<string | null>;
+  };
   desktop?: {
-    openLocalLog(): Promise<void>;
-    getLocalError(): Promise<string | null>;
     setTheme(theme: DesktopThemeColors): void;
     getDeveloperMode(): Promise<boolean>;
     setDeveloperMode(enabled: boolean): Promise<void>;
