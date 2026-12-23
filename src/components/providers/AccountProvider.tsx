@@ -82,6 +82,7 @@ function useAccountIdentityGuard(baselineUserId: string | null) {
 
 /** Drop what this document holds for the previous account. */
 function discardAccountOwnedState(): void {
+  window.pikaNative?.clearTrackedGenerations?.();
   clearPendingGenerationRequests();
   clearNavState();
   resetChatPool();

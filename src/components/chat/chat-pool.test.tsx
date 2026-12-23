@@ -314,6 +314,32 @@ describe("chat pool module-level side effects", () => {
     dispose();
   });
 
+  it("reports the turn of a send, a regeneration and a resume, but not of a temporary chat", async () => {
+    const onGenerationFollowed = vi.fn();
+    const dispose = configureChatPool({
+      onTopicAnnounced: vi.fn(),
+      invalidateAfterFinish: vi.fn(),
+      notifyReplyFinished: vi.fn(),
+      onGenerationFollowed,
+    });
+    const announce = (topicId: string, streamId: string) => act(() => {
+      chatControl.options?.onData?.({ type: "data-topic", data: { topicId, streamId } });
+    });
+    acquireChat("draft");
+    noteSendStarted("draft");
+    announce("t1", "g-send");
+    noteRegenGeneration("t1", "g-regen");
+    await act(async () => {
+      await resumeGeneration("t2", "g-resume");
+    });
+    attachChatView("draft", { onData: vi.fn(), onFinish: vi.fn() });
+    noteSendStarted("draft", true);
+    announce("t-temp", "g-temp");
+
+    expect(onGenerationFollowed.mock.calls).toEqual([["g-send"], ["g-regen"], ["g-resume"]]);
+    dispose();
+  });
+
   it("discards and deletes an abandoned temporary draft when data-topic arrives after detach", () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
