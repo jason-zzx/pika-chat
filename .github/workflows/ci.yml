@@ -113,6 +113,10 @@ jobs:
         working-directory: native/mobile/android
         run: ./gradlew assembleDebug
 
+  desktop-remote:
+    name: Desktop Remote
+    uses: ./.github/workflows/desktop-remote.yml
+
   docker-smoke:
     name: Docker Build Smoke Test
     needs: test

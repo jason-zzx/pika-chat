@@ -101,7 +101,7 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=${{ github.ref_type == 'tag' }}
           cache-from: type=gha,scope=docker-${{ matrix.slug }}
           cache-to: type=gha,mode=max,scope=docker-${{ matrix.slug }}
 
@@ -127,11 +127,11 @@ jobs:
 
   build-and-push:
     name: Push Multi-Arch Docker Manifest
-    # Publishing the image tags (`latest`) waits for the desktop and Android builds, so a failed
-    # native build cannot leave a published image without a release. A manual dispatch on a branch
-    # only builds artifacts for testing: this job and create-release, which needs it, require a
-    # version tag.
-    needs: [build-docker, build-desktop, build-android]
+    # Publishing the image tags (`latest`) waits for the files of the release, so a failed native
+    # build cannot leave a published image without a release. A manual dispatch on a branch builds
+    # and checks everything, but publishes nothing: this job and create-release, which needs it,
+    # require a version tag.
+    needs: [build-docker, release-assets]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -344,9 +344,17 @@ jobs:
           path: android-assets/*.apk
           if-no-files-found: error
 
-  create-release:
-    name: Create GitHub Release
-    needs: [build-and-push, build-desktop, build-android]
+  build-desktop-remote:
+    name: Build Remote-Only Desktop App
+    needs: quality-gate
+    uses: ./.github/workflows/desktop-remote.yml
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  release-assets:
+    name: Collect Release Assets
+    needs: [build-desktop, build-desktop-remote, build-android]
     runs-on: ubuntu-latest
 
     steps:
@@ -358,18 +366,49 @@ jobs:
         with:
           node-version: 24
 
+      # Not merged here: files of the same name would silently replace each other.
       - name: Download desktop artifacts
         uses: actions/download-artifact@v8
         with:
           pattern: desktop-*
-          path: desktop-assets
-          merge-multiple: true
+          path: artifacts
 
       - name: Download Android artifact
         uses: actions/download-artifact@v8
         with:
           name: android-apk
-          path: desktop-assets
+          path: artifacts/android-apk
+
+      - name: Merge artifacts and describe the updates of the remote-only app
+        run: node native/desktop-remote/scripts/release-assets.mjs merge artifacts release-assets
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: release-assets
+          compression-level: 0
+          if-no-files-found: error
+
+  create-release:
+    name: Create GitHub Release
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Download release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: release-assets
 
       - name: Extract Release Notes from CHANGELOG
         id: notes
@@ -393,4 +432,4 @@ jobs:
           case "${{ github.ref_name }}" in
             *-*) args+=(--prerelease) ;;
           esac
-          gh release create "${{ github.ref_name }}" "${args[@]}" desktop-assets/*
+          gh release create "${{ github.ref_name }}" "${args[@]}" release-assets/*
