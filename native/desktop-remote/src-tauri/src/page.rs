@@ -1,5 +1,7 @@
 //! What a server page may ask of the shell (src/remote-bridge.ts).
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{Manager, Webview, ipc::CapabilityBuilder};
@@ -18,13 +20,16 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .local(false)
         .remote(server.url.to_pattern())
         .webview("remote-*")
+        .permission("allow-page-clear-tracked-generations")
         .permission("allow-page-open-servers")
         .permission("allow-page-set-close-action")
         .permission("allow-page-set-hotkey")
+        .permission("allow-page-set-notifications-enabled")
         .permission("allow-page-set-temporary-topic")
         .permission("allow-page-settings")
         .permission("allow-page-show-server-menu")
         .permission("allow-page-theme")
+        .permission("allow-page-track-generation")
         .permission("allow-page-zoom")
 }
 
@@ -53,24 +58,46 @@ pub async fn page_open_servers(webview: Webview, screen: ServersPage) -> Command
     shell::from_page(webview, move |app| shell::show_page(app, screen.query())).await
 }
 
-/// The id of a topic, as far as the shell needs to know: something to put into a path.
+/// The id of a topic or a generation, as far as the shell needs to know: something to put into a path.
 #[derive(Deserialize)]
 #[serde(try_from = "String")]
-pub struct TopicId(pub String);
+pub struct Id(String);
 
-impl TryFrom<String> for TopicId {
+impl TryFrom<String> for Id {
     type Error = &'static str;
 
     fn try_from(id: String) -> Result<Self, Self::Error> {
-        (1..=64).contains(&id.len()).then_some(Self(id)).ok_or("expected a topic id")
+        (1..=64).contains(&id.len()).then_some(Self(id)).ok_or("expected an id")
     }
 }
 
 #[tauri::command]
-pub async fn page_set_temporary_topic(webview: Webview, id: Option<TopicId>) -> CommandResult {
+pub async fn page_set_temporary_topic(webview: Webview, id: Option<Id>) -> CommandResult {
     shell::from_page(webview, move |app| {
         if let Some(remote) = &mut shell::state(app).remote {
             remote.temporary_topic = id.map(|id| id.0);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn page_track_generation(webview: Webview, id: Id) -> CommandResult {
+    shell::from_page(webview, move |app| {
+        if let Some(remote) = &mut shell::state(app).remote {
+            remote.tracked.entry(id.0).or_insert_with(|| Some(HashSet::new()));
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn page_clear_tracked_generations(webview: Webview) -> CommandResult {
+    shell::from_page(webview, |app| {
+        if let Some(remote) = &mut shell::state(app).remote {
+            remote.tracked.clear();
         }
         Ok(())
     })
@@ -95,13 +122,18 @@ pub async fn page_zoom(webview: Webview, zoom: Zoom) -> CommandResult {
 pub struct Settings {
     close_action: CloseAction,
     hotkey: Option<Hotkey>,
+    notifications_enabled: bool,
 }
 
 #[tauri::command]
 pub async fn page_settings(webview: Webview) -> CommandResult<Settings> {
     shell::from_page(webview, |app| {
         let config = &shell::state(app).config;
-        Ok(Settings { close_action: config.close_action, hotkey: config.hotkey.clone() })
+        Ok(Settings {
+            close_action: config.close_action,
+            hotkey: config.hotkey.clone(),
+            notifications_enabled: config.notifications_enabled,
+        })
     })
     .await
 }
@@ -111,6 +143,16 @@ pub async fn page_set_close_action(webview: Webview, action: CloseAction) -> Com
     shell::from_page(webview, move |app| {
         let mut shell = shell::state(app);
         shell.config.close_action = action;
+        shell.save()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn page_set_notifications_enabled(webview: Webview, enabled: bool) -> CommandResult {
+    shell::from_page(webview, move |app| {
+        let mut shell = shell::state(app);
+        shell.config.notifications_enabled = enabled;
         shell.save()
     })
     .await

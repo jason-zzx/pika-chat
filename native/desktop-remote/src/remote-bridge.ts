@@ -22,10 +22,13 @@ if (location.origin === __PIKA__.origin) {
       serverName: __PIKA__.serverName,
       appVersion: __APP_VERSION__,
       connectedSince: __PIKA__.connectedSince,
+      // The shell notifies of what it tracks.
       notify: () => {},
       showServerMenu: (anchor: { x: number; y: number }) => void invoke("page_show_server_menu", { anchor }),
       openServers,
       setTemporaryTopic: (id: string | null) => void invoke("page_set_temporary_topic", { id }),
+      trackGeneration: (id: string) => void invoke("page_track_generation", { id }),
+      clearTrackedGenerations: () => void invoke("page_clear_tracked_generations"),
       navigation: {
         setCanGoBack: () => {},
         onBack: (listener: () => void) => {
@@ -35,16 +38,15 @@ if (location.origin === __PIKA__.origin) {
           };
         },
       },
-      // TODO(M3, M4): notifications, storage, updates and logs. Until then the settings page shows fixed values.
+      // TODO(M4): storage, updates and logs. Until then the settings page shows fixed values.
       desktop: {
         platform: __PIKA__.platform,
         getSettings: async () => ({
           ...(await invoke<object>("page_settings")),
-          notificationsEnabled: false,
           developerMode: false,
         }),
         setCloseAction: (action: string) => invoke("page_set_close_action", { action }),
-        setNotificationsEnabled: async () => {},
+        setNotificationsEnabled: (enabled: boolean) => invoke("page_set_notifications_enabled", { enabled }),
         setHotkey: async (hotkey: string | null) => ({ ok: await invoke("page_set_hotkey", { hotkey }) }),
         getStorageUsage: async () => usage,
         clearStorage: async () => usage,

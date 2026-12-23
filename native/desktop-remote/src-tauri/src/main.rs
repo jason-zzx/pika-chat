@@ -11,7 +11,9 @@ mod menus;
 mod page;
 mod shell;
 mod theme;
+mod toast;
 mod views;
+mod watcher;
 mod window;
 
 use shell::log_error;
@@ -20,10 +22,11 @@ use tauri::{AppHandle, RunEvent};
 fn main() {
     let builder = tauri::Builder::default()
         // Comes first, so that a second instance ends before it does anything.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
             // The user has started the app while it was running.
             let handle = app.clone();
-            log_error("start", app.run_on_main_thread(move || log_error("start", window::present(&handle))));
+            let open = move || log_error("start", toast::open(&handle, toast::linked_page(&handle, arguments)));
+            log_error("start", app.run_on_main_thread(open));
         }));
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -40,13 +43,16 @@ fn main() {
             connection::save_server,
             connection::select_server,
             http::check_server,
+            page::page_clear_tracked_generations,
             page::page_open_servers,
             page::page_set_close_action,
             page::page_set_hotkey,
+            page::page_set_notifications_enabled,
             page::page_set_temporary_topic,
             page::page_settings,
             page::page_show_server_menu,
             page::page_theme,
+            page::page_track_generation,
             page::page_zoom,
             shell::close_menu,
             shell::open_servers,
@@ -62,6 +68,7 @@ fn main() {
             logger::start(app.handle())?;
             files::clean_up(app.handle());
             shell::start(app.handle())?;
+            watcher::start(app.handle());
             // Not every desktop has a place for it. Without it, starting the app again brings the window back.
             log_error("tray", menus::add_tray(app.handle()));
             Ok(hotkey::start(app.handle())?)

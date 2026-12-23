@@ -9,7 +9,7 @@ use crate::{
     config::CloseAction,
     connection, menus,
     shell::{self, CommandResult, Screen, focus, log_error, on_main, state},
-    views,
+    views, watcher,
 };
 
 /// Shows the window, above those of other apps.
@@ -131,7 +131,11 @@ fn remember(app: &AppHandle, window: &Window) -> tauri::Result<()> {
 
 fn lost_focus(app: &AppHandle, window: &Window) -> tauri::Result<()> {
     state(app).lost_focus = Some(Instant::now());
-    if !matches!(state(app).screen, Screen::Menu(_)) || views::is_active(window) {
+    if matches!(state(app).screen, Screen::Page(_)) || views::is_active(window) {
+        return Ok(());
+    }
+    watcher::catch_up(app);
+    if !matches!(state(app).screen, Screen::Menu(_)) {
         return Ok(());
     }
     // Leaves the focus alone: taking it back now could pull it from the window the user went to.

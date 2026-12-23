@@ -24,6 +24,7 @@ use crate::{
     shell::{self, CommandResult, Screen, ServersPage, on_main, state},
     theme::PageTheme,
     views::{self, Incident},
+    watcher::Tracked,
 };
 
 /// How long a server may take to show its page.
@@ -33,7 +34,7 @@ const THEME_COOKIE: &str = "pika_theme";
 pub struct Remote {
     pub view: Webview,
     pub server_id: Uuid,
-    url: ServerUrl,
+    pub url: ServerUrl,
     /// Which attempt to connect opened the view. Whatever belongs to another one comes too late.
     attempt: u32,
     /// Completes `connect`, with the first message from the server's page. "Load finished" events would not do: they
@@ -41,6 +42,7 @@ pub struct Remote {
     arrival: Option<oneshot::Sender<()>>,
     connected_since: u64,
     pub temporary_topic: Option<String>,
+    pub tracked: Tracked,
     crashed: Option<Instant>,
 }
 
@@ -75,7 +77,17 @@ pub async fn connect(app: AppHandle, id: Uuid) -> CommandResult {
     let page = url.to_url();
     let seeded = view.clone();
     async_runtime::spawn_blocking(move || seed_theme(&seeded, &url, theme)).await.map_err(|error| error.to_string())?;
-    on_main(&app, move |_| view.navigate(page)).await?;
+    on_main(&app, move |app| {
+        let linked = {
+            let mut shell = state(app);
+            if shell.attempts != attempt {
+                return Err(io::Error::other("gave up").into());
+            }
+            shell.linked_page.take().filter(|linked| linked.origin() == page.origin())
+        };
+        view.navigate(linked.unwrap_or(page))
+    })
+    .await?;
     if let Ok(arrival) = timeout(CONNECT_TIMEOUT, arrival).await {
         return arrival.map_err(|_| "gave up".into());
     }
@@ -116,6 +128,7 @@ fn open(
         arrival: Some(arrival),
         connected_since,
         temporary_topic: None,
+        tracked: Tracked::new(),
         crashed: None,
     });
     Ok((view, url, theme))
@@ -150,8 +163,7 @@ pub async fn leave(app: &AppHandle, remote: Remote) -> CommandResult {
 /// Reads the cookies for deleting the page's temporary chat, for which the view must still be open, and returns the
 /// request. If that fails, the server deletes the chat in the end.
 pub async fn delete_temporary_topic(app: &AppHandle, remote: &Remote) -> Option<impl Future<Output = ()> + use<>> {
-    let mut url: Url = remote.url.to_url().join("api/topics/").expect("valid path");
-    url.path_segments_mut().expect("http URL").pop_if_empty().push(remote.temporary_topic.as_ref()?);
+    let url = remote.url.at(&["api", "topics", remote.temporary_topic.as_ref()?]);
     let cookie = http::cookie_header(&remote.view, &url).await;
     let client = app.state::<Client>().inner().clone();
     Some(async move { shell::log_error("temporary chat", http::delete(&client, url, cookie).await) })
@@ -334,6 +346,18 @@ pub async fn return_to_server(app: AppHandle) -> CommandResult {
         shell::uncover(app)
     })
     .await
+}
+
+/// Goes to a page of the current server. One of another server changes nothing.
+pub fn open_page(app: &AppHandle, page: Url) -> tauri::Result<()> {
+    let view = {
+        let shell = state(app);
+        let remote = shell.remote.as_ref().filter(|remote| remote.is_connected() && remote.url.is_origin_of(&page));
+        let Some(remote) = remote else { return Ok(()) };
+        remote.view.clone()
+    };
+    shell::uncover(app)?;
+    view.navigate(page)
 }
 
 pub fn select(app: &AppHandle, id: Uuid) -> tauri::Result<()> {

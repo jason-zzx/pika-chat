@@ -5,7 +5,7 @@ use reqwest::{
     cookie::{CookieStore, Jar},
     header::{COOKIE, HeaderValue},
 };
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tauri::{State, Url, Webview, async_runtime, webview::Cookie};
 
@@ -41,26 +41,45 @@ pub async fn delete(client: &Client, url: Url, cookie: Option<HeaderValue>) -> r
     if response.status() == StatusCode::NOT_FOUND { Ok(()) } else { response.error_for_status().map(drop) }
 }
 
+/// None when the thing is gone, or no longer there for this user.
+pub async fn get<T: DeserializeOwned>(client: &Client, url: Url, jar: &Jar) -> reqwest::Result<Option<T>> {
+    let mut request = client.get(url.clone());
+    if let Some(cookie) = jar.cookies(&url) {
+        request = request.header(COOKIE, cookie);
+    }
+    let response = request.send().await?;
+    // The same as for the web app when it reconnects (src/components/chat/chat-pool.ts).
+    if [401, 403, 404, 410].contains(&response.status().as_u16()) {
+        return Ok(None);
+    }
+    response.error_for_status()?.json().await.map(Some)
+}
+
 /// The Cookie header that the pages in a view would send to this address.
 pub async fn cookie_header(view: &Webview, url: &Url) -> Option<HeaderValue> {
+    cookies(view, url).await?.cookies(url)
+}
+
+/// What the pages in a view would send to the server with this address.
+pub async fn cookies(view: &Webview, server: &Url) -> Option<Jar> {
     let view = view.clone();
     // The answer comes from the event loop, so waiting for it there would never end.
     let cookies = async_runtime::spawn_blocking(move || view.cookies()).await.ok()?.ok()?;
-    matching(cookies, url)
+    Some(jar(cookies, server))
 }
 
 /// Leaves the rules about domains, paths, `Secure` and expiry to the jar. The jar itself must not go to the client:
 /// it ignores ports, so a redirect to another port of the same host would take the session along.
-fn matching(cookies: Vec<Cookie<'static>>, url: &Url) -> Option<HeaderValue> {
+fn jar(cookies: Vec<Cookie<'static>>, server: &Url) -> Jar {
     let jar = Jar::default();
     for mut cookie in cookies {
         // libsoup leaves out the brackets that belong to an IPv6 address in a URL.
         if let Some(Ok(address)) = cookie.domain().map(str::parse::<Ipv6Addr>) {
             cookie.set_domain(format!("[{address}]"));
         }
-        jar.add_cookie_str(&cookie.to_string(), url);
+        jar.add_cookie_str(&cookie.to_string(), server);
     }
-    jar.cookies(url)
+    jar
 }
 
 #[cfg(test)]
@@ -70,7 +89,8 @@ mod tests {
     /// Sorted, because the jar keeps no order.
     fn sent(cookies: &[&'static str], url: &str) -> Vec<String> {
         let cookies = cookies.iter().map(|cookie| Cookie::parse(*cookie).unwrap()).collect();
-        let Some(header) = matching(cookies, &url.parse().unwrap()) else { return Vec::new() };
+        let url = url.parse().unwrap();
+        let Some(header) = jar(cookies, &url).cookies(&url) else { return Vec::new() };
         let mut sent: Vec<_> = header.to_str().unwrap().split("; ").map(str::to_owned).collect();
         sent.sort();
         sent

@@ -45,6 +45,13 @@ impl ServerUrl {
         self.0.clone()
     }
 
+    /// An address on the server, by the segments of its path.
+    pub fn at(&self, path: &[&str]) -> Url {
+        let mut url = self.0.clone();
+        url.path_segments_mut().expect("http and https URLs have a path").pop_if_empty().extend(path);
+        url
+    }
+
     /// The origin as a URL pattern, where the colons of an IPv6 address would start a named group.
     pub fn to_pattern(&self) -> String {
         let host = self.0.host_str().expect("http and https URLs have a host").replace(':', r"\:");
@@ -115,6 +122,7 @@ pub struct Config {
     pub appearance: Appearance,
     pub hotkey: Option<Hotkey>,
     pub close_action: CloseAction,
+    pub notifications_enabled: bool,
     pub window: WindowState,
     /// Their site data gets deleted again at the next start.
     pub removed_servers: Vec<Uuid>,
@@ -129,6 +137,7 @@ impl Default for Config {
             appearance: Appearance::default(),
             hotkey: Some(Hotkey::default()),
             close_action: CloseAction::default(),
+            notifications_enabled: true,
             window: WindowState::default(),
             removed_servers: Vec::new(),
         }

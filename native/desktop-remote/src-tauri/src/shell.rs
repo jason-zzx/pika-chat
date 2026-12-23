@@ -9,7 +9,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Webview, async_runtime};
+use tauri::{AppHandle, Manager, Url, Webview, async_runtime};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -18,6 +18,7 @@ use crate::{
     connection::{self, Remote},
     menus,
     theme::{Appearance, Mode, Theme},
+    toast,
     views::{self, Incident},
     window,
 };
@@ -62,6 +63,8 @@ pub struct Shell {
     pub attempts: u32,
     /// Servers whose pages may already call the shell. Tauri cannot take a permission back, so each is given once.
     pub allowed: HashSet<ServerUrl>,
+    /// Where a click on a notification has started the app. Waits for the first connection.
+    pub linked_page: Option<Url>,
     pub shell_theme: Theme,
     pub server_theme: Theme,
     /// Not known until the first screen is ready.
@@ -159,13 +162,10 @@ pub async fn from_page<T: Send + 'static>(
 ) -> CommandResult<T> {
     on_main(&webview.app_handle().clone(), move |app| {
         let url = webview.url()?;
-        let is_current = {
-            let shell = state(app);
-            shell.remote.as_ref().is_some_and(|remote| {
-                remote.view.label() == webview.label()
-                    && shell.config.server(remote.server_id).is_some_and(|server| server.url.is_origin_of(&url))
-            })
-        };
+        let is_current = state(app)
+            .remote
+            .as_ref()
+            .is_some_and(|remote| remote.view.label() == webview.label() && remote.url.is_origin_of(&url));
         if is_current { work(app) } else { Err(io::Error::other("no longer the current page").into()) }
     })
     .await
@@ -204,6 +204,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         remote: None,
         attempts: 0,
         allowed: HashSet::new(),
+        linked_page: toast::linked_page(app, std::env::args()),
         shell_theme: theme.clone(),
         server_theme: theme,
         visible: None,
