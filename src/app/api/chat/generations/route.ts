@@ -1,9 +1,9 @@
+import { liveGenerationSummary } from "@/app/api/chat/_lib/live-generation-summary";
 import { withErrorHandling } from "@/app/api/_lib/with-error-handling";
 import {
   generationResponseSchema,
   generationsResponseSchema,
 } from "@/lib/schemas/generation";
-import { getLiveGeneration } from "@/server/ai/generation-registry";
 import { requireActor } from "@/server/auth/actor";
 import { AppError } from "@/server/errors";
 import {
@@ -44,12 +44,7 @@ export const GET = withErrorHandling(async (request) => {
   const rows = await listActiveGenerations(actor);
   return Response.json(
     generationsResponseSchema.parse({
-      generations: rows.map((row) => {
-        const summary = toGenerationSummary(row);
-        const approvals = getLiveGeneration(row.id)?.approvals;
-        if (approvals?.size) summary.pendingApprovalIds = [...approvals.keys()];
-        return summary;
-      }),
+      generations: rows.map(liveGenerationSummary),
     }),
   );
 });
