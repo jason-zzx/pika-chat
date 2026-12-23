@@ -8,17 +8,22 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 log = { version = "0.4", features = ["std"] }
+percent-encoding = "2"
 reqwest = { version = "0.13.5", default-features = false, features = ["cookies", "json", "native-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `unstable` is what allows two web views in one window.
 tauri = { version = "2.13.1", features = ["unstable"] }
+tauri-plugin-opener = "2.7.3"
 tokio = { version = "1", features = ["sync", "time"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19.0"
 webkit2gtk = "3.1.0"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "0.18.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"

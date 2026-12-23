@@ -1,9 +1,17 @@
-use std::{path::PathBuf, sync::atomic::Ordering};
+use std::{
+    cell::{Cell, RefCell},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::atomic::Ordering,
+};
 
-use gtk::{gdk, prelude::*};
+use gtk::{FileChooserAction, FileChooserNative, ResponseType, gdk, gio, prelude::*};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, webview::WebviewBuilder};
+use tokio::sync::oneshot;
 use uuid::Uuid;
-use webkit2gtk::{NetworkError, PolicyError, WebProcessTerminationReason, WebViewExt};
+use webkit2gtk::{
+    FileChooserRequestExt, NetworkError, PolicyError, SettingsExt, WebProcessTerminationReason, WebView, WebViewExt,
+};
 
 use super::{EXPANDED, Incident, TITLEBAR};
 use crate::shell::on_incident;
@@ -54,8 +62,63 @@ pub fn add_remote(window: &Window, chrome: &Webview, builder: WebviewBuilder<Wry
     let room = container(window)?.allocation();
     let size = LogicalSize::new(room.width(), room.height());
     let view = window.add_child(builder.auto_resize(), LogicalPosition::new(0, 0), size)?;
+    view.with_webview(|view| {
+        // WebKit does not treat capturing the screen as a permission.
+        WebViewExt::settings(&view.inner()).expect("a view has settings").set_enable_media_stream(false);
+        pass_on_dropped_files(&view.inner());
+    })?;
     arrange(window, chrome)?;
     Ok(view)
+}
+
+/// WebKitGTK hides dropped files from pages since 2.50.2 (https://bugs.webkit.org/show_bug.cgi?id=323277). So this
+/// tells the script in src/dropped-files.ts about them, which gets them through a file input: WebKit asks which files
+/// the user has chosen for it, and here are the answers.
+fn pass_on_dropped_files(view: &WebView) {
+    fn tell(view: &WebView, detail: &str, done: impl FnOnce() + 'static) {
+        let script = format!("dispatchEvent(new CustomEvent('pika-drag', {{ detail: '{detail}' }}))");
+        view.evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| done());
+    }
+    let is_over = Rc::new(Cell::new(false));
+    let [dragged, dropped] = [(); 2].map(|()| Rc::<RefCell<Vec<String>>>::default());
+
+    let (over, files) = (is_over.clone(), dragged.clone());
+    view.connect_drag_motion(move |view, _, _, _, _| {
+        if !over.replace(true) {
+            files.take();
+            tell(view, "start", || ());
+        }
+        false
+    });
+    // Comes before a drop as well.
+    view.connect_drag_leave(move |_, _, _| is_over.set(false));
+    let files = dragged.clone();
+    view.connect_drag_data_received(move |view, drag, _, _, data, _, _| {
+        let path = |uri| gio::File::for_uri(uri).path()?.to_str().map(String::from);
+        let paths = data.uris().iter().filter_map(|uri| path(uri)).collect::<Vec<_>>();
+        // A page can say of something that the user drags inside it that it is any file on the disk.
+        if !paths.is_empty() && drag.drag_get_source_widget().is_none() {
+            files.replace(paths);
+            tell(view, "files", || ());
+        }
+    });
+    let answers = dropped.clone();
+    view.connect_drag_drop(move |view, _, _, _, _| {
+        let files = dragged.take();
+        if !files.is_empty() {
+            dropped.replace(files);
+            let dropped = dropped.clone();
+            tell(view, "drop", move || drop(dropped.take()));
+        }
+        false
+    });
+    view.connect_run_file_chooser(move |_, request| {
+        let files = answers.take();
+        if !files.is_empty() {
+            request.select_files(&files.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+        !files.is_empty()
+    });
 }
 
 /// The parent of the server view.
@@ -101,4 +164,28 @@ pub fn watch(view: &Webview) -> tauri::Result<()> {
             }
         });
     })
+}
+
+/// Answers with nothing if the user cancels.
+pub fn ask_where_to_save(
+    app: &AppHandle,
+    folder: &Path,
+    name: &str,
+) -> tauri::Result<oneshot::Receiver<Option<PathBuf>>> {
+    let window = super::window(app)?.gtk_window()?;
+    let dialog = FileChooserNative::new(None, Some(&window), FileChooserAction::Save, None, None);
+    dialog.set_modal(true);
+    dialog.set_do_overwrite_confirmation(true);
+    dialog.set_current_folder(folder);
+    dialog.set_current_name(name);
+    let (sender, receiver) = oneshot::channel();
+    let answer = Cell::new(Some((sender, dialog.clone())));
+    // The handler keeps the dialog alive until the user has answered.
+    dialog.connect_response(move |_, response| {
+        if let Some((sender, dialog)) = answer.take() {
+            let _ = sender.send(dialog.filename().filter(|_| response == ResponseType::Accept));
+        }
+    });
+    dialog.show();
+    Ok(receiver)
 }

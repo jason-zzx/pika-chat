@@ -1,5 +1,6 @@
 import { observePageTheme } from "@pika/shell-ui/page-theme";
 import { invoke } from "@tauri-apps/api/core";
+import { receiveDroppedFiles } from "./dropped-files";
 import { listenForShortcuts } from "./shortcuts";
 
 // The shell runs this script inside a function that takes the server it opened (src-tauri/src/page.rs).
@@ -57,4 +58,5 @@ if (location.origin === __PIKA__.origin) {
     zoom: (zoom) => void invoke("page_zoom", { zoom }),
   });
   observePageTheme((theme) => void invoke("page_theme", { theme }));
+  if (__PIKA__.platform === "linux") receiveDroppedFiles();
 }

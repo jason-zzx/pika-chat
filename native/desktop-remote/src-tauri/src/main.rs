@@ -2,6 +2,7 @@
 
 mod config;
 mod connection;
+mod files;
 mod http;
 mod logger;
 mod page;
@@ -15,6 +16,7 @@ fn main() {
     let builder = builder.on_web_content_process_terminate(|view| shell::on_incident(view, views::Incident::Crashed));
     builder
         .manage(http::client())
+        .manage(files::Downloads::default())
         .invoke_handler(tauri::generate_handler![
             connection::connect,
             connection::list_servers,
@@ -39,6 +41,7 @@ fn main() {
         .on_window_event(shell::on_window_event)
         .setup(|app| {
             logger::start(app.handle())?;
+            files::clean_up(app.handle());
             Ok(shell::start(app.handle())?)
         })
         .run(tauri::generate_context!())

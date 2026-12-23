@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{
     AppHandle, Manager, Webview, WebviewUrl, Window,
-    webview::{NewWindowResponse, WebviewBuilder},
+    webview::{NewWindowResponse, PermissionKind, PermissionResponse, WebviewBuilder},
     window::{Color, WindowBuilder},
 };
 use uuid::Uuid;
 
-use crate::{config::Server, page};
+use crate::{config::Server, files, page};
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
@@ -73,16 +73,42 @@ pub fn open_remote(
     connected_since: u64,
     background: Color,
 ) -> tauri::Result<Webview> {
+    // The same for every view of a server. On Linux, downloads keep going to the handler of its first view, for which
+    // Tauri looks up the current view by this label.
     let label = format!("remote-{}", server.id);
+    let (origin, opener, opener_label) = (server.url.clone(), app.clone(), label.clone());
     let url = server.url.clone();
     let builder = WebviewBuilder::new(label, WebviewUrl::External("about:blank".parse().expect("url")))
         .background_color(background)
         .browser_accelerator_keys(false)
         .general_autofill_enabled(false)
+        // The page takes dropped files itself.
+        .disable_drag_drop_handler()
         // The shell page keeps the keyboard until the server's page is there, so that Escape can cancel.
         .focused(false)
         .initialization_script(page::script(server, connected_since))
-        .on_navigation(move |target| target.scheme() == "about" || url.is_origin_of(target));
+        .on_navigation(move |target| {
+            let stays = target.scheme() == "about" || url.is_origin_of(target);
+            if !stays {
+                files::open_external(target);
+            }
+            stays
+        })
+        .on_new_window(move |target, _| {
+            if !origin.is_origin_of(&target) {
+                files::open_external(&target);
+            } else if files::is_attachment(&target)
+                && let Some(view) = opener.get_webview(&opener_label)
+            {
+                files::open_attachment(view, target);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_download(files::on_download)
+        .on_permission_request(|_, permission| match permission {
+            PermissionKind::AutomaticDownloads => PermissionResponse::Allow,
+            _ => PermissionResponse::Deny,
+        });
     #[cfg(target_os = "linux")]
     let builder = builder.data_directory(platform::profile_dir(app, server.id)?);
     #[cfg(not(target_os = "linux"))]
@@ -120,6 +146,23 @@ pub fn is_active(window: &Window) -> bool {
 
 #[cfg(windows)]
 pub use platform::{focus, is_active, profile_released};
+
+#[cfg(target_os = "linux")]
+pub use platform::ask_where_to_save;
+
+/// Answers with nothing if the user cancels.
+#[cfg(not(target_os = "linux"))]
+pub fn ask_where_to_save(
+    app: &AppHandle,
+    folder: &std::path::Path,
+    name: &str,
+) -> tauri::Result<tokio::sync::oneshot::Receiver<Option<std::path::PathBuf>>> {
+    let dialog = rfd::AsyncFileDialog::new().set_parent(&window(app)?).set_directory(folder).set_file_name(name);
+    let answer = dialog.save_file();
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    tauri::async_runtime::spawn(async move { sender.send(answer.await.map(|file| file.path().to_owned())) });
+    Ok(receiver)
+}
 
 pub fn expand(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     EXPANDED.store(expanded, Ordering::Relaxed);
