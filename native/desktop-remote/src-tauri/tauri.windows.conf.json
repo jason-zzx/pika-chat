@@ -1,5 +1,8 @@
 {
   "bundle": {
     "targets": ["nsis"]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["io.github.jasonzzx.pikachat.remote"] } }
   }
 }

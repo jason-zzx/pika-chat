@@ -1,4 +1,4 @@
-//! The texts of the shell itself: its menus and dialogs. The pages bring their own.
+//! The texts of the shell itself: its menus, notifications and dialogs. The pages bring their own.
 
 use std::sync::LazyLock;
 
@@ -12,6 +12,10 @@ pub struct Strings {
     pub servers: &'static str,
     pub check_for_updates: &'static str,
     pub quit: &'static str,
+    /// As in the web app (`Chat.Notification`).
+    pub reply_finished: &'static str,
+    pub reply_failed: &'static str,
+    pub approval_needed: &'static str,
     #[cfg(target_os = "macos")]
     pub menu_bar: MenuBar,
 }
@@ -38,6 +42,9 @@ const EN: Strings = Strings {
     servers: "Servers…",
     check_for_updates: "Check for Updates…",
     quit: "Quit",
+    reply_finished: "Reply finished",
+    reply_failed: "Reply failed",
+    approval_needed: "An MCP tool is waiting for your approval",
     #[cfg(target_os = "macos")]
     menu_bar: MenuBar {
         file: "File",
@@ -61,6 +68,9 @@ const ZH_CN: Strings = Strings {
     servers: "服务器…",
     check_for_updates: "检查更新…",
     quit: "退出",
+    reply_finished: "回复已完成",
+    reply_failed: "回复失败",
+    approval_needed: "有 MCP 工具等待你确认",
     #[cfg(target_os = "macos")]
     menu_bar: MenuBar {
         file: "文件",
