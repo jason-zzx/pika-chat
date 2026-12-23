@@ -1,25 +1,31 @@
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
     sync::atomic::Ordering,
 };
 
 use gdkx11::{X11Window, x11_get_server_time};
-use gtk::{FileChooserAction, FileChooserNative, ResponseType, gdk, gio, prelude::*};
+use gtk::{FileChooserAction, FileChooserNative, ResponseType, gdk, gio, glib::TimeSpan, prelude::*};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, webview::WebviewBuilder};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 use webkit2gtk::{
     FileChooserRequestExt, NetworkError, PolicyError, SettingsExt, WebInspectorExt, WebProcessTerminationReason,
-    WebView, WebViewExt,
+    WebView, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes,
 };
 
 use super::{EXPANDED, Incident, TITLEBAR};
 use crate::{
     config::{Bounds, WindowState},
-    shell::on_incident,
+    shell::{log_error, on_incident},
 };
+
+thread_local! {
+    /// The profiles that have been opened, by their folders. WebKit keeps them in use until the app ends.
+    static OPENED: RefCell<HashMap<PathBuf, WebsiteDataManager>> = RefCell::default();
+}
 
 pub fn is_wayland() -> bool {
     gdk::Display::default().is_some_and(|display| display.backend().is_wayland())
@@ -27,6 +33,18 @@ pub fn is_wayland() -> bool {
 
 pub fn profile_dir(app: &AppHandle, server: Uuid) -> tauri::Result<PathBuf> {
     Ok(app.path().app_local_data_dir()?.join("profiles").join(server.to_string()))
+}
+
+/// Has WebKit clear its disk cache of a server. Nothing if the server has not been opened, so that its files are free.
+pub fn clear_cache(app: &AppHandle, server: Uuid) -> tauri::Result<Option<oneshot::Receiver<()>>> {
+    let folder = profile_dir(app, server)?;
+    let Some(profile) = OPENED.with_borrow(|opened| opened.get(&folder).cloned()) else { return Ok(None) };
+    let (sender, cleared) = oneshot::channel();
+    profile.clear(WebsiteDataTypes::DISK_CACHE, TimeSpan(0), gio::Cancellable::NONE, move |result| {
+        log_error("cache", result);
+        let _ = sender.send(());
+    });
+    Ok(Some(cleared))
 }
 
 pub fn add_chrome(window: &Window, builder: WebviewBuilder<Wry>) -> tauri::Result<()> {
@@ -81,6 +99,9 @@ pub fn add_remote(window: &Window, chrome: &Webview, builder: WebviewBuilder<Wry
         // WebKit does not treat capturing the screen as a permission.
         WebViewExt::settings(&view.inner()).expect("a view has settings").set_enable_media_stream(false);
         pass_on_dropped_files(&view.inner());
+        let profile = view.inner().website_data_manager().expect("a view has a profile");
+        let folder = profile.base_data_directory().expect("a profile of a server has a folder");
+        OPENED.with_borrow_mut(|opened| opened.insert(folder.as_str().into(), profile));
     })?;
     arrange(window, chrome)?;
     Ok(view)

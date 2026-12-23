@@ -11,6 +11,7 @@ mod menus;
 mod oauth;
 mod page;
 mod shell;
+mod storage;
 mod theme;
 mod toast;
 mod views;
@@ -47,6 +48,7 @@ fn main() {
             oauth::page_cancel_oauth,
             oauth::page_open_oauth,
             oauth::page_prepare_oauth,
+            page::page_clear_storage,
             page::page_clear_tracked_generations,
             page::page_open_dev_tools,
             page::page_open_log,
@@ -58,6 +60,7 @@ fn main() {
             page::page_set_temporary_topic,
             page::page_settings,
             page::page_show_server_menu,
+            page::page_storage_usage,
             page::page_theme,
             page::page_track_generation,
             page::page_zoom,
