@@ -344,7 +344,7 @@ async function mountShellPages() {
     activeServerId = state.activeServerId;
 
     const rows: HTMLLIElement[] = [];
-    if (host.desktop) {
+    if (host.local) {
       const isActive = activeServerId === LOCAL_SERVER_ID;
       const local = el(
         "button",
@@ -464,12 +464,12 @@ async function mountShellPages() {
   }
 
   async function renderLocalError(run: number) {
-    const desktop = host.desktop;
-    if (!desktop) {
+    const local = host.local;
+    if (!local) {
       resetAndRender({ kind: "list" });
       return;
     }
-    const detail = await desktop.getLocalError();
+    const detail = await local.getError();
     if (run !== navigation) return;
     render(
       heading(t("localFailedTitle"), detail ?? t("localFailedBody")),
@@ -482,7 +482,7 @@ async function mountShellPages() {
           "primary",
           true,
         ),
-        button(t("openLog"), () => void desktop.openLocalLog()),
+        button(t("openLog"), () => void local.openLog()),
         button(t("back"), () => resetAndRender({ kind: "list" })),
       ),
     );
@@ -642,7 +642,7 @@ async function mountShellPages() {
       return;
     }
     if (screen.kind === "connecting") {
-      if (host.desktop && screen.serverId === LOCAL_SERVER_ID) {
+      if (host.local && screen.serverId === LOCAL_SERVER_ID) {
         await renderConnectingLocal(run);
         return;
       }
@@ -654,7 +654,7 @@ async function mountShellPages() {
       await renderConnectingRemote(run, target, screen.skipVersionCheck ?? false);
       return;
     }
-    if (host.desktop && screen.serverId === LOCAL_SERVER_ID) {
+    if (host.local && screen.serverId === LOCAL_SERVER_ID) {
       await renderLocalError(run);
       return;
     }
@@ -673,7 +673,7 @@ async function mountShellPages() {
     search: location.search,
     servers: initial.servers,
     lastServerId: initial.lastServerId,
-    hasDesktop: Boolean(host.desktop),
+    hasLocal: Boolean(host.local),
   });
   syncCanGoBack();
   await renderTop();

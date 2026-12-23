@@ -99,10 +99,14 @@ export async function mountServerMenu(host: PikaShell) {
     };
 
     const children: HTMLElement[] = [
-      makeItem(data.localName, () => menuApi.select("local"), {
-        radio: true,
-        checked: data.activeServerId === "local",
-      }),
+      ...(data.localName === undefined
+        ? []
+        : [
+            makeItem(data.localName, () => menuApi.select("local"), {
+              radio: true,
+              checked: data.activeServerId === "local",
+            }),
+          ]),
       ...data.servers.map((server) =>
         makeItem(server.name, () => menuApi.select(server.id), {
           radio: true,
