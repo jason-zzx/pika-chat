@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.jasonzzx.pikawebview'
+version = '1.3.0'
+
+android {
+  namespace "io.github.jasonzzx.pikawebview"
+}
+
+dependencies {
+  implementation "androidx.webkit:webkit:1.17.1"
+}

@@ -1,0 +1,8 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": { "@/*": ["../../src/*"] }
+  },
+  "include": ["src", "modules", "expo-env.d.ts", "../../src/global.d.ts"]
+}
