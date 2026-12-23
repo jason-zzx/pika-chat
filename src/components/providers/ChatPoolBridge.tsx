@@ -70,7 +70,7 @@ export default function ChatPoolBridge() {
       if (!assistantId || !topicId || !pendingApprovalIds) continue;
       for (const id of pendingApprovalIds) {
         current.add(id);
-        if (!seenApprovals.current.has(id) && window.pikaNative &&
+        if (!seenApprovals.current.has(id) && window.pikaNative && !window.pikaNative.trackGeneration &&
             (document.visibilityState === "hidden" || !document.hasFocus())) {
           window.pikaNative.notify({
             title: truncateForHost(tRoot("title"), 200),
@@ -113,6 +113,7 @@ export default function ChatPoolBridge() {
     async (topicId: string, isError: boolean) => {
       if (
         !window.pikaNative ||
+        window.pikaNative.trackGeneration ||
         (document.visibilityState !== "hidden" && document.hasFocus())
       ) {
         return;
@@ -175,6 +176,7 @@ export default function ChatPoolBridge() {
       invalidateAfterFinish: (topicId) => refreshAfterGeneration(topicId),
       notifyReplyFinished,
       onGeneratingChange: (active) => window.pikaNative?.setGenerating?.(active),
+      onGenerationFollowed: (generationId) => window.pikaNative?.trackGeneration?.(generationId),
     });
     return () => {
       dispose();

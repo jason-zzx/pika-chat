@@ -78,6 +78,9 @@ declare global {
     setTemporaryTopic?(topicId: string | null): void;
     /** Whether this page is currently following a non-temporary generation stream. Optional: older shells lack it. */
     setGenerating?(active: boolean): void;
+    /** The shell follows this turn on the server and posts its reply and approval notifications itself, so the page
+     * sends none. Optional: shells without it rely on `notify`. */
+    trackGeneration?(generationId: string): void;
     /** Open the system share sheet for a link on this server. Optional: older shells and Windows/Linux lack it. */
     shareLink?(input: { title: string; url: string }): void;
     /** Open the system share sheet for a generated file. Optional, same as `shareLink`. */

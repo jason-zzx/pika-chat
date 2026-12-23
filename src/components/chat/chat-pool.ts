@@ -111,6 +111,8 @@ type ChatPoolBridge = {
   notifyReplyFinished: (topicId: string, isError: boolean) => void;
   /** Whether any non-temporary local stream is currently active. */
   onGeneratingChange?: (active: boolean) => void;
+  /** This page now follows a non-temporary turn; reported once its id is known. */
+  onGenerationFollowed?: (generationId: string) => void;
   onApprovalsChanged?: () => void;
 };
 
@@ -130,6 +132,13 @@ function syncGeneratingState(): void {
   }
   lastReportedGenerating = active;
   bridge?.onGeneratingChange?.(active);
+}
+
+function followGeneration(entry: PoolEntry, generationId: string): void {
+  entry.generationId = generationId;
+  if (!entry.temporary) {
+    bridge?.onGenerationFollowed?.(generationId);
+  }
 }
 
 function createTransport(entry: PoolEntry) {
@@ -234,7 +243,7 @@ function createEntry(chatId: string): PoolEntry {
         entry.topicId = topicId;
         // `streamId` is the durable generation id (the server's task handle):
         // it drives the Stop button and the reconnect URL.
-        entry.generationId = streamId;
+        followGeneration(entry, streamId);
         // A draft's send becomes this topic: move the entry off its send key
         // so a later visit to the topic URL resumes this very chat.
         const key = [...entries].find(([, value]) => value === entry)?.[0];
@@ -474,7 +483,7 @@ export function noteRegenGeneration(
   chatId: string,
   generationId: string,
 ): void {
-  acquireChat(chatId).generationId = generationId;
+  followGeneration(acquireChat(chatId), generationId);
 }
 
 /**
@@ -549,7 +558,7 @@ export async function resumeGeneration(
   if (entry.resumeInFlight) {
     return;
   }
-  entry.generationId = generationId;
+  followGeneration(entry, generationId);
   if (entry.topicId !== null) {
     markTopicStreaming(entry.topicId);
   }
