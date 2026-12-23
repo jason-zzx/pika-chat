@@ -9,6 +9,7 @@ import { isDemoMode, isLocalMode } from "@/server/env";
 import { getUserThemePreference } from "@/server/services/user-preferences.service";
 
 const SIDEBAR_STATE_COOKIE = "sidebar_state";
+const EMBED_COOKIE = "pika_embed";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const actor = await resolveActor(await headers());
@@ -29,6 +30,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       user={{ name: actor.name, role: actor.role, isGuest: actor.isGuest === true }}
       local={isLocalMode()}
       demo={isDemoMode()}
+      embedded={cookieStore.has(EMBED_COOKIE)}
       themePreference={themePreference}
     >
       <TemporaryTopicGuard />

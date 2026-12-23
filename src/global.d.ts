@@ -87,6 +87,9 @@ declare global {
     shareFile?(file: PikaNativeFile): void;
     /** Save a generated file through the shell's save dialog. Optional: without it blob downloads are used. */
     saveFile?(file: PikaNativeFile): void;
+    /** Present when the page is one screen of the shell's own navigation (the shell also sets the `pika_embed` cookie):
+     * the shell owns Back except while an overlay is open, and this leaves the page. */
+    closePage?(): void;
     mcpOAuth?: PikaNativeMcpOAuth;
     navigation?: PikaNativeNavigation;
     desktop?: PikaNativeDesktop;

@@ -2,14 +2,15 @@
 
 import { createContext, type ReactNode, useContext } from "react";
 
-type InstanceMode = { local: boolean; demo: boolean };
+type InstanceMode = { local: boolean; demo: boolean; embedded: boolean };
 
 const InstanceModeContext = createContext<InstanceMode>({
   local: false,
   demo: false,
+  embedded: false,
 });
 
-/** Server-resolved `LOCAL_MODE` / `DEMO_MODE` flags, provided by `AppShell`. */
+/** Server-resolved `LOCAL_MODE` / `DEMO_MODE` flags and the native app's embed cookie, provided by `AppShell`. */
 export function InstanceModeProvider({
   value,
   children,

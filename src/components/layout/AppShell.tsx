@@ -20,6 +20,8 @@ type AppShellProps = {
   };
   local?: boolean;
   demo?: boolean;
+  /** One screen of a native app that has its own navigation: no sidebar. */
+  embedded?: boolean;
   themePreference: ThemePreference;
 };
 
@@ -29,21 +31,24 @@ export default function AppShell({
   user,
   local = false,
   demo = false,
+  embedded = false,
   themePreference,
 }: AppShellProps) {
   return (
     <IsGuestProvider value={user.isGuest}>
-      <InstanceModeProvider value={{ local, demo }}>
+      <InstanceModeProvider value={{ local, demo, embedded }}>
         <AppSidebarProvider
           defaultOpen={defaultSidebarOpen}
           className="h-svh overflow-hidden"
         >
-          <AppSidebar
-            name={user.name}
-            role={user.role}
-            local={local}
-            themePreference={themePreference}
-          />
+          {embedded ? null : (
+            <AppSidebar
+              name={user.name}
+              role={user.role}
+              local={local}
+              themePreference={themePreference}
+            />
+          )}
           {/* The desktop sidebar is always visible (collapsible="icon") and pads
             the left inset itself; only the mobile layout pads it here. Below md
             the top inset is a --sidebar border so InsetHeader's band runs under

@@ -1,8 +1,12 @@
 "use client";
 
+import { ArrowLeftIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useInstanceMode } from "@/hooks/use-instance-mode";
 import { cn } from "@/lib/utils";
 
 type InsetHeaderProps = {
@@ -18,6 +22,8 @@ export default function InsetHeader({
   actions,
   className,
 }: InsetHeaderProps) {
+  const t = useTranslations("Chat.Pickers.tools");
+  const { embedded } = useInstanceMode();
   return (
     <header
       className={cn(
@@ -27,7 +33,20 @@ export default function InsetHeader({
         className,
       )}
     >
-      <SidebarTrigger className="size-9 hover:bg-sidebar-accent md:hidden dark:hover:bg-sidebar-accent [&_svg]:size-5" />
+      {embedded ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("back")}
+          className="size-9 hover:bg-sidebar-accent dark:hover:bg-sidebar-accent [&_svg]:size-5"
+          onClick={() => window.pikaNative?.closePage?.()}
+        >
+          <ArrowLeftIcon aria-hidden="true" />
+        </Button>
+      ) : (
+        <SidebarTrigger className="size-9 hover:bg-sidebar-accent md:hidden dark:hover:bg-sidebar-accent [&_svg]:size-5" />
+      )}
       {title ? (
         <div className="flex min-w-0 flex-col justify-center">
           <h1 className="min-w-0 truncate text-[17px] font-semibold tracking-tight md:text-base">

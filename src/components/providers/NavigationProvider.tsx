@@ -140,7 +140,9 @@ export default function NavigationProvider({
     if (!navBridge) {
       return;
     }
-    const nextCanGoBack = overlayOpenRef.current || canGoBack(getState());
+    const nextCanGoBack =
+      overlayOpenRef.current ||
+      (!envRef.current.native?.closePage && canGoBack(getState()));
     if (lastReportedCanGoBackRef.current === nextCanGoBack) {
       return;
     }
