@@ -184,7 +184,12 @@ fn is_reachable(window: &Window, (x, y): (i32, i32), width: i32) -> tauri::Resul
 pub use platform::{focus, is_active, profile_released};
 
 #[cfg(target_os = "linux")]
-pub use platform::{ask_where_to_save, hide, present};
+pub use platform::{ask_where_to_save, hide, is_wayland, present};
+
+#[cfg(not(target_os = "linux"))]
+pub fn is_wayland() -> bool {
+    false
+}
 
 pub use platform::{bounds, restore};
 

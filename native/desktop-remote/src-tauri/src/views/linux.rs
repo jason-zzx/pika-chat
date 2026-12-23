@@ -20,7 +20,7 @@ use crate::{
     shell::on_incident,
 };
 
-fn is_wayland() -> bool {
+pub fn is_wayland() -> bool {
     gdk::Display::default().is_some_and(|display| display.backend().is_wayland())
 }
 

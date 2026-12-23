@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Url;
 use uuid::Uuid;
 
-use crate::theme::Appearance;
+use crate::{hotkey::Hotkey, theme::Appearance};
 
 /// The address of a server, without a path: `https://chat.example.com`.
 #[derive(Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -105,7 +105,7 @@ pub struct Bounds {
     pub size: (i32, i32),
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub servers: Vec<Server>,
@@ -113,10 +113,26 @@ pub struct Config {
     /// When the app switched to that server, in milliseconds since 1970. The web app drops older drafts.
     pub connected_since: u64,
     pub appearance: Appearance,
+    pub hotkey: Option<Hotkey>,
     pub close_action: CloseAction,
     pub window: WindowState,
     /// Their site data gets deleted again at the next start.
     pub removed_servers: Vec<Uuid>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            servers: Vec::new(),
+            last_server_id: None,
+            connected_since: 0,
+            appearance: Appearance::default(),
+            hotkey: Some(Hotkey::default()),
+            close_action: CloseAction::default(),
+            window: WindowState::default(),
+            removed_servers: Vec::new(),
+        }
+    }
 }
 
 impl Config {

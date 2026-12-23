@@ -51,7 +51,6 @@ pub fn show_or_hide(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Hides the window if the user is working in it, and otherwise brings it to the front.
-#[cfg_attr(target_os = "macos", expect(dead_code))]
 pub fn toggle(app: &AppHandle) -> tauri::Result<()> {
     // A click on the tray icon has already taken the focus away.
     let was_active = state(app).lost_focus.is_some_and(|at| at.elapsed() < Duration::from_millis(300));

@@ -5,6 +5,9 @@ use std::sync::LazyLock;
 pub struct Strings {
     pub show: &'static str,
     pub hide: &'static str,
+    /// What the desktop calls the global shortcut when it asks the user about it.
+    #[cfg(target_os = "linux")]
+    pub hotkey: &'static str,
     pub switch_server: &'static str,
     pub servers: &'static str,
     pub check_for_updates: &'static str,
@@ -29,6 +32,8 @@ pub struct MenuBar {
 const EN: Strings = Strings {
     show: "Show Pika Chat Remote",
     hide: "Hide Pika Chat Remote",
+    #[cfg(target_os = "linux")]
+    hotkey: "Show or hide Pika Chat Remote",
     switch_server: "Switch server",
     servers: "Servers…",
     check_for_updates: "Check for Updates…",
@@ -50,6 +55,8 @@ const EN: Strings = Strings {
 const ZH_CN: Strings = Strings {
     show: "显示 Pika Chat Remote",
     hide: "隐藏 Pika Chat Remote",
+    #[cfg(target_os = "linux")]
+    hotkey: "显示或隐藏 Pika Chat Remote",
     switch_server: "切换服务器",
     servers: "服务器…",
     check_for_updates: "检查更新…",
