@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 81
-- **Last Active**: 2026-12-23
+- **Total Sessions**: 82
+- **Last Active**: 2026-12-24
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~122 | Active |
+| `journal-2.md` | ~172 | Active |
 | `journal-1.md` | ~2000 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 82 | 2026-12-24 | 桌面端仅远程版 Pika Chat Remote（Tauri） | `2110f1c`, `4ac33e1`, `197b2ad`, `5f78de3`, `31939da`, `276307d`, `ad16df5`, `d61f538`, `1d2cf86`, `4173c56`, `9a8e74f`, `6e93a3e`, `d729aa6`, `58ecbc3`, `83ebf2a`, `dd021b7`, `46e04aa`, `bf80e38`, `b980d9b`, `e2eb952`, `c60529b`, `7464eda`, `5801cd0`, `d0c1022` | `dev-v1.4` |
 | 81 | 2026-12-23 | 验证 Tauri 桌面端与 Expo 移动端 | `0c9fef0`, `5ee2a19` | `dev-v1.4` |
 | 80 | 2026-12-22 | 聊天输入框斜杠命令与按消息版本保存技能选择 | `3382292`, `7aa956e` | `dev-v1.3` |
 | 79 | 2026-12-21 | MCP 非只读工具逐次审批 | `c808fe0`, `a1a4932` | `dev-v1.3` |
