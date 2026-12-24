@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "核对外壳接口和发布约定"}
+{"file": ".trellis/spec/backend/local-mode.md", "reason": "核对本地模式约定"}
+{"file": ".trellis/tasks/12-24-tauri-desktop-full/research/windows-upgrade.md", "reason": "核对 Windows 旧版替换的处理"}
+{"file": ".trellis/tasks/12-24-tauri-desktop-full/research/linux-macos-upgrade.md", "reason": "核对 Linux 和 macOS 旧版替换与密钥的处理"}
+{"file": ".trellis/tasks/12-24-tauri-desktop-full/research/appimage.md", "reason": "核对 AppImage 的打包和环境变量处理"}
