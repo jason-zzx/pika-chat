@@ -18,6 +18,7 @@ fn main() {
         "page_clear_storage",
         "page_clear_tracked_generations",
         "page_open_dev_tools",
+        "page_open_local_data_folder",
         "page_open_log",
         "page_open_oauth",
         "page_open_servers",

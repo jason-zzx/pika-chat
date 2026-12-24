@@ -10,6 +10,7 @@ use tauri::{
 use uuid::Uuid;
 
 use crate::{
+    config::THIS_COMPUTER,
     connection,
     i18n::STRINGS,
     logger,
@@ -56,12 +57,12 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         (shell.config.servers.clone(), shell.active_server_id(), is_visible, shell.config.developer_mode)
     };
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
-    let switch = Submenu::new(app, STRINGS.switch_server, !servers.is_empty())?;
-    for server in servers {
-        // A single `&` would underline the next letter.
-        let name = server.name.replace('&', "&&");
-        let is_active = active == Some(server.id);
-        switch.append(&CheckMenuItem::with_id(app, server.id, name, true, is_active, None::<&str>)?)?;
+    let switch = Submenu::new(app, STRINGS.switch_server, LOCAL || !servers.is_empty())?;
+    // A single `&` would underline the next letter.
+    let servers = servers.into_iter().map(|server| (server.id, server.name.replace('&', "&&")));
+    let this_computer = LOCAL.then(|| (THIS_COMPUTER, STRINGS.this_computer.to_owned()));
+    for (id, name) in this_computer.into_iter().chain(servers) {
+        switch.append(&CheckMenuItem::with_id(app, id, name, true, active == Some(id), None::<&str>)?)?;
     }
     let menu = Menu::with_items(
         app,
