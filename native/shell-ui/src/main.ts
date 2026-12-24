@@ -435,7 +435,10 @@ async function mountShellPages() {
     );
   }
 
-  function renderWelcome() {
+  async function renderWelcome(run: number) {
+    // Cancels a connection attempt, as the way back to the list does.
+    await host.listServers();
+    if (run !== navigation) return;
     render(
       heading(t("welcomeTitle"), t("welcomeBody")),
       el(
@@ -632,7 +635,7 @@ async function mountShellPages() {
       return;
     }
     if (screen.kind === "welcome") {
-      renderWelcome();
+      await renderWelcome(run);
       return;
     }
     if (screen.kind === "form") {
