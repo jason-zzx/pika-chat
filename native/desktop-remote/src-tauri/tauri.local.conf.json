@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Pika Chat",
+  "mainBinaryName": "pika-chat",
+  "identifier": "io.github.jasonzzx.pikachat",
+  "build": {
+    "features": ["local"]
+  },
+  "bundle": {
+    "shortDescription": "Desktop app for Pika Chat",
+    "longDescription": "Runs Pika Chat on this computer, and connects to the Pika Chat servers you add.",
+    "icon": [
+      "icons/local/32x32.png",
+      "icons/local/128x128.png",
+      "icons/local/256x256.png",
+      "icons/local/icon.ico",
+      "icons/local/icon.icns"
+    ],
+    "resources": ["pika-chat-server"],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": null,
+          "/usr/share/applications/io.github.jasonzzx.pikachat.desktop": "linux/io.github.jasonzzx.pikachat.desktop"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": null,
+          "/usr/share/applications/io.github.jasonzzx.pikachat.desktop": "linux/io.github.jasonzzx.pikachat.desktop"
+        }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/local/icon.ico",
+        "uninstallerIcon": "icons/local/icon.ico",
+        "sidebarImage": "icons/local/installerSidebar.bmp",
+        "headerImage": "icons/local/installerHeader.bmp"
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["io.github.jasonzzx.pikachat"] } },
+    "updater": {
+      "endpoints": ["https://github.com/jason-zzx/pika-chat/releases/latest/download/latest-desktop.json"]
+    }
+  }
+}

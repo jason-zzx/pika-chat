@@ -153,7 +153,7 @@ async fn answer(mut stream: TcpStream, host: String, request_id: String) -> Opti
             break ticket(&request, &host, &request_id).map(str::to_owned);
         }
     };
-    let (status, text) = if ticket.is_some() { ("200 OK", STRINGS.signed_in) } else { ("404 Not Found", "") };
+    let (status, text) = if ticket.is_some() { ("200 OK", STRINGS.signed_in.as_str()) } else { ("404 Not Found", "") };
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n\
          Cache-Control: private, no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{text}",

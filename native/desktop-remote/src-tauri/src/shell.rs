@@ -14,7 +14,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::{
-    config::{Config, Server, ServerUrl},
+    config::{self, Config, Server, ServerUrl},
     connection::{self, Remote},
     logger, menus,
     theme::{Appearance, Mode, Theme},
@@ -31,7 +31,10 @@ pub const PLATFORM: &str = if cfg!(windows) {
     "linux"
 };
 
-pub const APP_NAME: &str = "Pika Chat Remote";
+/// Whether this is the full app, which also has a server of its own, or the remote-only one.
+pub const LOCAL: bool = cfg!(feature = "local");
+
+pub const APP_NAME: &str = if LOCAL { "Pika Chat" } else { "Pika Chat Remote" };
 
 pub type CommandResult<T = ()> = Result<T, String>;
 
@@ -184,7 +187,7 @@ fn call(function: &str, argument: &impl Serialize) -> String {
 }
 
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
-    let config_dir = app.path().app_config_dir()?;
+    let config_dir = config::dir(app)?;
     fs::create_dir_all(&config_dir)?;
     let config_path = config_dir.join("config.json");
     let mut config = Config::load(&config_path);
