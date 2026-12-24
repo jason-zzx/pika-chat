@@ -160,16 +160,6 @@ export default function DesktopSettingsSection() {
       onAction: () => void onClearCategory("webCache"),
     },
     {
-      key: "updaterCache",
-      label: tStorage("updaterCache"),
-      description: tStorage("updaterCacheDescription"),
-      bytes: usage ? usage.updaterCacheBytes : null,
-      actionLabel: tStorage("clearCache"),
-      disabled:
-        !usage || usage.updaterCacheBytes === 0 || busyCategory !== null,
-      onAction: () => void onClearCategory("updaterCache"),
-    },
-    {
       key: "logsAndTemp",
       label: tStorage("logsAndTemp"),
       description: tStorage("logsAndTempDescription"),
@@ -282,7 +272,6 @@ export default function DesktopSettingsSection() {
                 total: formatBytes(
                   (usage.localDataBytes ?? 0) +
                     usage.webCacheBytes +
-                    (usage.updaterCacheBytes ?? 0) +
                     usage.logsAndTempBytes,
                 ),
               })

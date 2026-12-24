@@ -35,16 +35,17 @@ export async function register(): Promise<void> {
     const { migrate } = await import("drizzle-orm/better-sqlite3/migrator");
     const { closeDb, getDb } = await import("@/server/db/client");
 
-    // On Windows kill() gives SQLite no chance to checkpoint WAL cleanly.
-    const shutdown = () => {
-      closeDb();
-      process.exit(0);
-    };
-    // A shell that spawns plain Node holds our stdin open: the pipe closes when
-    // it quits, and also when it crashes. This has to come before whatever can
-    // fail, because Next.js only logs that and keeps the process running.
+    // The desktop shell holds our stdin open: the pipe closes when it quits, and
+    // also when it crashes. On Windows, killing us instead would give SQLite no
+    // chance to checkpoint its WAL. This has to come before whatever can fail,
+    // because Next.js only logs that and keeps the process running.
     if (env.LOCAL_STDIN_SHUTDOWN !== undefined) {
-      process.stdin.on("end", shutdown).resume();
+      process.stdin
+        .on("end", () => {
+          closeDb();
+          process.exit(0);
+        })
+        .resume();
     }
 
     migrate(getDb(), { migrationsFolder: "./src/server/db/migrations" });
@@ -64,18 +65,6 @@ export async function register(): Promise<void> {
         "@/server/services/setup.service"
       );
       await ensureLocalAdmin(env.LOCAL_ADMIN_PASSWORD);
-
-      // Electron's utilityProcess.parentPort delivers "shutdown" on every OS.
-      const parentPort = (
-        process as NodeJS.Process & {
-          parentPort?: {
-            on(event: "message", listener: (e: { data: unknown }) => void): void;
-          };
-        }
-      ).parentPort;
-      parentPort?.on("message", (event) => {
-        if (event.data === "shutdown") shutdown();
-      });
     }
 
     const { startGenerationRunner } = await import(
