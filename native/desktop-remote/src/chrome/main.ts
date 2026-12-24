@@ -9,6 +9,8 @@ type Scene = { number: number; appearance: ShellAppearance; page: string | null;
 declare const __APP_VERSION__: string;
 declare global {
   interface Window {
+    // Whether this is the full app. Set by src-tauri/src/views/mod.rs.
+    pikaIsLocal: boolean;
     // Called from src-tauri/src/shell.rs, and by the embedded frames through src/shell-frame.ts.
     pikaChrome: {
       appearance: ShellAppearance;
@@ -38,6 +40,9 @@ window.pikaShell = {
   connect: (id) => invoke("connect", { id }),
   returnToServer: () => invoke("return_to_server"),
   checkForUpdates: () => invoke("check_for_updates"),
+  local: window.pikaIsLocal
+    ? { openLog: () => invoke("open_local_log"), getError: () => invoke("local_error") }
+    : undefined,
   desktop: {
     setTheme: (theme) => void invoke("set_shell_theme", { theme }),
     getDeveloperMode: () => invoke("developer_mode"),

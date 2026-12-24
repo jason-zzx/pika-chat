@@ -7,8 +7,8 @@ use tauri::{AppHandle, Manager, Window, WindowEvent, async_runtime};
 
 use crate::{
     config::CloseAction,
-    connection, menus,
-    shell::{self, CommandResult, Screen, focus, log_error, on_main, state},
+    connection, local, menus,
+    shell::{self, CommandResult, LOCAL, Screen, focus, log_error, on_main, state},
     views, watcher,
 };
 
@@ -57,23 +57,24 @@ pub fn toggle(app: &AppHandle) -> tauri::Result<()> {
     if was_active || views::is_active(&views::window(app)?) { show_or_hide(app) } else { present(app) }
 }
 
-/// Deletes the page's temporary chat, then ends the app.
+/// Ends the app, after what `shut_down` leaves to be done.
 pub fn quit(app: &AppHandle) -> tauri::Result<()> {
     if state(app).is_quitting {
         return Ok(());
     }
-    let deletion = shut_down(app)?;
+    let rest = shut_down(app)?;
     // Whoever starts the app again in the meantime gets a new one.
     tauri_plugin_single_instance::destroy(app);
     let app = app.clone();
     async_runtime::spawn(async move {
-        deletion.await;
+        rest.await;
         app.exit(0);
     });
     Ok(())
 }
 
-/// Takes everything away from the screen and lets go of the page. Deleting its temporary chat is left to the caller.
+/// Takes everything away from the screen and lets go of the page. Deleting its temporary chat and then ending the local
+/// server is left to the caller.
 pub fn shut_down(app: &AppHandle) -> tauri::Result<impl Future<Output = ()> + use<>> {
     let remote = {
         let mut shell = state(app);
@@ -88,6 +89,9 @@ pub fn shut_down(app: &AppHandle) -> tauri::Result<impl Future<Output = ()> + us
             && let Some(deletion) = connection::delete_temporary_topic(&remote).await
         {
             deletion.await;
+        }
+        if LOCAL {
+            local::stop().await;
         }
     })
 }

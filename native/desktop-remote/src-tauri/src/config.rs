@@ -6,17 +6,45 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, Url};
-use uuid::Uuid;
+use uuid::{Uuid, uuid};
 
-use crate::{hotkey::Hotkey, shell::LOCAL, theme::Appearance};
+use crate::{hotkey::Hotkey, i18n::STRINGS, shell::LOCAL, theme::Appearance};
 
-/// Where the settings are. The full app takes over the folder of the Electron version, chats and keys included, which a
-/// debug build must not touch.
+/// What the Electron version calls its folder and its key in the keyring. The full app takes over both, which a debug
+/// build must not touch.
+pub const ELECTRON_NAME: &str = if cfg!(debug_assertions) { "Pika Chat Dev" } else { "Pika Chat" };
+
+/// Where the settings are, and in the full app the chats and keys as well.
 pub fn dir(app: &AppHandle) -> tauri::Result<PathBuf> {
-    if LOCAL {
-        return Ok(app.path().config_dir()?.join(if cfg!(debug_assertions) { "Pika Chat Dev" } else { "Pika Chat" }));
+    if LOCAL { Ok(app.path().config_dir()?.join(ELECTRON_NAME)) } else { app.path().app_config_dir() }
+}
+
+/// The server of this computer among the others. An ordinary id, since it names the site data as well.
+pub const THIS_COMPUTER: Uuid = uuid!("240f0b86-9661-48e9-8859-a6bd62b5dfa1");
+
+/// The id of a server as the shell pages and the settings write it, who both say `local` for this computer.
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ServerId(pub Uuid);
+
+impl TryFrom<String> for ServerId {
+    type Error = uuid::Error;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        if text == "local" { Ok(Self(THIS_COMPUTER)) } else { Uuid::parse_str(&text).map(Self) }
     }
-    app.path().app_config_dir()
+}
+
+impl From<ServerId> for String {
+    fn from(id: ServerId) -> Self {
+        id.to_string()
+    }
+}
+
+impl fmt::Display for ServerId {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        if self.0 == THIS_COMPUTER { formatter.write_str("local") } else { self.0.fmt(formatter) }
+    }
 }
 
 /// The address of a server, without a path: `https://chat.example.com`.
@@ -129,9 +157,12 @@ pub struct Bounds {
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub servers: Vec<Server>,
-    pub last_server_id: Option<Uuid>,
+    pub last_server_id: Option<ServerId>,
     /// When the app switched to that server, in milliseconds since 1970. The web app drops older drafts.
     pub connected_since: u64,
+    /// Where the server of this computer was the last time. Its site data belongs to the port. Only in the full app.
+    pub local_port: Option<u16>,
+    pub local_zoom: f64,
     pub appearance: Appearance,
     pub hotkey: Option<Hotkey>,
     pub close_action: CloseAction,
@@ -148,6 +179,8 @@ impl Default for Config {
             servers: Vec::new(),
             last_server_id: None,
             connected_since: 0,
+            local_port: None,
+            local_zoom: 0.0,
             appearance: Appearance::default(),
             hotkey: Some(Hotkey::default()),
             close_action: CloseAction::default(),
@@ -188,8 +221,12 @@ impl Config {
         fs::rename(draft, path)
     }
 
-    pub fn server(&self, id: Uuid) -> Option<&Server> {
-        self.servers.iter().find(|server| server.id == id)
+    pub fn server(&self, id: Uuid) -> Option<Server> {
+        if id != THIS_COMPUTER {
+            return self.servers.iter().find(|server| server.id == id).cloned();
+        }
+        let url = format!("http://127.0.0.1:{}", self.local_port?).try_into().expect("a valid address");
+        Some(Server { id, name: STRINGS.this_computer.into(), url, zoom: self.local_zoom })
     }
 }
 
@@ -199,37 +236,86 @@ mod tests {
 
     use super::*;
 
-    const SETTINGS: &str = r#"{
-        "servers": [{ "id": "11111111-1111-4111-8111-111111111111", "name": "Office", "url": "http://localhost:3101" }],
-        "lastServerId": "11111111-1111-4111-8111-111111111111",
+    /// As the real 1.0.0-rc.3 has written them.
+    const RC3: &str = r#"{
+        "servers": [
+            { "id": "11111111-1111-4111-8111-111111111111", "name": "Office", "url": "http://localhost:3101" },
+            { "id": "22222222-2222-4222-8222-222222222222", "name": "家里 & NAS", "url": "https://chat.example.com" }
+        ],
+        "lastServerId": "local",
+        "localPort": 40795,
         "hotkey": "CommandOrControl+Shift+K",
         "closeAction": "quit",
-        "developerMode": true
+        "developerMode": true,
+        "windowState": { "bounds": { "x": 16, "y": 10, "width": 1100, "height": 760 }, "isMaximized": false }
     }"#;
 
+    /// What 1.3.0 has in addition.
+    const V130: &str = r#"
+        "connectedSince": 1700000000000,
+        "notificationsEnabled": false,
+        "appearance": { "mode": "dark", "preset": "ocean" },
+    "#;
+
+    /// The settings, without the window, which the Electron version measures in another way.
     fn parsed(json: &str) -> Value {
-        serde_json::to_value(Config::parse(json.as_bytes())).unwrap()
+        let mut settings = serde_json::to_value(Config::parse(json.as_bytes())).unwrap();
+        settings.as_object_mut().unwrap().retain(|name, _| !["window", "removedServers"].contains(&name.as_str()));
+        settings
+    }
+
+    #[test]
+    fn settings_of_the_electron_version_stay() {
+        let mut settings = json!({
+            "servers": [
+                { "id": "11111111-1111-4111-8111-111111111111", "name": "Office", "url": "http://localhost:3101", "zoom": 0.0 },
+                { "id": "22222222-2222-4222-8222-222222222222", "name": "家里 & NAS", "url": "https://chat.example.com", "zoom": 0.0 },
+            ],
+            "lastServerId": "local",
+            "connectedSince": 0,
+            "localPort": 40795,
+            "localZoom": 0.0,
+            "appearance": { "mode": "system", "preset": "default" },
+            "hotkey": "CommandOrControl+Shift+K",
+            "closeAction": "quit",
+            "notificationsEnabled": true,
+            "developerMode": true,
+        });
+        assert_eq!(parsed(RC3), settings);
+
+        settings["connectedSince"] = 1_700_000_000_000_u64.into();
+        settings["notificationsEnabled"] = false.into();
+        settings["appearance"] = json!({ "mode": "dark", "preset": "ocean" });
+        assert_eq!(parsed(&RC3.replacen('{', &format!("{{{V130}"), 1)), settings);
     }
 
     #[test]
     fn an_invalid_setting_falls_back_alone() {
         let defaults = parsed("{}");
-        let valid = parsed(SETTINGS);
+        let valid = parsed(RC3);
         for (name, invalid) in [
             ("servers", json!([{ "id": "1", "name": "Office", "url": "http://localhost:3101" }])),
             ("lastServerId", json!("elsewhere")),
+            ("localPort", json!(70000)),
             ("hotkey", json!("Space")),
             ("closeAction", json!("explode")),
             ("developerMode", Value::Null),
         ] {
-            let mut settings: Value = serde_json::from_str(SETTINGS).unwrap();
+            let mut settings: Value = serde_json::from_str(RC3).unwrap();
             settings[name] = invalid;
             let mut expected = valid.clone();
             expected[name] = defaults[name].clone();
             assert_eq!(parsed(&settings.to_string()), expected, "{name}");
         }
         assert_eq!(parsed("[]"), defaults);
-        assert_eq!(parsed(&SETTINGS[..100]), defaults);
+        assert_eq!(parsed(&RC3[..100]), defaults);
+    }
+
+    #[test]
+    fn this_computer_is_a_server_once_it_has_a_port() {
+        let url = |config: Config| config.server(THIS_COMPUTER).map(|server| server.url.to_string());
+        assert_eq!(url(Config::parse(RC3.as_bytes())).as_deref(), Some("http://127.0.0.1:40795"));
+        assert_eq!(url(Config::default()), None);
     }
 
     fn url(text: &str) -> Option<String> {

@@ -6,10 +6,12 @@ mod files;
 mod hotkey;
 mod http;
 mod i18n;
+mod local;
 mod logger;
 mod menus;
 mod oauth;
 mod page;
+mod secrets;
 mod shell;
 mod storage;
 mod theme;
@@ -46,6 +48,8 @@ fn main() {
             connection::save_server,
             connection::select_server,
             http::check_server,
+            local::local_error,
+            local::open_local_log,
             oauth::page_cancel_oauth,
             oauth::page_open_oauth,
             oauth::page_prepare_oauth,

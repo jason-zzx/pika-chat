@@ -127,7 +127,7 @@ async fn ask_about_all(app: &AppHandle, was_watching: bool) {
         return;
     }
     let Some(jar) = http::cookies(&view, &server.to_url()).await.map(Arc::new) else { return };
-    let client = http::client();
+    let client = http::client(&server.to_url());
     for (id, known) in tracked {
         let (app, client, server, jar) = (app.clone(), client.clone(), server.clone(), jar.clone());
         async_runtime::spawn(async move {

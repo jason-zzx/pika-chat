@@ -9,6 +9,7 @@ declare const __PIKA__: {
   platform: "win32" | "linux" | "darwin";
   serverName: string;
   connectedSince: number;
+  isLocal: boolean;
 };
 declare const __APP_VERSION__: string;
 
@@ -67,4 +68,14 @@ if (location.origin === __PIKA__.origin) {
   });
   observePageTheme((theme) => void invoke("page_theme", { theme }));
   if (__PIKA__.platform === "linux") receiveDroppedFiles();
+  if (__PIKA__.isLocal) {
+    // The shell signs in to its own server. It sees only real navigations, so the router must not go there by itself.
+    for (const name of ["pushState", "replaceState"] as const) {
+      const change = history[name].bind(history);
+      history[name] = (data, unused, url) => {
+        if (url && /^\/(sign-in|setup)(\/|$)/.test(new URL(url, location.href).pathname)) return location.assign(url);
+        change(data, unused, url);
+      };
+    }
+  }
 }

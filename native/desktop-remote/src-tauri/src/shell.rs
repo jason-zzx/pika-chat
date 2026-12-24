@@ -14,7 +14,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::{
-    config::{self, Config, Server, ServerUrl},
+    config::{self, Config, Server, ServerId, ServerUrl},
     connection::{self, Remote},
     logger, menus,
     theme::{Appearance, Mode, Theme},
@@ -64,6 +64,8 @@ pub struct Shell {
     pub remote: Option<Remote>,
     /// Counts the attempts to connect.
     pub attempts: u32,
+    /// Why the last one failed, or its page was lost.
+    pub connect_error: Option<String>,
     /// Servers whose pages may already call the shell. Tauri cannot take a permission back, so each is given once.
     pub allowed: HashSet<ServerUrl>,
     /// Where a click on a notification has started the app. Waits for the first connection.
@@ -92,7 +94,7 @@ pub struct Titlebar {
 #[serde(rename_all = "camelCase")]
 struct MenuData<'a> {
     servers: &'a [Server],
-    active_server_id: Option<Uuid>,
+    active_server_id: Option<ServerId>,
     anchor: Anchor,
     theme: &'a Theme,
 }
@@ -131,7 +133,7 @@ impl Shell {
         let Screen::Menu(anchor) = self.screen else { return None };
         Some(MenuData {
             servers: &self.config.servers,
-            active_server_id: self.active_server_id(),
+            active_server_id: self.active_server_id().map(ServerId),
             anchor,
             theme: &self.server_theme,
         })
@@ -206,6 +208,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         scene: 0,
         remote: None,
         attempts: 0,
+        connect_error: None,
         allowed: HashSet::new(),
         linked_page: toast::linked_page(app, std::env::args()),
         shell_theme: theme.clone(),
@@ -343,7 +346,7 @@ pub fn show_menu(app: &AppHandle, anchor: Anchor) -> tauri::Result<()> {
     let factor = {
         let shell = state(app);
         let Screen::Strip = shell.screen else { return Ok(()) };
-        shell.active_server_id().and_then(|id| shell.config.server(id)).map_or(1.0, Server::zoom_factor)
+        shell.active_server_id().and_then(|id| shell.config.server(id)).map_or(1.0, |server| server.zoom_factor())
     };
     show(app, Screen::Menu(Anchor { x: (anchor.x * factor).round(), y: (anchor.y * factor).round() }))
 }

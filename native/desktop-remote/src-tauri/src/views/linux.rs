@@ -12,17 +12,21 @@ use gtk::{
     glib::{MainContext, TimeSpan},
     prelude::*,
 };
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, webview::WebviewBuilder};
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, Webview, Window, Wry, async_runtime, webview::WebviewBuilder,
+};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 use webkit2gtk::{
-    FileChooserRequestExt, NetworkError, PolicyError, SettingsExt, WebInspectorExt, WebProcessTerminationReason,
-    WebView, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes,
+    FileChooserRequestExt, NetworkError, NetworkProxyMode, NetworkProxySettings, PolicyError, SettingsExt,
+    WebInspectorExt, WebProcessTerminationReason, WebView, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt,
+    WebsiteDataManagerExtManual, WebsiteDataTypes,
 };
 
 use super::{EXPANDED, Incident, TITLEBAR};
 use crate::{
     config::{Bounds, WindowState},
+    http,
     shell::{APP_NAME, log_error, on_incident, on_main},
 };
 
@@ -109,6 +113,27 @@ pub fn add_remote(window: &Window, chrome: &Webview, builder: WebviewBuilder<Wry
     })?;
     arrange(window, chrome)?;
     Ok(view)
+}
+
+/// Keeps the requests to our own server from the system's proxy, which could not pass them on. GNOME does so itself, but
+/// on other desktops there is nothing to say so. All others still go through the proxy. WebKit remembers these settings
+/// for the profile until the app ends, so this also takes them back when the proxy is gone.
+pub async fn spare_proxies(view: &Webview) -> tauri::Result<()> {
+    // This may have to download the settings first.
+    let proxies = async_runtime::spawn_blocking(|| {
+        ["http", "https"].map(|scheme| http::system_proxy(&format!("{scheme}://127.0.0.1")))
+    });
+    let [http, https] = proxies.await?;
+    view.with_webview(|view| {
+        let profile = view.inner().website_data_manager().expect("a view has a profile");
+        let Some(http) = http else { return profile.set_network_proxy_settings(NetworkProxyMode::Default, None) };
+        let mut settings = NetworkProxySettings::new(None, &["127.0.0.1"]);
+        settings.add_proxy_for_scheme("http", &http);
+        if let Some(https) = https {
+            settings.add_proxy_for_scheme("https", &https);
+        }
+        profile.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut settings));
+    })
 }
 
 /// WebKitGTK hides dropped files from pages since 2.50.2 (https://bugs.webkit.org/show_bug.cgi?id=323277). So this
