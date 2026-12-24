@@ -39,7 +39,7 @@ jobs:
       run:
         # pwsh on Windows checks only the last command's exit code.
         shell: bash
-        working-directory: native/desktop-remote
+        working-directory: native/desktop
 
     steps:
       - name: Checkout code
@@ -92,7 +92,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-          node native/desktop-remote/scripts/build-server.mjs
+          node native/desktop/scripts/build-server.mjs
 
       - name: Package
         id: package
@@ -100,7 +100,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          # On GitHub's Macs, hdiutil sometimes cannot unmount the disk image it is making. Another try compiles nothing.
+          # On GitHub's Macs, hdiutil sometimes cannot unmount the disk image it is making. Another try recompiles only the app.
           attempts=${{ runner.os == 'macOS' && 3 || 1 }}
           until pnpm ${{ matrix.app == 'full' && 'dist' || 'dist:remote' }} ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}; do
             [ $((--attempts)) -gt 0 ]
@@ -112,12 +112,12 @@ jobs:
         with:
           name: desktop-${{ matrix.app }}-${{ matrix.os }}
           retention-days: 14
-          path: native/desktop-remote/src-tauri/target/release/bundle/*/pika-chat-*
+          path: native/desktop/src-tauri/target/release/bundle/*/pika-chat-*
           if-no-files-found: error
 
       - name: Lint and test the code of both apps
         if: matrix.app == 'remote'
-        working-directory: native/desktop-remote/src-tauri
+        working-directory: native/desktop/src-tauri
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
@@ -195,4 +195,4 @@ jobs:
           # The release collects every artifact named desktop-*.
           name: smoke-desktop-${{ matrix.app }}-${{ matrix.os }}
           retention-days: 14
-          path: native/desktop-remote/smoke
+          path: native/desktop/smoke

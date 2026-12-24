@@ -296,7 +296,7 @@ jobs:
           path: artifacts/android-apk
 
       - name: Merge artifacts and describe the updates of the desktop apps
-        run: node native/desktop-remote/scripts/release-assets.mjs merge artifacts release-assets
+        run: node native/desktop/scripts/release-assets.mjs merge artifacts release-assets
 
       - name: Upload release assets
         uses: actions/upload-artifact@v7

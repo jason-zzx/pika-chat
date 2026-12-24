@@ -1,6 +1,6 @@
 packages:
   - shell-ui
-  - desktop-remote
+  - desktop
   - mobile
 allowBuilds:
   esbuild: true
