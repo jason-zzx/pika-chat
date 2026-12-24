@@ -120,3 +120,53 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 82: 桌面端仅远程版 Pika Chat Remote（Tauri）
+<!-- trellis-session: v=2 fp=ce599218ea438b1b -->
+
+**Date**: 2026-12-24
+**Task**: 桌面端仅远程版 Pika Chat Remote（Tauri）
+**Branch**: `dev-v1.4`
+
+### Summary
+
+用 Tauri 2 和系统网页引擎做出只连接远程服务器的独立桌面应用，与 Electron 完整版并存。安装包为 Windows exe、Linux deb 和 rpm、macOS 两种架构的 dmg，每个 2–3 MB，支持应用内更新。Linux 全部验收通过，Windows 11 由用户实测通过，macOS 只在 CI 中启动过；多显示器、断网后补发通知和 S3 直连未测。发布流程已试跑，五个安装包的签名和更新清单正确，没有发布任何东西。已合并到本地 dev-v1.4，未推送。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2110f1c` | docs(trellis): plan the remote-only Tauri desktop app |
+| `4ac33e1` | fix(native): parse server addresses without URL.parse |
+| `197b2ad` | refactor(native): make local mode optional in the shell page |
+| `5f78de3` | refactor(native): let a second desktop shell reuse the shell page |
+| `31939da` | feat(chat): expose one generation's status to native shells |
+| `276307d` | feat(native): hand followed turns to shells that notify themselves |
+| `ad16df5` | feat(settings): leave out desktop storage that a shell does not keep |
+| `d61f538` | feat(desktop-remote): add the window, server list and server pages |
+| `1d2cf86` | feat(desktop-remote): keep servers apart, and recover from failures |
+| `4173c56` | feat(desktop-remote): open attachments, save downloads and accept dropped files |
+| `9a8e74f` | feat(desktop-remote): stay in the tray, and come back where the window was |
+| `6e93a3e` | feat(desktop-remote): show and hide the window with a global shortcut |
+| `d729aa6` | feat(desktop-remote): notify of replies and approvals |
+| `58ecbc3` | feat(desktop-remote): sign in to MCP servers with the system browser |
+| `83ebf2a` | feat(desktop-remote): add the developer mode and its log |
+| `dd021b7` | feat(desktop-remote): measure and clear what the pages cache |
+| `46e04aa` | feat(desktop-remote): send the app's own requests through the system's proxy |
+| `bf80e38` | feat(desktop-remote): update from within the app |
+| `b980d9b` | build(desktop-remote): describe the packages and what they need |
+| `e2eb952` | ci(desktop-remote): package the app and operate it on Windows and macOS |
+| `c60529b` | ci(release): release the remote-only app together with the other clients |
+| `7464eda` | docs: present the remote-only desktop app |
+| `5801cd0` | docs(spec): describe the remote-only desktop app and the shared release |
+| `d0c1022` | docs(trellis): record the acceptance of the remote-only app |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户离线备份更新签名的私钥和密码，正式发布前完成
+- 发布第二个版本时，验证从正式版本的应用内更新
