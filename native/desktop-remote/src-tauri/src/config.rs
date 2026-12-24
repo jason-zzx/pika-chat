@@ -4,6 +4,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, Url};
 use uuid::Uuid;
 
@@ -161,11 +162,23 @@ impl Default for Config {
 impl Config {
     pub fn load(path: &Path) -> Self {
         // There is none before the first server.
-        let Ok(json) = fs::read(path) else { return Self::default() };
-        serde_json::from_slice(&json).unwrap_or_else(|error| {
+        fs::read(path).map_or_else(|_| Self::default(), |json| Self::parse(&json))
+    }
+
+    /// Every field that is not valid falls back on its own, so that it does not take the list of servers with it.
+    fn parse(json: &[u8]) -> Self {
+        let mut fields: Map<String, Value> = serde_json::from_slice(json).unwrap_or_else(|error| {
             log::error!("settings: {error}");
-            Self::default()
-        })
+            Map::new()
+        });
+        fields.retain(|name, value| {
+            let error = Self::deserialize(json!({ name: value })).err();
+            if let Some(error) = &error {
+                log::error!("settings: {name}: {error}");
+            }
+            error.is_none()
+        });
+        Self::deserialize(Value::Object(fields)).expect("every field is valid")
     }
 
     /// Renames a finished file into place, so that a crash cannot leave half of one behind.
@@ -185,6 +198,39 @@ mod tests {
     use tauri::utils::url::UrlPattern;
 
     use super::*;
+
+    const SETTINGS: &str = r#"{
+        "servers": [{ "id": "11111111-1111-4111-8111-111111111111", "name": "Office", "url": "http://localhost:3101" }],
+        "lastServerId": "11111111-1111-4111-8111-111111111111",
+        "hotkey": "CommandOrControl+Shift+K",
+        "closeAction": "quit",
+        "developerMode": true
+    }"#;
+
+    fn parsed(json: &str) -> Value {
+        serde_json::to_value(Config::parse(json.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn an_invalid_setting_falls_back_alone() {
+        let defaults = parsed("{}");
+        let valid = parsed(SETTINGS);
+        for (name, invalid) in [
+            ("servers", json!([{ "id": "1", "name": "Office", "url": "http://localhost:3101" }])),
+            ("lastServerId", json!("elsewhere")),
+            ("hotkey", json!("Space")),
+            ("closeAction", json!("explode")),
+            ("developerMode", Value::Null),
+        ] {
+            let mut settings: Value = serde_json::from_str(SETTINGS).unwrap();
+            settings[name] = invalid;
+            let mut expected = valid.clone();
+            expected[name] = defaults[name].clone();
+            assert_eq!(parsed(&settings.to_string()), expected, "{name}");
+        }
+        assert_eq!(parsed("[]"), defaults);
+        assert_eq!(parsed(&SETTINGS[..100]), defaults);
+    }
 
     fn url(text: &str) -> Option<String> {
         ServerUrl::try_from(text.to_owned()).ok().map(|url| url.to_url().into())
