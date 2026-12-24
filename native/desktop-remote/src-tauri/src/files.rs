@@ -1,9 +1,18 @@
 //! Files and links that leave the app.
 
+#[cfg(target_os = "linux")]
+use std::{
+    env,
+    ffi::OsString,
+    os::unix::process::CommandExt,
+    process::{Command, Stdio},
+    thread,
+};
 use std::{
     error::Error,
+    ffi::OsStr,
     fs::{self, File},
-    io::Write,
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -13,8 +22,10 @@ use reqwest::{
     Response,
     header::{CONTENT_DISPOSITION, COOKIE},
 };
+#[cfg(target_os = "linux")]
+use tauri::utils::{config::BundleType, platform::bundle_type};
 use tauri::{AppHandle, Manager, Url, Webview, async_runtime, webview::DownloadEvent};
-use tauri_plugin_opener::{open_path, open_url, reveal_item_in_dir};
+use tauri_plugin_opener::reveal_item_in_dir;
 use uuid::Uuid;
 
 use crate::{
@@ -35,10 +46,61 @@ const OPENABLE: &[&str] = &[
 #[derive(Default)]
 pub struct Downloads(Mutex<Vec<(Url, PathBuf)>>);
 
+/// Opens a link, a file or a folder with the system's program for it.
+#[cfg(not(target_os = "linux"))]
+pub fn open(target: impl AsRef<OsStr>) -> io::Result<()> {
+    // For a path, `open_path` would only check first whether it exists.
+    tauri_plugin_opener::open_url(target.as_ref().to_string_lossy(), None::<&str>).map_err(io::Error::other)
+}
+
+/// Opens a link, a file or a folder with the system's program for it.
+#[cfg(target_os = "linux")]
+pub fn open(target: impl AsRef<OsStr>) -> io::Result<()> {
+    let mut command = Command::new("xdg-open");
+    command.arg(target.as_ref()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // Ending the app with Ctrl+C in a terminal should not end the browser as well.
+    command.process_group(0);
+    if bundle_type() == Some(BundleType::AppImage) {
+        command.env_clear().envs(outside_app_image(env::vars_os()));
+        // The folder so far is in the image.
+        command.current_dir(env::home_dir().unwrap_or_else(|| "/".into()));
+    }
+    let mut process = command.spawn()?;
+    // It can take as long as the program is open, and would stay as a zombie if nobody waited for it.
+    thread::spawn(move || process.wait());
+    Ok(())
+}
+
+/// What is left of the variables of an AppImage for programs outside of it. The others lead to libraries and settings
+/// in the image, with which such programs do not even start.
+#[cfg(target_os = "linux")]
+fn outside_app_image(
+    variables: impl Iterator<Item = (OsString, OsString)>,
+) -> impl Iterator<Item = (OsString, OsString)> {
+    // An app that has started itself again still has those of the image before.
+    let is_inside = |path: &PathBuf| {
+        let path = path.to_string_lossy();
+        path.contains("/.mount_") || path.contains("/appimage_extracted_")
+    };
+    variables.filter_map(move |(name, value)| {
+        // Programs made with Electron would take our file for their own because of `APPIMAGE`, and replace it.
+        if ["APPIMAGE", "ARGV0", "GTK_THEME", "OWD"].iter().any(|own| name == *own) {
+            return None;
+        }
+        if !env::split_paths(&value).any(|path| is_inside(&path)) {
+            return Some((name, value));
+        }
+        // Without a value of the user, there is an empty path at the end.
+        let paths = env::split_paths(&value).filter(|path| !is_inside(path) && !path.as_os_str().is_empty());
+        let value = env::join_paths(paths).expect("the paths come from such a list");
+        (!value.is_empty()).then_some((name, value))
+    })
+}
+
 pub fn open_external(url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
         // The error can contain the address: that of a storage server has a signature that grants access.
-        log_error("link", open_url(url, None::<&str>).map_err(|_| "could not open the browser"));
+        log_error("link", open(url.as_str()).map_err(|_| "could not open the browser"));
     }
 }
 
@@ -71,7 +133,7 @@ async fn fetch_and_open(view: &Webview, url: Url) -> Result<(), Box<dyn Error + 
     fs::write(format!("{}:Zone.Identifier", path.display()), "[ZoneTransfer]\r\nZoneId=3\r\n")?;
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
     if OPENABLE.contains(&extension.as_str()) {
-        open_path(path, None::<&str>)?;
+        open(path)?;
     } else {
         reveal_item_in_dir(path)?;
     }
@@ -170,6 +232,33 @@ mod tests {
         assert!(!is_attachment("/api/files/"));
         assert!(!is_attachment("/api/files/abc/def"));
         assert!(!is_attachment("/share/abc"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn other_programs_get_nothing_of_the_app_image() {
+        let left = |name: &str, value: &str| {
+            let variables = [(name.into(), value.into())].into_iter();
+            outside_app_image(variables).next().map(|(_, value)| value.into_string().unwrap())
+        };
+        let same = |name: &str, value: &str| assert_eq!(left(name, value).as_deref(), Some(value), "{name}");
+        same("HOME", "/home/me");
+        same("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus");
+        same("XDG_DATA_DIRS", "/usr/local/share::/usr/share:");
+        same("EMPTY", "");
+
+        let image = "/tmp/.mount_PikaChAbCdEf";
+        let path = format!("{image}/usr/bin/:{image}/bin/:/usr/local/bin:/usr/bin");
+        assert_eq!(left("PATH", &path).as_deref(), Some("/usr/local/bin:/usr/bin"));
+        let restarted = format!("{image}/usr/share:/var/tmp/.mount_PikaChOldOne/usr/share:/usr/share:");
+        assert_eq!(left("XDG_DATA_DIRS", &restarted).as_deref(), Some("/usr/share"));
+        assert_eq!(left("GST_PLUGIN_SYSTEM_PATH", &format!("{image}/usr/lib/gstreamer:")), None);
+        assert_eq!(left("PYTHONHOME", "/tmp/appimage_extracted_0123456789/usr/"), None);
+        for (name, value) in
+            [("APPIMAGE", "/home/me/Pika.AppImage"), ("ARGV0", "Pika"), ("GTK_THEME", "x"), ("OWD", "/")]
+        {
+            assert_eq!(left(name, value), None, "{name}");
+        }
     }
 
     #[test]
