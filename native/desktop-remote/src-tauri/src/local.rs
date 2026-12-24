@@ -39,7 +39,7 @@ const PORT_TIMEOUT: Duration = Duration::from_secs(10);
 const END_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// All that the server gets to know of the user's environment. Variables such as `DATABASE_URL`, `S3_BUCKET` or
-/// `NODE_OPTIONS` would change what it does. As in native/desktop/src/local-server.ts.
+/// `NODE_OPTIONS` would change what it does.
 const INHERITED: &[&str] = &["PATH", "HOME", "USERPROFILE", "TMP", "TEMP", "TMPDIR", "SystemRoot", "LANG", "TZ"];
 
 struct Server {

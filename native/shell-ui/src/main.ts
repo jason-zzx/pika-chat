@@ -10,17 +10,13 @@ import {
 } from "./nav-stack";
 import { mountServerMenu } from "./server-menu";
 import { normalizeServerUrl, sameMajorMinor } from "./servers";
-import { mountTitlebar } from "./titlebar";
 
 const host: PikaShell = window.pikaShell;
 document.documentElement.lang = navigator.language;
 
 const params = new URLSearchParams(location.search);
-const chrome = params.get("chrome");
 
-if (chrome === "titlebar") {
-  await mountTitlebar(host);
-} else if (chrome === "menu") {
+if (params.get("chrome") === "menu") {
   await mountServerMenu(host);
 } else {
   // Not awaited: WebKitGTK 2.50 to 2.52 hangs when a frame is removed while its module still awaits.
@@ -90,7 +86,7 @@ async function mountShellPages() {
   if (host.desktop) {
     const syncShellTheme = () => host.desktop?.setTheme(readShellTheme());
     syncShellTheme();
-    // Registered after the preload's own listener, so the `.dark` class is already updated here.
+    // Registered after the host's own listener, so the `.dark` class is already updated here.
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncShellTheme);
   }
 

@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// Opened with the system's program for them. Anything else, such as scripts and programs, which Windows would run, is
-/// shown in the file manager instead. As in native/desktop/src/main.ts.
+/// shown in the file manager instead.
 const OPENABLE: &[&str] = &[
     "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "mp3", "wav", "ogg", "oga", "m4a", "flac",
     "aac", "opus", "mp4", "webm", "mov", "mkv", "m4v", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "txt",
