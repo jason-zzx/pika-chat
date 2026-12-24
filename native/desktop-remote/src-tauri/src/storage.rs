@@ -1,7 +1,8 @@
-//! What the app has on the disk and can do without: what the engine caches of the pages, the log, and temporary files.
+//! What the app has on the disk: the data of the server on this computer, and what it can do without, which is what the
+//! engine caches of the pages, the logs, and temporary files.
 
 use std::{
-    fs::{self, Metadata},
+    fs::{self, File, Metadata},
     path::{Path, PathBuf},
 };
 
@@ -10,8 +11,9 @@ use tauri::AppHandle;
 use uuid::Uuid;
 
 use crate::{
-    files, logger,
-    shell::{CommandResult, on_main, state},
+    config::THIS_COMPUTER,
+    files, local, logger,
+    shell::{CommandResult, LOCAL, on_main, state},
     views,
 };
 
@@ -28,6 +30,9 @@ const CACHES: &[&str] = if cfg!(windows) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
+    /// Only the full app has the field at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_data_bytes: Option<u64>,
     web_cache_bytes: u64,
     logs_and_temp_bytes: u64,
 }
@@ -45,13 +50,19 @@ pub fn measure(app: &AppHandle) -> tauri::Result<Usage> {
     for server in servers(app) {
         web_cache_bytes += size(cached_files(&views::profile_dir(app, server)?));
     }
-    let logs_and_temp_bytes = size(files_in(&logger::dir(app)?)) + size(files_in(&files::downloads_dir(app)?));
-    Ok(Usage { web_cache_bytes, logs_and_temp_bytes })
+    let server_log = local::log_path(app)?;
+    let (mut logs, data) =
+        files_in(&local::dir(app)?).into_iter().partition::<Vec<_>, _>(|(path, _)| *path == server_log);
+    logs.extend(files_in(&logger::dir(app)?));
+    logs.extend(files_in(&files::downloads_dir(app)?));
+    Ok(Usage { local_data_bytes: LOCAL.then(|| size(data)), web_cache_bytes, logs_and_temp_bytes: size(logs) })
 }
 
 pub async fn clear(app: &AppHandle, category: Category) -> CommandResult {
     if let Category::LogsAndTemp = category {
         files::clean_up(app);
+        // The server goes on from the new end. There is no file before it has started for the first time.
+        let _ = local::log_path(app).map(|log| File::options().write(true).truncate(true).open(log));
         return logger::clear(app).map_err(|error| error.to_string());
     }
     for server in servers(app) {
@@ -65,7 +76,8 @@ pub async fn clear(app: &AppHandle, category: Category) -> CommandResult {
 }
 
 fn servers(app: &AppHandle) -> Vec<Uuid> {
-    state(app).config.servers.iter().map(|server| server.id).collect()
+    let servers = state(app).config.servers.iter().map(|server| server.id).collect::<Vec<_>>();
+    servers.into_iter().chain(LOCAL.then_some(THIS_COMPUTER)).collect()
 }
 
 /// Skips files that are in use, which Windows does not let go.

@@ -8,10 +8,10 @@ use tauri::{Manager, Webview, ipc::CapabilityBuilder};
 
 use crate::{
     config::{CloseAction, Server, THIS_COMPUTER},
-    connection,
+    connection, files,
     hotkey::{self, Hotkey},
-    logger,
-    shell::{self, Anchor, CommandResult, ServersPage},
+    local, logger,
+    shell::{self, Anchor, CommandResult, LOCAL, ServersPage},
     storage::{self, Category, Usage},
     theme::PageTheme,
     updates,
@@ -28,6 +28,7 @@ pub fn capability(server: &Server) -> CapabilityBuilder {
         .permission("allow-page-clear-storage")
         .permission("allow-page-clear-tracked-generations")
         .permission("allow-page-open-dev-tools")
+        .permission("allow-page-open-local-data-folder")
         .permission("allow-page-open-log")
         .permission("allow-page-open-oauth")
         .permission("allow-page-open-servers")
@@ -51,6 +52,7 @@ pub fn script(server: &Server, connected_since: u64) -> String {
         "platform": shell::PLATFORM,
         "serverName": server.name,
         "connectedSince": connected_since,
+        "isFullApp": LOCAL,
         "isLocal": server.id == THIS_COMPUTER,
     });
     format!("((__PIKA__) => {{ {} }})({argument});", include_str!("../../dist/remote-bridge.js"))
@@ -219,4 +221,9 @@ pub async fn page_open_dev_tools(webview: Webview) -> CommandResult {
 #[tauri::command]
 pub async fn page_open_log(webview: Webview) -> CommandResult {
     shell::from_page(webview, logger::reveal).await
+}
+
+#[tauri::command]
+pub async fn page_open_local_data_folder(webview: Webview) -> CommandResult {
+    shell::from_page(webview, |app| Ok(files::open(local::dir(app)?)?)).await
 }

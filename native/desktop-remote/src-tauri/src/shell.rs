@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     config::{self, Config, Server, ServerId, ServerUrl},
     connection::{self, Remote},
+    i18n::STRINGS,
     logger, menus,
     theme::{Appearance, Mode, Theme},
     toast,
@@ -95,6 +96,9 @@ pub struct Titlebar {
 struct MenuData<'a> {
     servers: &'a [Server],
     active_server_id: Option<ServerId>,
+    /// Only the full app has the field at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_name: Option<&'static str>,
     anchor: Anchor,
     theme: &'a Theme,
 }
@@ -134,6 +138,7 @@ impl Shell {
         Some(MenuData {
             servers: &self.config.servers,
             active_server_id: self.active_server_id().map(ServerId),
+            local_name: LOCAL.then_some(STRINGS.this_computer),
             anchor,
             theme: &self.server_theme,
         })
