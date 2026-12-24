@@ -23,7 +23,7 @@ const TRAY: &str = if LOCAL { "pika-chat" } else { "pika-chat-remote" };
 pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(TRAY).tooltip(APP_NAME).menu(&tray_menu(app)?);
     #[cfg(target_os = "macos")]
-    let builder = builder.icon_templated(include_image!("../../desktop/assets/trayTemplate@2x.png"));
+    let builder = builder.icon_templated(include_image!("icons/trayTemplate@2x.png"));
     // Elsewhere the menu belongs to the right button.
     #[cfg(not(target_os = "macos"))]
     let builder = builder

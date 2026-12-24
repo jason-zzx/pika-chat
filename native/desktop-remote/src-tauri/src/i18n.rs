@@ -24,7 +24,7 @@ pub struct Strings {
     pub approval_needed: &'static str,
     /// What the browser shows at the end.
     pub signed_in: String,
-    /// These take a version. As in the Electron version (native/desktop/src/i18n.ts).
+    /// These take a version.
     pub up_to_date: fn(&str) -> String,
     pub update_downloading: fn(&str) -> String,
     pub update_ready: fn(&str) -> String,
