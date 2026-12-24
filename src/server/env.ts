@@ -90,6 +90,7 @@ const envSchema = z.object({
   // single admin user and hidden multi-user/account management UI. Requires
   // LOCAL_ADMIN_PASSWORD — enforced in instrumentation.ts.
   LOCAL_MODE: emptyToUndefined(booleanFlag),
+  LOCAL_STDIN_SHUTDOWN: emptyToUndefined(booleanFlag),
   LOCAL_ADMIN_PASSWORD: emptyToUndefined(z.string().min(1).optional()),
 });
 
