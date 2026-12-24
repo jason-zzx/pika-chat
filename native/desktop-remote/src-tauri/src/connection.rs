@@ -290,7 +290,7 @@ pub fn report_theme(app: &AppHandle, theme: PageTheme) -> tauri::Result<()> {
     shell::uncover(app)
 }
 
-/// Zooms the server's pages in Electron's steps, and remembers it for the server.
+/// Zooms the server's pages by half a level, and remembers it for the server.
 pub fn zoom(app: &AppHandle, zoom: Zoom) -> tauri::Result<()> {
     let (view, factor) = {
         let mut shell = state(app);

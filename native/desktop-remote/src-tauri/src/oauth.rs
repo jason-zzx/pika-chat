@@ -1,5 +1,4 @@
 //! Lets a page sign in to an MCP server with the user's own browser, which then comes back to a port on this computer.
-//! The same as native/desktop/src/mcp-oauth.ts.
 
 use std::{io, net::Ipv4Addr, time::Duration};
 

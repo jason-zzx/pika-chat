@@ -118,7 +118,7 @@ pub struct Server {
     pub id: Uuid,
     pub name: String,
     pub url: ServerUrl,
-    /// In Electron's zoom levels: each one is a factor of 1.2.
+    /// In Chromium's zoom levels: each one is a factor of 1.2.
     #[serde(default)]
     pub zoom: f64,
 }

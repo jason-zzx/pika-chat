@@ -1,8 +1,6 @@
 packages:
   - shell-ui
-  - desktop
   - desktop-remote
   - mobile
 allowBuilds:
-  electron-winstaller: false
   esbuild: true

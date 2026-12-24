@@ -2,8 +2,6 @@
 /node_modules
 native/**/node_modules
 native/**/dist
-native/desktop/release
-native/desktop/server
 native/desktop-remote/src-tauri/pika-chat-server
 /.pnp
 .pnp.*
