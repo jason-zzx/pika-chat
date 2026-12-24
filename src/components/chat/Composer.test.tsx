@@ -221,7 +221,7 @@ describe("Composer", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps Enter-to-send in the Electron desktop shell and Enter-newline in the Android mobile shell", () => {
+  it("keeps Enter-to-send in the desktop shell and Enter-newline in the Android mobile shell", () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: true });
     window.pikaNative = {
       serverName: "Work",

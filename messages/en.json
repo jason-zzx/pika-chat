@@ -666,8 +666,6 @@
         "openFolder": "Open folder",
         "webCache": "Web & media cache",
         "webCacheDescription": "Cached pages and images; clearing preserves login sessions and servers.",
-        "updaterCache": "Updater cache",
-        "updaterCacheDescription": "Downloaded installer and update packages.",
         "logsAndTemp": "Logs & temporary files",
         "logsAndTempDescription": "Diagnostic logs and temporarily opened attachments.",
         "clearCache": "Clear cache",

@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 
 function canEnterSend(): boolean {
-  // Native bridges decide unambiguously: Electron desktop always allows
+  // Native bridges decide unambiguously: the desktop shell always allows
   // Enter-to-send; Android mobile always keeps Enter as newline.
   if (window.pikaNative) {
     return Boolean(window.pikaNative.desktop);

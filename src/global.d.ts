@@ -12,14 +12,12 @@ declare module "next-intl" {
 
 declare global {
   type DesktopCloseAction = "tray" | "quit";
-  type DesktopStorageCategory = "webCache" | "updaterCache" | "logsAndTemp";
+  type DesktopStorageCategory = "webCache" | "logsAndTemp";
 
   interface DesktopStorageUsage {
     /** Absent in shells without a local mode, as is `openLocalDataFolder`. */
     localDataBytes?: number;
     webCacheBytes: number;
-    /** Absent in shells that keep no update packages on the disk. */
-    updaterCacheBytes?: number;
     logsAndTempBytes: number;
   }
 
@@ -78,14 +76,15 @@ declare global {
     openServers(screen: "list" | "add"): void;
     /** Topic id of the temporary chat open in this page, or null. Optional: older shells lack it. */
     setTemporaryTopic?(topicId: string | null): void;
-    /** Whether this page is currently following a non-temporary generation stream. Optional: older shells lack it. */
+    /** Whether this page is currently following a non-temporary generation stream. Optional: only Android has it. */
     setGenerating?(active: boolean): void;
     /** The shell follows this turn on the server and posts its reply and approval notifications itself, so the page
      * sends none. Optional: shells without it rely on `notify`. */
     trackGeneration?(generationId: string): void;
     /** The account signed out or changed: forget every turn passed to `trackGeneration`. Goes with it. */
     clearTrackedGenerations?(): void;
-    /** Open the system share sheet for a link on this server. Optional: older shells and Windows/Linux lack it. */
+    /** Open the system share sheet for a link on this server. Optional: only Android has it, and desktop apps up to
+     * 1.3.0 on macOS. */
     shareLink?(input: { title: string; url: string }): void;
     /** Open the system share sheet for a generated file. Optional, same as `shareLink`. */
     shareFile?(file: PikaNativeFile): void;

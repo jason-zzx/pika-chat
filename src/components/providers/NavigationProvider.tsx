@@ -97,7 +97,7 @@ export function useAppNavigation(): AppNavigation {
 
 /**
  * Owns the web app's logical navigation stack and bridges it to
- * `window.pikaNative.navigation` when running inside the Electron/Android
+ * `window.pikaNative.navigation` when running inside the desktop/Android
  * shells. Mounted once in AppProviders (above both app and auth layouts).
  *
  * State lives in a ref rather than React state so stack transitions never

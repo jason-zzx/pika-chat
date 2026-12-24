@@ -666,8 +666,6 @@
         "openFolder": "打开目录",
         "webCache": "网页与媒体缓存",
         "webCacheDescription": "已缓存的页面与图片；清理不影响登录状态和服务器列表。",
-        "updaterCache": "更新安装包缓存",
-        "updaterCacheDescription": "已缓存的安装包与待安装更新。",
         "logsAndTemp": "日志与临时文件",
         "logsAndTempDescription": "诊断日志与临时打开的附件缓存。",
         "clearCache": "清理缓存",

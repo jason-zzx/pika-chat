@@ -21,13 +21,11 @@ function stubDesktop(overrides: Partial<PikaNativeDesktop> = {}): PikaNativeDesk
     getStorageUsage: vi.fn().mockResolvedValue({
       localDataBytes: 2048,
       webCacheBytes: 1048576,
-      updaterCacheBytes: 0,
       logsAndTempBytes: 512,
     }),
     clearStorage: vi.fn().mockResolvedValue({
       localDataBytes: 2048,
       webCacheBytes: 0,
-      updaterCacheBytes: 0,
       logsAndTempBytes: 512,
     }),
     openLocalDataFolder: vi.fn().mockResolvedValue(undefined),
@@ -82,14 +80,7 @@ describe("DesktopSettingsSection", () => {
     expect(screen.getByText("2.0 KB")).toBeInTheDocument();
     expect(screen.getByText("1.0 MB")).toBeInTheDocument();
 
-    const [clearWebCache, clearUpdaterCache] = screen.getAllByRole("button", {
-      name: "Clear cache",
-    });
-    if (!clearWebCache || !clearUpdaterCache) {
-      throw new Error("Expected Clear cache buttons");
-    }
-    expect(clearUpdaterCache).toBeDisabled();
-    fireEvent.click(clearWebCache);
+    fireEvent.click(screen.getByRole("button", { name: "Clear cache" }));
     await waitFor(() => {
       expect(desktop.clearStorage).toHaveBeenCalledWith("webCache");
       expect(screen.getByText("Cleared")).toBeInTheDocument();
@@ -139,7 +130,6 @@ describe("DesktopSettingsSection", () => {
     expect(screen.getByText("Web & media cache")).toBeInTheDocument();
     expect(screen.getByText("Logs & temporary files")).toBeInTheDocument();
     expect(screen.queryByText("Local mode data")).toBeNull();
-    expect(screen.queryByText("Updater cache")).toBeNull();
   });
 
   it("records a global shortcut, cancels on Escape, and reports registration errors", async () => {

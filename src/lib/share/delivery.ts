@@ -2,7 +2,7 @@ import { truncateForHost } from "@/lib/truncate-for-host";
 
 /** How exported files and share links leave the page. Inside a native shell
  * only the `pikaNative` bridge counts: Android WebView has no Web Share and
- * Electron cannot rely on it. */
+ * the desktop shell cannot rely on it. */
 
 async function toNativeFile(name: string, blob: Blob) {
   return { name, type: blob.type, data: await blob.arrayBuffer() };
