@@ -19,12 +19,17 @@
     "resources": ["pika-chat-server"],
     "linux": {
       "deb": {
+        "provides": ["pika-chat-desktop"],
+        "conflicts": ["pika-chat-desktop"],
+        "replaces": ["pika-chat-desktop"],
         "files": {
           "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": null,
           "/usr/share/applications/io.github.jasonzzx.pikachat.desktop": "linux/io.github.jasonzzx.pikachat.desktop"
         }
       },
       "rpm": {
+        "obsoletes": ["pika-chat-desktop"],
+        "postRemoveScript": "linux/rpm-postremove.sh",
         "files": {
           "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": null,
           "/usr/share/applications/io.github.jasonzzx.pikachat.desktop": "linux/io.github.jasonzzx.pikachat.desktop"
@@ -36,7 +41,8 @@
         "installerIcon": "icons/local/icon.ico",
         "uninstallerIcon": "icons/local/icon.ico",
         "sidebarImage": "icons/local/installerSidebar.bmp",
-        "headerImage": "icons/local/installerHeader.bmp"
+        "headerImage": "icons/local/installerHeader.bmp",
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   },
