@@ -291,8 +291,8 @@ All client exports start from `buildShareMessages(messages, { includeAttachments
   `saveFile` when present, else `<a download>`), `canShareLink` / `shareLink`,
   `canShareFile` / `shareFile`. Inside a native shell only `pikaNative` methods
   count (see `guides/native-shell.md`); `shareLink` passes the title through
-  `truncateForHost(title, 500)` first, because both hosts reject a longer title
-  and drop the whole share (topic titles have no length limit). In browsers `navigator.share` /
+  `truncateForHost(title, 500)` first, because the shells that have it reject a
+  longer title and drop the whole share (topic titles have no length limit). In browsers `navigator.share` /
   `navigator.canShare({ files })`. `AbortError` (sheet dismissed) is swallowed.
   `navigator.share` needs a fresh user activation, so file sharing is offered
   only from a dialog shown **after** generation (`ExportResultDialog`: image
