@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pika Chat
+Comment=Desktop app for Pika Chat
+Exec=pika-chat
+Icon=pika-chat
+StartupWMClass=pika-chat
+Categories=Network;Chat;

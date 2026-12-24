@@ -200,8 +200,8 @@ node native/desktop/scripts/build-server.mjs
 pnpm -C native -r typecheck && pnpm -C native -r test
 pnpm -C native/desktop start                          # 连接本地或远程服务器运行
 pnpm -C native/desktop dist --linux AppImage deb rpm  # 本地打包
-pnpm -C native/desktop-remote start                   # 运行 Pika Chat Remote
-pnpm -C native/desktop-remote dist                    # 打包 Pika Chat Remote
+pnpm -C native/desktop-remote start:remote            # 运行 Pika Chat Remote
+pnpm -C native/desktop-remote dist:remote             # 打包 Pika Chat Remote
 ```
 
 ---

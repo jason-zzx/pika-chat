@@ -13,11 +13,11 @@ use crate::{
     connection,
     i18n::STRINGS,
     logger,
-    shell::{self, APP_NAME, ServersPage, log_error, state},
+    shell::{self, APP_NAME, LOCAL, ServersPage, log_error, state},
     updates, window,
 };
 
-const TRAY: &str = "pika-chat-remote";
+const TRAY: &str = if LOCAL { "pika-chat" } else { "pika-chat-remote" };
 
 pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(TRAY).tooltip(APP_NAME).menu(&tray_menu(app)?);
@@ -26,7 +26,7 @@ pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     // Elsewhere the menu belongs to the right button.
     #[cfg(not(target_os = "macos"))]
     let builder = builder
-        .icon(include_image!("icons/tray.png"))
+        .icon(if LOCAL { include_image!("icons/local/tray.png") } else { include_image!("icons/tray.png") })
         // The name of the icon in the settings of KDE. macOS would show it in the menu bar.
         .title(APP_NAME)
         .show_menu_on_left_click(false)
@@ -66,7 +66,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::with_items(
         app,
         &[
-            &item("show-or-hide", if is_visible { STRINGS.hide } else { STRINGS.show })?,
+            &item("show-or-hide", if is_visible { &STRINGS.hide } else { &STRINGS.show })?,
             &PredefinedMenuItem::separator(app)?,
             &switch,
             &item("servers", STRINGS.servers)?,

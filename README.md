@@ -200,8 +200,8 @@ node native/desktop/scripts/build-server.mjs
 pnpm -C native -r typecheck && pnpm -C native -r test
 pnpm -C native/desktop start                          # run against local or remote servers
 pnpm -C native/desktop dist --linux AppImage deb rpm  # local package build
-pnpm -C native/desktop-remote start                   # run Pika Chat Remote
-pnpm -C native/desktop-remote dist                    # local package build of Pika Chat Remote
+pnpm -C native/desktop-remote start:remote            # run Pika Chat Remote
+pnpm -C native/desktop-remote dist:remote             # local package build of Pika Chat Remote
 ```
 
 ---
