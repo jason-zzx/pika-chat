@@ -10,6 +10,8 @@ pub struct Strings {
     /// What the desktop calls the global shortcut when it asks the user about it.
     #[cfg(target_os = "linux")]
     pub hotkey: String,
+    /// As in native/shell-ui.
+    pub this_computer: &'static str,
     pub switch_server: &'static str,
     pub servers: &'static str,
     pub check_for_updates: &'static str,
@@ -53,6 +55,7 @@ const EN: fn() -> Strings = || Strings {
     hide: format!("Hide {APP_NAME}"),
     #[cfg(target_os = "linux")]
     hotkey: format!("Show or hide {APP_NAME}"),
+    this_computer: "This computer",
     switch_server: "Switch server",
     servers: "Servers…",
     check_for_updates: "Check for Updates…",
@@ -90,6 +93,7 @@ const ZH_CN: fn() -> Strings = || Strings {
     hide: format!("隐藏 {APP_NAME}"),
     #[cfg(target_os = "linux")]
     hotkey: format!("显示或隐藏 {APP_NAME}"),
+    this_computer: "此电脑",
     switch_server: "切换服务器",
     servers: "服务器…",
     check_for_updates: "检查更新…",

@@ -53,7 +53,7 @@ pub fn open_attachment(view: Webview, url: Url) {
 
 async fn fetch_and_open(view: &Webview, url: Url) -> Result<(), Box<dyn Error + Send + Sync>> {
     let app = view.app_handle();
-    let mut request = http::client().get(url.clone());
+    let mut request = http::client(&url).get(url.clone());
     if let Some(cookie) = http::cookie_header(view, &url).await {
         request = request.header(COOKIE, cookie);
     }
