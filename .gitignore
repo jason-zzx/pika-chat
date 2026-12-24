@@ -2,7 +2,7 @@
 /node_modules
 native/**/node_modules
 native/**/dist
-native/desktop-remote/src-tauri/pika-chat-server
+native/desktop/src-tauri/pika-chat-server
 /.pnp
 .pnp.*
 .yarn/*
