@@ -151,11 +151,37 @@ jobs:
           echo "The cache is where src/storage.rs looks for it?"
           find ~/Library/WebKit/io.github.jasonzzx.pikachat.remote -name NetworkCache | grep WebsiteDataStore/00000000-0000-4000-8000-00000000000a/
 
+      - name: Operate the full app from its deb
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && matrix.app == 'full' && runner.os == 'Linux' }}
+        run: |
+          apt-get install -y --no-install-recommends ./src-tauri/target/release/bundle/deb/*.deb
+          HOME=$(mktemp -d) xvfb-run dbus-run-session node scripts/smoke-local.mjs pika-chat
+
+      - name: Operate the full app from its AppImage
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && matrix.app == 'full' && runner.os == 'Linux' }}
+        env:
+          # The container cannot mount it.
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: HOME=$(mktemp -d) xvfb-run dbus-run-session node scripts/smoke-local.mjs src-tauri/target/release/bundle/appimage/*.AppImage
+
+      - name: Install and operate the full app
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && matrix.app == 'full' && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item src-tauri/target/release/bundle/nsis/*.exe).FullName -ArgumentList '/S' -Wait
+          node scripts/smoke-local.mjs "$env:LOCALAPPDATA/Pika Chat/pika-chat.exe"
+
+      - name: Operate the full app from its disk image
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && matrix.app == 'full' && runner.os == 'macOS' }}
+        run: |
+          hdiutil attach src-tauri/target/release/bundle/dmg/*.dmg -mountpoint "$RUNNER_TEMP/image"
+          node scripts/smoke-local.mjs open "$RUNNER_TEMP/image/Pika Chat.app"
+
       - name: Upload what the app looked like
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && matrix.app == 'remote' && runner.os != 'Linux' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && runner.os != 'Linux' }}
         uses: actions/upload-artifact@v7
         with:
           # The release collects every artifact named desktop-*.
-          name: smoke-desktop-remote-${{ matrix.os }}
+          name: smoke-desktop-${{ matrix.app }}-${{ matrix.os }}
           retention-days: 14
           path: native/desktop-remote/smoke
