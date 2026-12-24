@@ -1,10 +1,22 @@
-use std::{fmt, fs, io, path::Path};
+use std::{
+    fmt, fs, io,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
-use tauri::Url;
+use tauri::{AppHandle, Manager, Url};
 use uuid::Uuid;
 
-use crate::{hotkey::Hotkey, theme::Appearance};
+use crate::{hotkey::Hotkey, shell::LOCAL, theme::Appearance};
+
+/// Where the settings are. The full app takes over the folder of the Electron version, chats and keys included, which a
+/// debug build must not touch.
+pub fn dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    if LOCAL {
+        return Ok(app.path().config_dir()?.join(if cfg!(debug_assertions) { "Pika Chat Dev" } else { "Pika Chat" }));
+    }
+    app.path().app_config_dir()
+}
 
 /// The address of a server, without a path: `https://chat.example.com`.
 #[derive(Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]

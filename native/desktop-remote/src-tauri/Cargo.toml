@@ -4,6 +4,10 @@ version = "0.0.0"
 edition = "2024"
 authors = ["jason-zzx <zxzhukke@gmail.com>"]
 
+[features]
+# Makes this the full app. Belongs together with tauri.local.conf.json, which turns it on.
+local = []
+
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 

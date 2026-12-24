@@ -53,7 +53,7 @@ async fn show_until_clicked(app: &AppHandle, toast: &Toast) -> Result<bool, Box<
     let connection = Connection::session().await?;
     let service = Proxy::new(&connection, name, "/org/freedesktop/Notifications", name).await?;
     let mut signals = service.receive_all_signals().await?;
-    let actions = ["default", crate::i18n::STRINGS.show];
+    let actions = ["default", &crate::i18n::STRINGS.show];
     // Where the desktop finds the icon.
     let hints = HashMap::from([("desktop-entry", Value::from(&app.config().identifier))]);
     let notification = (crate::shell::APP_NAME, 0_u32, "", &toast.title, toast.body, actions.as_slice(), hints, -1_i32);

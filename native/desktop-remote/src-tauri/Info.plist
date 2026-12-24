@@ -9,6 +9,6 @@
     <true/>
   </dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Pika Chat Remote connects to the servers you add, which can be on your local network.</string>
+  <string>Pika Chat connects to the servers you add, which can be on your local network.</string>
 </dict>
 </plist>

@@ -96,7 +96,7 @@ pub async fn replace(app: &AppHandle, hotkey: Option<Hotkey>) -> Result<bool, St
     Ok(is_bound)
 }
 
-/// Binds the shortcut from the settings. Someone else may have it already, such as the full version of this app.
+/// Binds the shortcut from the settings. Someone else may have it already, such as the other one of our two apps.
 async fn restore(app: &AppHandle) {
     let hotkey = state(app).config.hotkey.clone();
     match bind(app, hotkey).await {
@@ -178,7 +178,7 @@ mod portal {
         let presses = portal.receive_activated().await?;
         let trigger = hotkey.to_trigger();
         // The answer also belongs to this name, so that another key gets a new question.
-        let wanted = NewShortcut::new(hotkey.0, STRINGS.hotkey).preferred_trigger(trigger.as_str());
+        let wanted = NewShortcut::new(hotkey.0, STRINGS.hotkey.as_str()).preferred_trigger(trigger.as_str());
         let request = portal.bind_shortcuts(&session, &[wanted], None, Default::default()).await?;
         if let Err(error) = request.response() {
             let _ = session.close().await;

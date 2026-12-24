@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -C ../shell-ui build && node scripts/build.mjs",
-    "start": "pnpm build && tauri dev --no-dev-server",
-    "dist": "pnpm build && tauri build",
+    "start": "pnpm build && tauri dev --no-dev-server --config src-tauri/tauri.local.conf.json",
+    "start:remote": "pnpm build && tauri dev --no-dev-server",
+    "dist": "pnpm build && tauri build --config src-tauri/tauri.local.conf.json",
+    "dist:remote": "pnpm build && tauri build",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

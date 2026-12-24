@@ -2,12 +2,14 @@
 
 use std::sync::LazyLock;
 
+use crate::shell::APP_NAME;
+
 pub struct Strings {
-    pub show: &'static str,
-    pub hide: &'static str,
+    pub show: String,
+    pub hide: String,
     /// What the desktop calls the global shortcut when it asks the user about it.
     #[cfg(target_os = "linux")]
-    pub hotkey: &'static str,
+    pub hotkey: String,
     pub switch_server: &'static str,
     pub servers: &'static str,
     pub check_for_updates: &'static str,
@@ -19,8 +21,8 @@ pub struct Strings {
     pub reply_failed: &'static str,
     pub approval_needed: &'static str,
     /// What the browser shows at the end.
-    pub signed_in: &'static str,
-    /// These take a version. As in the full version (native/desktop/src/i18n.ts).
+    pub signed_in: String,
+    /// These take a version. As in the Electron version (native/desktop/src/i18n.ts).
     pub up_to_date: fn(&str) -> String,
     pub update_downloading: fn(&str) -> String,
     pub update_ready: fn(&str) -> String,
@@ -46,11 +48,11 @@ pub struct MenuBar {
     pub reset_zoom: &'static str,
 }
 
-const EN: Strings = Strings {
-    show: "Show Pika Chat Remote",
-    hide: "Hide Pika Chat Remote",
+const EN: fn() -> Strings = || Strings {
+    show: format!("Show {APP_NAME}"),
+    hide: format!("Hide {APP_NAME}"),
     #[cfg(target_os = "linux")]
-    hotkey: "Show or hide Pika Chat Remote",
+    hotkey: format!("Show or hide {APP_NAME}"),
     switch_server: "Switch server",
     servers: "Servers…",
     check_for_updates: "Check for Updates…",
@@ -60,8 +62,8 @@ const EN: Strings = Strings {
     reply_finished: "Reply finished",
     reply_failed: "Reply failed",
     approval_needed: "An MCP tool is waiting for your approval",
-    signed_in: "Return to Pika Chat Remote to see the authorization result. You can close this tab.",
-    up_to_date: |version| format!("Pika Chat Remote {version} is up to date."),
+    signed_in: format!("Return to {APP_NAME} to see the authorization result. You can close this tab."),
+    up_to_date: |version| format!("{APP_NAME} {version} is up to date."),
     update_downloading: |version| format!("Version {version} is available and is being downloaded."),
     update_ready: |version| format!("Version {version} is ready to install."),
     update_error: "The update could not be completed. You can download the latest version from the releases page.",
@@ -83,11 +85,11 @@ const EN: Strings = Strings {
     },
 };
 
-const ZH_CN: Strings = Strings {
-    show: "显示 Pika Chat Remote",
-    hide: "隐藏 Pika Chat Remote",
+const ZH_CN: fn() -> Strings = || Strings {
+    show: format!("显示 {APP_NAME}"),
+    hide: format!("隐藏 {APP_NAME}"),
     #[cfg(target_os = "linux")]
-    hotkey: "显示或隐藏 Pika Chat Remote",
+    hotkey: format!("显示或隐藏 {APP_NAME}"),
     switch_server: "切换服务器",
     servers: "服务器…",
     check_for_updates: "检查更新…",
@@ -97,8 +99,8 @@ const ZH_CN: Strings = Strings {
     reply_finished: "回复已完成",
     reply_failed: "回复失败",
     approval_needed: "有 MCP 工具等待你确认",
-    signed_in: "请返回 Pika Chat Remote 查看授权结果。你可以关闭此标签页。",
-    up_to_date: |version| format!("Pika Chat Remote {version} 已是最新版本。"),
+    signed_in: format!("请返回 {APP_NAME} 查看授权结果。你可以关闭此标签页。"),
+    up_to_date: |version| format!("{APP_NAME} {version} 已是最新版本。"),
     update_downloading: |version| format!("发现新版本 {version}，正在下载。"),
     update_ready: |version| format!("新版本 {version} 已准备好安装。"),
     update_error: "更新未能完成。你可以前往发布页面下载最新版本。",
@@ -122,5 +124,5 @@ const ZH_CN: Strings = Strings {
 
 pub static STRINGS: LazyLock<Strings> = LazyLock::new(|| {
     let is_chinese = sys_locale::get_locale().is_some_and(|locale| locale.to_lowercase().starts_with("zh"));
-    if is_chinese { ZH_CN } else { EN }
+    if is_chinese { ZH_CN() } else { EN() }
 });

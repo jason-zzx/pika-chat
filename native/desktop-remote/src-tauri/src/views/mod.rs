@@ -11,9 +11,7 @@ use tauri::{
 };
 use uuid::Uuid;
 
-#[cfg(not(target_os = "linux"))]
-use crate::shell::APP_NAME;
-use crate::{config::Server, files, oauth, page};
+use crate::{config::Server, files, oauth, page, shell::APP_NAME};
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
@@ -54,7 +52,7 @@ pub fn chrome(app: &AppHandle) -> tauri::Result<Webview> {
 }
 
 pub fn open_window(app: &AppHandle) -> tauri::Result<Window> {
-    let builder = WindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    let builder = WindowBuilder::from_config(app, &app.config().app.windows[0])?.title(APP_NAME);
     // macOS keeps its own title bar, without a background.
     #[cfg(not(target_os = "macos"))]
     let builder = builder.decorations(false);

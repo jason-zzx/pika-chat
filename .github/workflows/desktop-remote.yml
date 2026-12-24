@@ -60,7 +60,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          pnpm dist ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}
+          pnpm dist:remote ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}
           node scripts/release-assets.mjs rename src-tauri/target/release/bundle
 
       - name: Upload packages
