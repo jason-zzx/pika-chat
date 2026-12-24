@@ -23,7 +23,7 @@ These guides help you **ask the right questions before coding**.
 |-------|---------|-------------|
 | [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md) | Identify patterns and reduce duplication | When you notice repeated patterns |
 | [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md) | Think through data flow across layers | Features spanning multiple layers |
-| [Native Shell](./native-shell.md) | `pikaNative` bridge, health `version`, remote-only desktop app, `native/` isolation, release shape | Touching `native/`, `window.pikaNative`, `/api/health`, or desktop release CI |
+| [Native Shell](./native-shell.md) | `pikaNative` bridge, health `version`, the two desktop apps, local server, `native/` isolation, release shape | Touching `native/`, `window.pikaNative`, `/api/health`, or desktop release CI |
 
 ---
 

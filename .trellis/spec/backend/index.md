@@ -87,7 +87,7 @@ review blocker, not a style nit.
 | [Search](./search.md) | Keywords and quoted phrases, title matching, FTS5 candidates and exact verification, document boundaries, snippets and `?m=` navigation |
 | [Chat Share & Export](./chat-share.md) | `buildShareMessages` allowlist (single R2 definition for export + snapshot), group-key resolution, `shares` / `share_file_refs` + file holding in the referenced predicate, public routes `/s/[id]` + `/api/shares/[id]/files/[fileId]`, guest forced 7 d, owner-delete cascade, expired purge |
 | [Demo Mode](./demo-mode.md) | `DEMO_MODE` gating rule (process vs `actor.isGuest`), anonymous guests + IP cap, atomic daily counters, operator inheritance, 7-day guest purge |
-| [Local Mode](./local-mode.md) | Desktop `LOCAL_MODE`: `<userData>/local/pika-chat.db`, whitelisted child env, single-admin provisioning, `parentPort` shutdown, hidden Account/Users UI, Electron `better-sqlite3` build + smoke check |
+| [Local Mode](./local-mode.md) | Desktop `LOCAL_MODE`: `<userData>/local/pika-chat.db`, whitelisted child env, single-admin provisioning, shutdown when stdin closes, hidden Account/Users UI, `better-sqlite3` smoke check in the bundled Node |
 | [Logging Guidelines](./logging-guidelines.md) | Structured logs, levels, redaction |
 | [Quality Guidelines](./quality-guidelines.md) | Lint, types, tests, forbidden patterns |
 
