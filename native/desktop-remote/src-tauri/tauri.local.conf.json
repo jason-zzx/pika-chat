@@ -18,6 +18,9 @@
     ],
     "resources": ["pika-chat-server"],
     "linux": {
+      "appimage": {
+        "files": { "/usr/share/pika-chat-server": "pika-chat-server" }
+      },
       "deb": {
         "files": {
           "/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop": null,

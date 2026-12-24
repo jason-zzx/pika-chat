@@ -1,6 +1,7 @@
 //! The server on this computer: the web app with a Node of its own, which come with the full app.
 
 use std::{
+    env,
     error::Error,
     fs::{self, File, OpenOptions},
     io,
@@ -13,7 +14,11 @@ use std::{
 
 use reqwest::header::{COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, Url, Webview, async_runtime, webview::Cookie};
+use tauri::{
+    AppHandle, Manager, Url, Webview, async_runtime,
+    utils::{config::BundleType, platform::bundle_type},
+    webview::Cookie,
+};
 use tauri_plugin_opener::reveal_item_in_dir;
 use tokio::{sync::Mutex, time::sleep};
 
@@ -77,13 +82,18 @@ async fn launch(app: &AppHandle) -> Result<Server> {
     }
     let url: ServerUrl = format!("http://127.0.0.1:{port}").try_into()?;
 
-    let server = app.path().resource_dir()?.join("pika-chat-server");
+    let server = if bundle_type() == Some(BundleType::AppImage) {
+        // Not among the resources: the tool that makes the AppImage would change the programs there.
+        env::current_exe()?.with_file_name("../share/pika-chat-server")
+    } else {
+        app.path().resource_dir()?.join("pika-chat-server")
+    };
     let mut command = Command::new(server.join(if cfg!(windows) { "node.exe" } else { "node" }));
     command
         .arg("server.js")
         .current_dir(server)
         .env_clear()
-        .envs(INHERITED.iter().filter_map(|name| Some((name, std::env::var_os(name)?))))
+        .envs(INHERITED.iter().filter_map(|name| Some((name, env::var_os(name)?))))
         .env("NODE_ENV", "production")
         .env("HOSTNAME", "127.0.0.1")
         .env("PORT", port.to_string())
