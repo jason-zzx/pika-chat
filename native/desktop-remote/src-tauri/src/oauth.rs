@@ -6,7 +6,6 @@ use std::{io, net::Ipv4Addr, time::Duration};
 use httparse::{EMPTY_HEADER, Request, Status};
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, Url, Webview};
-use tauri_plugin_opener::open_url;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -17,6 +16,7 @@ use tokio::{
 };
 
 use crate::{
+    files,
     i18n::STRINGS,
     shell::{CommandResult, from_page, on_main, state},
     window,
@@ -99,7 +99,7 @@ pub async fn page_open_oauth(
     })
     .await?;
     let Some(SignIn::Prepared(listener)) = prepared else { return Ok(None) };
-    open_url(authorization_url.0, None::<&str>).map_err(|error| error.to_string())?;
+    files::open(authorization_url.0.as_str()).map_err(|error| error.to_string())?;
     let ticket = select! {
         ticket = timeout(TIMEOUT, wait_for_ticket(listener, request_id.0)) => {
             ticket.ok().transpose().map_err(|error| error.to_string())?
