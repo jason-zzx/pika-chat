@@ -18,6 +18,9 @@
     ],
     "resources": ["pika-chat-server"],
     "linux": {
+      "appimage": {
+        "files": { "/usr/share/pika-chat-server": "pika-chat-server" }
+      },
       "deb": {
         "provides": ["pika-chat-desktop"],
         "conflicts": ["pika-chat-desktop"],
