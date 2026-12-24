@@ -2,7 +2,7 @@
 
 原型的结论和数据见 `.trellis/tasks/archive/2026-12/12-22-native-tauri-expo-spike/research/phase1-tauri.md`。这里只记录原型没有覆盖的部分。
 
-试验环境：隔离的 GNOME 51 会话（独立的 D-Bus、HOME 和运行目录，不碰用户的桌面和密钥环），tauri 2.13.1（开启 `unstable`）、wry 0.58.2、tao 0.38.0，WebKitGTK 2.54.5。Windows 和 macOS 部分只读了源码和官方文档，没有实际运行。
+试验环境：隔离的 GNOME 51 会话（独立的 D-Bus、HOME 和运行目录，不碰用户的桌面和密钥环），tauri 2.13.1（开启 `unstable`）、wry 0.58.2、tao 0.38.0，WebKitGTK 2.54.5。Windows 和 macOS 部分当时只读了源码和官方文档，后来的实测结果写在 `design.md`。
 
 ## 试验一：多个网页视图叠放在一个窗口里
 
@@ -30,8 +30,6 @@
 2. **不要按窗口尺寸算布局**。这种窗口的 `inner_size()` 包含阴影（1100×797 的内容会得到 1152×849）。做法是把 Tauri 的视图容器整体放进 `gtk::Overlay` 作主层，只把外壳视图移出来作叠加层，由 `connect_get_child_position` 决定它的高度；改变高度后要调用 `queue_resize()`。服务器视图照常用 `add_child(...auto_resize())` 创建，切换服务器时不用搬动控件。
 3. **点击菜单外关闭后要主动把焦点还给服务器页**，否则键盘输入会丢失。
 
-没有验证：中文输入法、KDE、多显示器和不同缩放。
-
 ## 试验三：Wayland 全局快捷键
 
 Tauri 的快捷键库在 Linux 上只支持 X11。完整版在 Wayland 上靠系统的 GlobalShortcuts 接口（`native/desktop/src/main.ts:147`），用 Rust 的 `ashpd` 0.14.3（开启 `global_shortcuts`）实测同一个接口：
@@ -46,12 +44,11 @@ Tauri 的快捷键库在 Linux 上只支持 X11。完整版在 Wayland 上靠系
 
 所以安装包必须包含 `/usr/share/applications/io.github.jasonzzx.pikachat.remote.desktop`，程序启动时先用 `ashpd::register_host_app` 登记。Tauri 的打包工具按产品名命名这个文件（`Pika Chat Remote.desktop`），没有改名选项。
 
-## Windows（未运行，来自源码和文档）
+## Windows（来自源码和文档）
 
 - wry 0.58.2 创建视图时已开启 `IsNonClientRegionSupportEnabled`（`src/webview2/mod.rs:713`），现有标题栏样式里的 `app-region: drag` 可以直接得到系统的拖动、双击最大化和右键窗口菜单：https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings9
 - 新建的子视图会排到最上层（`mod.rs:317`），`set_bounds` 不改变层级。所以每次新建服务器视图后，要把外壳视图提回最上层。
-- Tauri 只给填满窗口的主视图加边缘缩放（`tauri-runtime-wry-2.14.0/src/lib.rs:5035`），子视图没有。Windows 上在添加子视图后再调用一次 `set_decorations(false)` 会重新附加（`lib.rs:3605`），是否有效待验证。
-- 透明视图能否透出下面的另一个 WebView2，没有找到资料，必须实测。
+- Tauri 只给填满窗口的主视图加边缘缩放（`tauri-runtime-wry-2.14.0/src/lib.rs:5035`），子视图没有。Windows 上在添加子视图后再调用一次 `set_decorations(false)` 会重新附加（`lib.rs:3605`）。
 
 自绘标题栏在 Tauri 上的已知问题（2026-12-23 仍为 open）：
 
@@ -60,7 +57,7 @@ Tauri 的快捷键库在 Linux 上只支持 X11。完整版在 Wayland 上靠系
 - Windows 没有贴靠布局：https://github.com/tauri-apps/tauri/issues/4531
 - Windows 10 缺少上边框：https://github.com/tauri-apps/tauri/issues/16304
 
-## macOS（未运行，来自源码和文档）
+## macOS（来自源码和文档）
 
 - **标题栏**：`WindowBuilder` 没有设置红黄绿按钮位置的方法，但 `WindowBuilder::from_config` 会读取窗口配置里的 `trafficLightPosition`、`titleBarStyle` 和 `hiddenTitle`（`tauri-runtime-wry-2.14.0/src/lib.rs:819`）。所以不必改用 `WebviewWindowBuilder`，窗口结构可以与 Linux 试验程序相同。
 - **透明视图**：wry 直接关闭网页背景（`wry-0.58.2/src/wkwebview/mod.rs:442`），不需要 `macos-private-api`；这个开关只影响窗口本身的透明。
@@ -96,30 +93,15 @@ Tauri 的快捷键库在 Linux 上只支持 X11。完整版在 Wayland 上靠系
 
 ## 审查后的补充核实
 
-另一份审查提出的问题逐条对照源码核实，事实都成立。版本同上，路径省略 crate 的公共前缀。
+计划经过两轮审查，提出的问题逐条对照源码核实，事实都成立，结论和主要依据已写进 `design.md`。这里只留设计里没有的依据，版本同上。
 
-| 问题 | 依据 | 结论 |
-|---|---|---|
-| 自带密钥的直连对话有没有服务端任务 | 网页从 `data-topic` 得到服务端任务 id（`src/lib/demo/transport.ts:66`），断开时标记中断（`src/server/ai/browser-channel.ts:38`），最终状态同样入库（`src/server/ai/generation-runner.ts:597`）；原型 `50bd337` 也会登记 | 有。通知不用区分模型来源 |
-| “加载完成”能否代表成功 | WebView2 的 `NavigationCompleted` 不看是否成功（`wry-0.58.2/src/webview2/mod.rs:774`）；WebKitGTK 在 `load-failed` 之后一定再发 `FINISHED`（WebKit 源码 `WebKitWebView.cpp` 的信号说明）；WKWebView 只在成功时触发；`about:blank` 都会触发 | 不能，改用网页的第一条主题消息 |
-| 按地址读取 Cookie | macOS 上比较 `cookie.domain() == url.domain()`（`wry-0.58.2/src/wkwebview/mod.rs:1315`），`url` 对 IP 地址返回 `None` | IP 地址的服务器永远取不到，改为取全部再按主机名筛选 |
-| Linux 上 profile 何时释放 | Tauri 有意保留到应用退出（`tauri-runtime-wry-2.14.0/src/lib.rs:2578`）；缓存与 Cookie 在同一目录（`wry-0.58.2/src/webkitgtk/web_context.rs`），实际目录里有 `WebKitCache`、`CacheStorage`、`storage` 等 | 打开过的不能直接删目录 |
-| 运行时授权能否撤销 | `add_capability` 只追加（`tauri-2.13.1/src/ipc/authority.rs:150`），没有删除接口；视图和窗口条件取“或”（`authority.rs:475`） | 每个来源只加一次，只写视图名 |
-| macOS 更新包重名 | 文件名是 `.app` 名加 `.tar.gz`，不带架构（`tauri-bundler` 的 `updater_bundle.rs`）；`release.yml:366` 合并产物；`build-and-push` 目前不等新任务（`release.yml:134`） | 上传前改名，并调整依赖 |
-| 改文件名是否影响验签 | 只校验内容和签名里的版本号（`tauri-plugin-updater-2.14.1/src/updater.rs:1893`） | 不影响 |
-| `URL.parse` | Safari 18 和 Chrome 126 起支持，`URL.canParse` 从 Safari 17 和 Chrome 120 起支持：https://github.com/mdn/browser-compat-data/blob/main/api/URL.json 。macOS 14 自带的是 Safari 17 | 改用 `URL.canParse` 加 `new URL` |
-| Wayland 全局快捷键 | GNOME 从 48.rc 开始提供：https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/raw/main/NEWS 。Ubuntu 22.04 和 Debian 12 的 GNOME 更旧 | 按系统能力提供 |
-| Wayland 窗口位置 | tao 标明不支持（`tao-0.38.0/src/window.rs:730`） | 只恢复大小和最大化状态 |
-| WebKitGTK 最低版本 | wry 链接了 `webkit_cookie_manager_get_all_cookies`（`wry-0.58.2/src/webkitgtk/mod.rs:1393`），这个接口从 2.42 才有 | 安装包声明最低 2.42 |
-
-第二轮审查的问题同样逐条核实，事实都成立：
-
-| 问题 | 依据 | 结论 |
-|---|---|---|
-| Linux 上 A → B → A 后的下载 | 上下文按数据目录复用（`tauri-runtime-wry-2.14.0/src/lib.rs:4495`）；下载处理挂在上下文上，不随视图移除（`wry-0.58.2/src/webkitgtk/web_context.rs:314`）；旧视图的处理函数先执行，找不到视图就返回 `false`（`tauri-2.13.1/src/webview/mod.rs:903`），wry 取消下载并终止信号，新的处理函数不会执行 | 按源码会失效，M2 实测 |
-| Cookie 匹配 | `cookie_store` 的 `matches` 检查域名、`Path`、`Secure` 和 `HttpOnly`（`cookie_store-0.22.1/src/cookie.rs:133`），`reqwest` 的 `cookies` 功能已经包含它。它不区分端口。`cookie` 库的 `domain()` 会去掉开头的点（`cookie-0.18.4/src/lib.rs:807`），分不出“仅限本主机”的 Cookie；服务器页不能跳到其他网站，实际不受影响 | 用它计算单次请求的 `Cookie` 头 |
-| 其他设备发起的任务 | `ChatView` 会主动继续服务端正在进行的任务（`src/components/chat/ChatView.tsx:828`），原型在 `resumeGeneration()` 里登记 | 打开过就算正在跟踪，需求改了措辞 |
-| 退出账号 | `signOutAndReset()` 和 `AccountProvider` 的 `discardAccountOwnedState()` 是仅有的两处身份变化边界 | 两处都清空登记 |
-| 取消连接 | 完整版在 `listServers`、`returnToServer` 和 `showShell` 里让连接编号失效（`native/desktop/src/main.ts:394`、`:420`、`:741`） | 新应用沿用，`shell-ui` 不用改 |
-| macOS 下载结果 | 完成回调的路径固定为 `None`（`wry-0.58.2/src/wkwebview/download.rs:98`） | 开始下载时记下路径 |
-| 手动触发发布流程 | `build-and-push` 只在标签上运行（`release.yml:135`），`create-release` 依赖它，手动触发时一起跳过 | 拆出 `release-assets` 任务 |
+- **加载失败也会触发完成事件**：WebKitGTK 在 `load-failed` 之后一定再发 `FINISHED`（WebKit 源码 `WebKitWebView.cpp` 的信号说明）；WKWebView 只在成功时触发；`about:blank` 都会触发。
+- **Linux 上打开过的 profile 不能直接删目录**：Tauri 有意保留到应用退出（`tauri-runtime-wry-2.14.0/src/lib.rs:2578`），实际目录里有 `WebKitCache`、`CacheStorage`、`storage` 等。
+- **Linux 上 A → B → A 后的下载**：网页上下文按数据目录复用（`tauri-runtime-wry-2.14.0/src/lib.rs:4495`）；旧视图的处理函数返回 `false` 后，wry 取消下载并终止信号，新的处理函数不会执行。
+- **Cookie 匹配**：`cookie_store` 的 `matches` 检查域名、`Path`、`Secure` 和 `HttpOnly`，不区分端口（`cookie_store-0.22.1/src/cookie.rs:133`）。`cookie` 库的 `domain()` 会去掉开头的点（`cookie-0.18.4/src/lib.rs:807`），分不出“仅限本主机”的 Cookie；服务器页不能跳到其他网站，实际不受影响。
+- **自带密钥的直连对话**：网页断开时由服务端标记中断（`src/server/ai/browser-channel.ts:38`）。
+- **身份变化**：`signOutAndReset()` 和 `AccountProvider` 的 `discardAccountOwnedState()` 是仅有的两处边界。
+- **改文件名不影响验签**：只校验内容和签名里的版本号（`tauri-plugin-updater-2.14.1/src/updater.rs:1893`）。macOS 更新包的文件名是 `.app` 名加 `.tar.gz`，不带架构（`tauri-bundler` 的 `updater_bundle.rs`）。
+- **`URL.parse`** 从 Safari 18 和 Chrome 126 起支持，`URL.canParse` 从 Safari 17 和 Chrome 120 起支持：https://github.com/mdn/browser-compat-data/blob/main/api/URL.json 。macOS 14 自带的是 Safari 17。
+- **Wayland**：GNOME 从 48.rc 开始提供全局快捷键接口：https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/raw/main/NEWS 。Ubuntu 22.04 和 Debian 12 的 GNOME 更旧。tao 标明不支持设置窗口位置（`tao-0.38.0/src/window.rs:730`）。
+- **WebKitGTK 最低 2.42**：wry 链接了 `webkit_cookie_manager_get_all_cookies`（`wry-0.58.2/src/webkitgtk/mod.rs:1393`），这个接口从 2.42 才有。
