@@ -113,9 +113,11 @@ jobs:
         working-directory: native/mobile/android
         run: ./gradlew assembleDebug
 
-  desktop-remote:
-    name: Desktop Remote
-    uses: ./.github/workflows/desktop-remote.yml
+  desktop:
+    name: Desktop
+    uses: ./.github/workflows/desktop.yml
+    with:
+      remote-only: ${{ github.event_name != 'workflow_dispatch' }}
 
   docker-smoke:
     name: Docker Build Smoke Test

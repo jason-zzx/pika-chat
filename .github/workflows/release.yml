@@ -202,88 +202,12 @@ jobs:
           docker buildx imagetools inspect "$first_tag"
 
   build-desktop:
-    name: Build Desktop App (${{ matrix.os }})
+    name: Build Desktop Apps
     needs: quality-gate
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            artifact: desktop-linux
-            args: --linux AppImage deb rpm --x64
-          - os: windows-latest
-            artifact: desktop-windows
-            args: --win zip --x64 && pnpm -C native/desktop dist --win nsis --x64
-          - os: macos-15-intel
-            artifact: desktop-macos-x64
-            args: --mac dmg --x64
-          - os: macos-latest
-            artifact: desktop-macos-arm64
-            args: --mac dmg --arm64
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: 'pnpm'
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            native/pnpm-lock.yaml
-
-      - name: Install rpm tooling
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
-
-      - name: Install root and native dependencies
-        # pwsh on Windows checks only the last command's exit code.
-        shell: bash
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm -C native install --frozen-lockfile
-
-      - name: Build local standalone server and verify Electron SQLite ABI
-        # pwsh on Windows checks only the last command's exit code.
-        shell: bash
-        # Next.js evaluates server modules during `next build` page-data collection;
-        # pass dummy values matching Dockerfile so CI builds succeed without secrets.
-        env:
-          DOCKER_BUILD: '1'
-          DATABASE_PATH: ':memory:'
-          CREDENTIAL_ENCRYPTION_SECRET: build-dummy-credential-encryption-secret-min32
-          BETTER_AUTH_SECRET: build-dummy-better-auth-secret-min-32-chars
-        run: |
-          pnpm build
-          node native/desktop/scripts/build-server.mjs
-
-      - name: Build and package desktop app
-        shell: bash
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm -C native/desktop dist ${{ matrix.args }}
-
-      - name: Upload desktop artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: |
-            native/desktop/release/*.exe
-            native/desktop/release/*.zip
-            native/desktop/release/*.dmg
-            native/desktop/release/*.AppImage
-            native/desktop/release/*.deb
-            native/desktop/release/*.rpm
-            native/desktop/release/*.blockmap
-            native/desktop/release/latest*.yml
-            !native/desktop/release/latest-mac.yml
-          if-no-files-found: error
+    uses: ./.github/workflows/desktop.yml
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   build-android:
     name: Build Android APK
@@ -344,17 +268,9 @@ jobs:
           path: android-assets/*.apk
           if-no-files-found: error
 
-  build-desktop-remote:
-    name: Build Remote-Only Desktop App
-    needs: quality-gate
-    uses: ./.github/workflows/desktop-remote.yml
-    secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-
   release-assets:
     name: Collect Release Assets
-    needs: [build-desktop, build-desktop-remote, build-android]
+    needs: [build-desktop, build-android]
     runs-on: ubuntu-latest
 
     steps:
@@ -379,7 +295,7 @@ jobs:
           name: android-apk
           path: artifacts/android-apk
 
-      - name: Merge artifacts and describe the updates of the remote-only app
+      - name: Merge artifacts and describe the updates of the desktop apps
         run: node native/desktop-remote/scripts/release-assets.mjs merge artifacts release-assets
 
       - name: Upload release assets
