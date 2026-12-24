@@ -296,15 +296,20 @@ pub fn zoom(app: &AppHandle, zoom: Zoom) -> tauri::Result<()> {
         let mut shell = state(app);
         let shell = &mut *shell;
         let Some(remote) = &shell.remote else { return Ok(()) };
-        let server = shell.config.servers.iter_mut().find(|server| server.id == remote.server_id);
-        let Some(server) = server else { return Ok(()) };
-        server.zoom = match zoom {
-            Zoom::In => (server.zoom + 0.5).min(8.5),
-            Zoom::Out => (server.zoom - 0.5).max(-7.5),
+        let id = remote.server_id;
+        let level = if id == THIS_COMPUTER {
+            Some(&mut shell.config.local_zoom)
+        } else {
+            shell.config.servers.iter_mut().find(|server| server.id == id).map(|server| &mut server.zoom)
+        };
+        let Some(level) = level else { return Ok(()) };
+        *level = match zoom {
+            Zoom::In => (*level + 0.5).min(8.5),
+            Zoom::Out => (*level - 0.5).max(-7.5),
             Zoom::Reset => 0.0,
         };
-        let factor = server.zoom_factor();
         shell.save()?;
+        let factor = shell.config.server(id).map_or(1.0, |server| server.zoom_factor());
         (remote.view.clone(), factor)
     };
     view.set_zoom(factor)

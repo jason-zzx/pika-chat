@@ -9,6 +9,8 @@ declare const __PIKA__: {
   platform: "win32" | "linux" | "darwin";
   serverName: string;
   connectedSince: number;
+  // Whether this is the full app, and whether the server is the one on this computer.
+  isFullApp: boolean;
   isLocal: boolean;
 };
 declare const __APP_VERSION__: string;
@@ -54,6 +56,7 @@ if (location.origin === __PIKA__.origin) {
         setHotkey: async (hotkey: string | null) => ({ ok: await invoke("page_set_hotkey", { hotkey }) }),
         getStorageUsage: () => invoke("page_storage_usage"),
         clearStorage: (category: string) => invoke("page_clear_storage", { category }),
+        openLocalDataFolder: __PIKA__.isFullApp ? () => invoke("page_open_local_data_folder") : undefined,
         checkForUpdates: () => invoke("page_check_for_updates"),
         openDevTools: () => invoke("page_open_dev_tools"),
         openDesktopLog: () => invoke("page_open_log"),

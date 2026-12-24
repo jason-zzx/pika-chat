@@ -57,6 +57,7 @@ fn main() {
             page::page_clear_storage,
             page::page_clear_tracked_generations,
             page::page_open_dev_tools,
+            page::page_open_local_data_folder,
             page::page_open_log,
             page::page_open_servers,
             page::page_set_close_action,

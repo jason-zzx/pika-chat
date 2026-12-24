@@ -65,14 +65,15 @@ pub fn start(app: &AppHandle) -> Task<'_, Result> {
 }
 
 async fn launch(app: &AppHandle) -> Result<Server> {
-    let folder = config::dir(app)?;
-    let files = folder.join("local/files");
+    let folder = dir(app)?;
+    let files = folder.join("files");
     fs::create_dir_all(&files)?;
     let log = log_path(app)?;
     File::create(&log)?;
     // With `append`, the server goes on from the new end when the log is cleared.
     let log = OpenOptions::new().append(true).open(log)?;
-    let Secrets { auth_secret, encryption_secret, admin_password } = secrets::load_or_create(&folder).await?;
+    let Secrets { auth_secret, encryption_secret, admin_password } =
+        secrets::load_or_create(&config::dir(app)?).await?;
     let last_port = state(app).config.local_port;
     let port = choose_port(last_port).await?;
     if last_port != Some(port) {
@@ -100,7 +101,7 @@ async fn launch(app: &AppHandle) -> Result<Server> {
         .env("APP_URL", url.to_string())
         .env("LOCAL_MODE", "1")
         .env("LOCAL_STDIN_SHUTDOWN", "1")
-        .env("DATABASE_PATH", folder.join("local/pika-chat.db"))
+        .env("DATABASE_PATH", folder.join("pika-chat.db"))
         .env("FILE_STORAGE_DIR", files)
         .env("BETTER_AUTH_SECRET", auth_secret)
         .env("CREDENTIAL_ENCRYPTION_SECRET", encryption_secret)
@@ -210,8 +211,13 @@ pub fn stop() -> Task<'static, ()> {
     })
 }
 
-fn log_path(app: &AppHandle) -> tauri::Result<PathBuf> {
-    Ok(config::dir(app)?.join("local/server.log"))
+/// Where the server keeps the chats and all other data.
+pub fn dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(config::dir(app)?.join("local"))
+}
+
+pub fn log_path(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(dir(app)?.join("server.log"))
 }
 
 /// Shows the server's log in the file manager.
