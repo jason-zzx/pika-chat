@@ -7,7 +7,7 @@ use serde_json::json;
 use tauri::{Manager, Webview, ipc::CapabilityBuilder};
 
 use crate::{
-    config::{CloseAction, Server},
+    config::{CloseAction, Server, THIS_COMPUTER},
     connection,
     hotkey::{self, Hotkey},
     logger,
@@ -51,6 +51,7 @@ pub fn script(server: &Server, connected_since: u64) -> String {
         "platform": shell::PLATFORM,
         "serverName": server.name,
         "connectedSince": connected_since,
+        "isLocal": server.id == THIS_COMPUTER,
     });
     format!("((__PIKA__) => {{ {} }})({argument});", include_str!("../../dist/remote-bridge.js"))
 }

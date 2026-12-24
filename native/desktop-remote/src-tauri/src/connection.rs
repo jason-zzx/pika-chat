@@ -17,11 +17,11 @@ use tokio::{sync::oneshot, time::timeout};
 use uuid::Uuid;
 
 use crate::{
-    config::{Server, ServerUrl},
-    http, menus,
+    config::{Server, ServerId, ServerUrl, THIS_COMPUTER},
+    http, local, menus,
     oauth::SignIn,
     page::{self, Zoom},
-    shell::{self, CommandResult, Screen, ServersPage, on_main, state},
+    shell::{self, CommandResult, LOCAL, Screen, ServersPage, on_main, state},
     theme::PageTheme,
     views::{self, Incident},
     watcher::Tracked,
@@ -30,6 +30,7 @@ use crate::{
 /// How long a server may take to show its page.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const THEME_COOKIE: &str = "pika_theme";
+const CONNECT_LOCAL: &str = "?connect=local";
 
 pub struct Remote {
     pub view: Webview,
@@ -60,25 +61,42 @@ pub fn crashed_again(last: &mut Option<Instant>) -> bool {
 
 /// Completes when the server's page has arrived. Fails when it does not, or when something else is wanted by then.
 #[tauri::command]
-pub async fn connect(app: AppHandle, id: Uuid) -> CommandResult {
+pub async fn connect(app: AppHandle, id: ServerId) -> CommandResult {
     let (attempt, previous) = on_main(&app, move |app| {
         let mut shell = state(app);
         shell.attempts += 1;
+        shell.connect_error = None;
         log::info!("attempt {} connects to {id}", shell.attempts);
         Ok((shell.attempts, shell.remote.take()))
     })
     .await?;
+    let Err(error) = open_page_of(&app, id.0, attempt, previous).await else { return Ok(()) };
+    let reason = error.clone();
+    on_main(&app, move |app| lose(app, attempt, reason)).await?;
+    Err(error)
+}
+
+async fn open_page_of(app: &AppHandle, id: Uuid, attempt: u32, previous: Option<Remote>) -> CommandResult {
     if let Some(remote) = previous {
-        leave(&app, remote).await?;
+        leave(app, remote).await?;
+    }
+    if LOCAL && id == THIS_COMPUTER {
+        local::start(app).await.map_err(|error| error.to_string())?;
     }
     #[cfg(windows)]
-    views::profile_released(&app, id).await.map_err(|error| error.to_string())?;
+    views::profile_released(app, id).await.map_err(|error| error.to_string())?;
     let (sender, arrival) = oneshot::channel();
-    let (view, url, theme) = on_main(&app, move |app| open(app, id, attempt, sender)).await?;
+    let (view, url, theme) = on_main(app, move |app| open(app, id, attempt, sender)).await?;
     let page = url.to_url();
-    let seeded = view.clone();
+    let (seeded, server) = (view.clone(), url.clone());
     async_runtime::spawn_blocking(move || seed_theme(&seeded, &url, theme)).await.map_err(|error| error.to_string())?;
-    on_main(&app, move |app| {
+    if LOCAL && id == THIS_COMPUTER {
+        // The other systems never send requests to this computer through a proxy.
+        #[cfg(target_os = "linux")]
+        views::spare_proxies(&view).await.map_err(|error| error.to_string())?;
+        local::sign_in(&view, &server).await.map_err(|error| error.to_string())?;
+    }
+    on_main(app, move |app| {
         let linked = {
             let mut shell = state(app);
             if shell.attempts != attempt {
@@ -89,11 +107,10 @@ pub async fn connect(app: AppHandle, id: Uuid) -> CommandResult {
         view.navigate(linked.unwrap_or(page))
     })
     .await?;
-    if let Ok(arrival) = timeout(CONNECT_TIMEOUT, arrival).await {
-        return arrival.map_err(|_| "gave up".into());
+    match timeout(CONNECT_TIMEOUT, arrival).await {
+        Ok(arrival) => arrival.map_err(|_| "gave up".into()),
+        Err(_) => Err("The page did not load in time.".into()),
     }
-    on_main(&app, move |app| lose(app, attempt)).await?;
-    Err("timed out".into())
 }
 
 fn open(
@@ -107,8 +124,8 @@ fn open(
         if shell.attempts != attempt {
             return Err(io::Error::other("gave up").into());
         }
-        let server = shell.config.server(id).cloned().ok_or_else(|| io::Error::other("unknown server"))?;
-        let connected_since = if shell.config.last_server_id == Some(id) {
+        let server = shell.config.server(id).ok_or_else(|| io::Error::other("unknown server"))?;
+        let connected_since = if shell.config.last_server_id == Some(ServerId(id)) {
             shell.config.connected_since
         } else {
             SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as u64)
@@ -192,17 +209,57 @@ pub fn on_incident(view: &Webview, incident: Incident) -> tauri::Result<()> {
         };
         (remote.attempt, matches!(incident, Incident::Crashed) && !crashed_again(&mut remote.crashed))
     };
-    if reloads { view.reload() } else { lose(app, attempt) }
+    if reloads {
+        return view.reload();
+    }
+    let reason = match incident {
+        Incident::Crashed => "The page keeps crashing.",
+        Incident::Unreachable => "The page did not load.",
+    };
+    lose(app, attempt, reason.into())
 }
 
-/// Gives up a server whose page does not load, or keeps crashing.
-fn lose(app: &AppHandle, attempt: u32) -> tauri::Result<()> {
+/// The page of our own server wants to go to its sign-in page, but only the shell can sign in there. So this connects
+/// once more, unless the shell has only just signed in, or shows something else.
+pub fn signed_out(app: &AppHandle) -> tauri::Result<()> {
+    let (attempt, connects) = {
+        let shell = state(app);
+        let Some(remote) = shell.remote.as_ref().filter(|remote| remote.server_id == THIS_COMPUTER) else {
+            return Ok(());
+        };
+        let page = match &shell.screen {
+            Screen::Page(page) => Some(page.as_str()),
+            _ => None,
+        };
+        // It is about to connect.
+        if remote.is_connected() && page == Some(CONNECT_LOCAL) {
+            return Ok(());
+        }
+        (remote.attempt, remote.is_connected() && page.is_none())
+    };
+    if connects {
+        log::info!("attempt {attempt} is no longer signed in");
+        return shell::show_page(app, CONNECT_LOCAL);
+    }
+    lose(app, attempt, "The local server does not keep you signed in.".into())
+}
+
+/// Gives up a server that cannot be reached, or whose page does not load or keeps crashing. When it is about to connect,
+/// `connect` then fails and comes here once more, but the first reason counts.
+fn lose(app: &AppHandle, attempt: u32, reason: String) -> tauri::Result<()> {
     let (remote, is_visible) = {
         let mut shell = state(app);
-        let Some(remote) = shell.remote.take_if(|remote| remote.attempt == attempt) else { return Ok(()) };
+        if shell.attempts != attempt {
+            return Ok(());
+        }
+        if shell.connect_error.is_none() {
+            log::warn!("attempt {attempt} has failed: {reason}");
+            shell.connect_error = Some(reason);
+        }
+        let Some(remote) = shell.remote.take() else { return Ok(()) };
         (remote, !matches!(shell.screen, Screen::Page(_)))
     };
-    let id = remote.server_id;
+    let id = ServerId(remote.server_id);
     let handle = app.clone();
     async_runtime::spawn(async move { shell::log_error("lost server", leave(&handle, remote).await) });
     // A shell page that waits for the connection shows the error itself, once `connect` has failed.
@@ -217,8 +274,11 @@ pub fn report_theme(app: &AppHandle, theme: PageTheme) -> tauri::Result<()> {
         let arrival = remote.arrival.take();
         let appearance = theme.appearance().filter(|appearance| *appearance != shell.config.appearance);
         shell.server_theme = theme.colors;
+        if arrival.is_some() {
+            log::info!("attempt {} is connected", remote.attempt);
+        }
         if arrival.is_some() || appearance.is_some() {
-            shell.config.last_server_id = Some(remote.server_id);
+            shell.config.last_server_id = Some(ServerId(remote.server_id));
             shell.config.connected_since = remote.connected_since;
             shell.config.appearance = appearance.unwrap_or_else(|| shell.config.appearance.clone());
             shell.save()?;
@@ -254,8 +314,8 @@ pub fn zoom(app: &AppHandle, zoom: Zoom) -> tauri::Result<()> {
 #[serde(rename_all = "camelCase")]
 pub struct ServerList {
     servers: Vec<Server>,
-    last_server_id: Option<Uuid>,
-    active_server_id: Option<Uuid>,
+    last_server_id: Option<ServerId>,
+    active_server_id: Option<ServerId>,
 }
 
 /// Also how the shell pages leave a connection attempt: every way back goes through here or `return_to_server`.
@@ -267,7 +327,7 @@ pub async fn list_servers(app: AppHandle) -> CommandResult<ServerList> {
         Ok(ServerList {
             servers: shell.config.servers.clone(),
             last_server_id: shell.config.last_server_id,
-            active_server_id: shell.active_server_id(),
+            active_server_id: shell.active_server_id().map(ServerId),
         })
     })
     .await
@@ -293,8 +353,8 @@ pub async fn save_server(app: AppHandle, id: Option<Uuid>, name: String, url: Se
         let server = server.clone();
         if let Some(outdated) = outdated {
             shell.config.removed_servers.push(outdated);
-            if shell.config.last_server_id == Some(outdated) {
-                shell.config.last_server_id = Some(server.id);
+            if shell.config.last_server_id == Some(ServerId(outdated)) {
+                shell.config.last_server_id = Some(ServerId(server.id));
             }
         }
         shell.save()?;
@@ -314,7 +374,7 @@ pub async fn remove_server(app: AppHandle, id: Uuid) -> CommandResult {
         {
             let mut shell = state(app);
             shell.config.servers.retain(|server| server.id != id);
-            shell.config.last_server_id.take_if(|last| *last == id);
+            shell.config.last_server_id.take_if(|last| last.0 == id);
             shell.config.removed_servers.push(id);
             shell.save()?;
         }
@@ -365,10 +425,10 @@ pub fn select(app: &AppHandle, id: Uuid) -> tauri::Result<()> {
     if state(app).active_server_id() == Some(id) {
         return shell::uncover(app);
     }
-    shell::show_page(app, format!("?connect={id}"))
+    shell::show_page(app, format!("?connect={}", ServerId(id)))
 }
 
 #[tauri::command]
-pub async fn select_server(app: AppHandle, id: Uuid) -> CommandResult {
-    on_main(&app, move |app| select(app, id)).await
+pub async fn select_server(app: AppHandle, id: ServerId) -> CommandResult {
+    on_main(&app, move |app| select(app, id.0)).await
 }

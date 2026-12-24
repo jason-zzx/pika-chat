@@ -11,7 +11,11 @@ use tauri::{
 };
 use uuid::Uuid;
 
-use crate::{config::Server, files, oauth, page, shell::APP_NAME};
+use crate::{
+    config::{Server, THIS_COMPUTER},
+    connection, files, oauth, page,
+    shell::{APP_NAME, LOCAL, log_error},
+};
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
@@ -66,6 +70,7 @@ pub fn add_chrome(window: &Window) -> tauri::Result<()> {
         .browser_accelerator_keys(false)
         .on_navigation(|target| target.scheme() == "tauri" || target.host_str() == Some("tauri.localhost"))
         .on_new_window(|_, _| NewWindowResponse::Deny)
+        .initialization_script(format!("window.pikaIsLocal = {LOCAL};"))
         .initialization_script_for_all_frames(include_str!("../../../dist/shell-frame.js"));
     platform::add_chrome(window, builder)?;
     #[cfg(not(target_os = "macos"))]
@@ -84,7 +89,7 @@ pub fn open_remote(
     // Tauri looks up the current view by this label.
     let label = format!("remote-{}", server.id);
     let (origin, opener, opener_label) = (server.url.clone(), app.clone(), label.clone());
-    let url = server.url.clone();
+    let (id, url, navigator) = (server.id, server.url.clone(), app.clone());
     let builder = WebviewBuilder::new(label, WebviewUrl::External("about:blank".parse().expect("url")))
         .background_color(background)
         .additional_browser_args(BROWSER_ARGS)
@@ -98,11 +103,19 @@ pub fn open_remote(
         .focused(false)
         .initialization_script(page::script(server, connected_since))
         .on_navigation(move |target| {
-            let stays = target.scheme() == "about" || url.is_origin_of(target);
-            if !stays {
-                files::open_external(target);
+            if target.scheme() == "about" {
+                return true;
             }
-            stays
+            if !url.is_origin_of(target) {
+                files::open_external(target);
+                return false;
+            }
+            let is_signed_out =
+                LOCAL && id == THIS_COMPUTER && matches!(target.path().split('/').nth(1), Some("sign-in" | "setup"));
+            if is_signed_out {
+                log_error("sign-in", connection::signed_out(&navigator));
+            }
+            !is_signed_out
         })
         // A sign-in belongs to the page that has asked for it.
         .on_page_load(|view, load| {
@@ -190,7 +203,7 @@ fn is_reachable(window: &Window, (x, y): (i32, i32), width: i32) -> tauri::Resul
 pub use platform::{focus, is_active, profile_released};
 
 #[cfg(target_os = "linux")]
-pub use platform::{ask, ask_where_to_save, hide, is_wayland, present};
+pub use platform::{ask, ask_where_to_save, hide, is_wayland, present, spare_proxies};
 
 #[cfg(not(target_os = "linux"))]
 pub fn is_wayland() -> bool {
