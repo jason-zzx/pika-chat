@@ -170,3 +170,48 @@
 
 - 用户离线备份更新签名的私钥和密码，正式发布前完成
 - 发布第二个版本时，验证从正式版本的应用内更新
+
+
+## Session 83: 桌面端完整版迁移到 Tauri
+<!-- trellis-session: v=2 fp=3cf5b7e13112b3c7 -->
+
+**Date**: 2026-12-24
+**Task**: 桌面端完整版迁移到 Tauri
+**Branch**: `dev-v1.4`
+
+### Summary
+
+把桌面端完整版从 Electron 换成 Tauri：一个工程打包出完整版和仅远程版，本地模式的服务由随包的 Node 24 运行，沿用旧版的数据目录、密钥和设置，Electron 工程已删除，两个应用都新增 AppImage。GitHub 上三个系统的自动检查和两次发布试跑全部通过，21 个发布文件的体积、签名和更新清单核对无误；用最终的安装包替换真实旧版，Windows（Wine）和 Linux（容器）各四种情况都通过。macOS 的应用内更新没有测过。dev-v1.4 已推送，没有发布任何东西。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2aea6eb` | docs(trellis): plan the full desktop app on Tauri |
+| `114d77c` | feat(local): let a plain Node shell stop the server by closing stdin |
+| `1bb0e7f` | build(desktop): bundle the local server together with Node |
+| `4737303` | feat(desktop): build two apps from the Tauri project |
+| `317bf3a` | fix(desktop): keep the other settings when one is invalid |
+| `e3c96ea` | feat(desktop): run the server on this computer in the full app |
+| `0b50539` | feat(desktop): offer both apps as AppImages |
+| `a52cf3f` | feat(desktop): show this computer in the menus and the settings |
+| `661b041` | fix(native): cancel a connection on the way back to the welcome page |
+| `59b85ca` | build(desktop): let the full app replace an installed Electron version |
+| `02e1609` | ci(release): release both Tauri apps instead of the Electron version |
+| `9d2df00` | ci(desktop): operate the full app on every system |
+| `14d1087` | build(desktop): delete the Electron project |
+| `03b76f6` | refactor(desktop): remove the leftovers of the Electron version from the web app |
+| `8368437` | build(desktop): rename the Tauri project to native/desktop |
+| `f93615b` | docs(spec): describe the desktop apps on Tauri |
+| `64df5b5` | docs: describe both desktop apps in the READMEs |
+| `991f3b6` | docs(trellis): record the acceptance of the full desktop app |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户离线备份更新签名的私钥和密码，正式发布前完成
+- v1.4.0 是否发布、何时发布由用户决定，更新日志到那时再提交
+- 发布 v1.4.0 之后的第一个版本时，验证从 1.4.0 的应用内更新，macOS 也要看
