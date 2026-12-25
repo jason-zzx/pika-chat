@@ -1,0 +1,3509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pika Chat Android (Expo) — 交互式 UI 设计原型</title>
+<style>
+/* ==========================================================================
+ * 1. Pika Chat 8 Theme Palettes (synced with src/app/theme-tokens.css)
+ *    + Material You Dynamic Seeds for "default" theme
+ * ========================================================================== */
+:root {
+  --font-sans: "Roboto", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
+  --ease-m3: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+
+  /* Stage backdrop (desktop presentation wrapper only) */
+  --stage-bg: #111315;
+  --stage-panel: #191c1f;
+  --stage-border: rgba(255, 255, 255, 0.08);
+  --stage-text: #eef0f2;
+  --stage-muted: #9aa2ab;
+}
+
+/* Material You Dynamic Presets (active when theme="default") */
+.phone[data-theme="default"][data-seed="sage"] {
+  --surface: #f7faf6;
+  --surface-low: #f0f5ef;
+  --surface-container: #eaeFE9;
+  --surface-high: #e3eae2;
+  --surface-highest: #dce4db;
+  --on-surface: #181d18;
+  --on-surface-var: #424941;
+  --primary: #35564a;
+  --on-primary: #ffffff;
+  --primary-container: #cde8dc;
+  --on-primary-container: #13362b;
+  --secondary-container: #d8e7de;
+  --on-secondary-container: #1c352a;
+  --outline-var: rgba(66, 73, 65, 0.22);
+  --destructive: #ba1a1a;
+  --destructive-container: #ffdad6;
+  --on-destructive-container: #410002;
+  --success: #2a7b4f;
+}
+.phone[data-theme="default"][data-seed="sage"].dark {
+  --surface: #111411;
+  --surface-low: #181c18;
+  --surface-container: #1d221d;
+  --surface-high: #262c26;
+  --surface-highest: #303730;
+  --on-surface: #e2e7e1;
+  --on-surface-var: #b8c2b7;
+  --primary: #9cd4bc;
+  --on-primary: #063829;
+  --primary-container: #1f4f3f;
+  --on-primary-container: #c5f0dc;
+  --secondary-container: #2e3d35;
+  --on-secondary-container: #d0e5d9;
+  --outline-var: rgba(184, 194, 183, 0.2);
+  --destructive: #ffb4ab;
+  --destructive-container: #690005;
+  --on-destructive-container: #ffdad6;
+  --success: #7bd6a2;
+}
+
+.phone[data-theme="default"][data-seed="sky"] {
+  --surface: #f7f9ff;
+  --surface-low: #eff4fd;
+  --surface-container: #e8effa;
+  --surface-high: #dfe8f6;
+  --surface-highest: #d7e2f2;
+  --on-surface: #171c24;
+  --on-surface-var: #424854;
+  --primary: #2d5da1;
+  --on-primary: #ffffff;
+  --primary-container: #d5e3ff;
+  --on-primary-container: #001c3b;
+  --secondary-container: #dae3f3;
+  --on-secondary-container: #1c2d42;
+  --outline-var: rgba(66, 72, 84, 0.22);
+  --destructive: #ba1a1a;
+  --destructive-container: #ffdad6;
+  --on-destructive-container: #410002;
+  --success: #2a7b4f;
+}
+.phone[data-theme="default"][data-seed="sky"].dark {
+  --surface: #101319;
+  --surface-low: #171b22;
+  --surface-container: #1c212a;
+  --surface-high: #252b36;
+  --surface-highest: #2f3643;
+  --on-surface: #e1e6f0;
+  --on-surface-var: #b8c0cf;
+  --primary: #a7c8ff;
+  --on-primary: #003063;
+  --primary-container: #154586;
+  --on-primary-container: #d5e3ff;
+  --secondary-container: #2d384b;
+  --on-secondary-container: #d6e2f7;
+  --outline-var: rgba(184, 192, 207, 0.2);
+  --destructive: #ffb4ab;
+  --destructive-container: #690005;
+  --on-destructive-container: #ffdad6;
+  --success: #7bd6a2;
+}
+
+.phone[data-theme="default"][data-seed="clay"] {
+  --surface: #fdf8f5;
+  --surface-low: #f7efe9;
+  --surface-container: #f1e7e0;
+  --surface-high: #eaded5;
+  --surface-highest: #e3d5ca;
+  --on-surface: #221a16;
+  --on-surface-var: #52443c;
+  --primary: #934b2a;
+  --on-primary: #ffffff;
+  --primary-container: #ffdbcc;
+  --on-primary-container: #361000;
+  --secondary-container: #f3dfd5;
+  --on-secondary-container: #3b261c;
+  --outline-var: rgba(82, 68, 60, 0.22);
+  --destructive: #ba1a1a;
+  --destructive-container: #ffdad6;
+  --on-destructive-container: #410002;
+  --success: #2a7b4f;
+}
+.phone[data-theme="default"][data-seed="clay"].dark {
+  --surface: #18120f;
+  --surface-low: #211a16;
+  --surface-container: #261e1a;
+  --surface-high: #302722;
+  --surface-highest: #3b312b;
+  --on-surface: #efe0d8;
+  --on-surface-var: #cbb8ae;
+  --primary: #ffb596;
+  --on-primary: #571f04;
+  --primary-container: #753415;
+  --on-primary-container: #ffdbcc;
+  --secondary-container: #453127;
+  --on-secondary-container: #f5dfd4;
+  --outline-var: rgba(203, 184, 174, 0.2);
+  --destructive: #ffb4ab;
+  --destructive-container: #690005;
+  --on-destructive-container: #ffdad6;
+  --success: #7bd6a2;
+}
+
+.phone[data-theme="default"][data-seed="iris"] {
+  --surface: #faf8ff;
+  --surface-low: #f3effc;
+  --surface-container: #ece7f7;
+  --surface-high: #e5dff2;
+  --surface-highest: #ddd6ec;
+  --on-surface: #1b1a23;
+  --on-surface-var: #484554;
+  --primary: #635197;
+  --on-primary: #ffffff;
+  --primary-container: #e8ddff;
+  --on-primary-container: #1f0c4f;
+  --secondary-container: #e4def2;
+  --on-secondary-container: #29233a;
+  --outline-var: rgba(72, 69, 84, 0.22);
+  --destructive: #ba1a1a;
+  --destructive-container: #ffdad6;
+  --on-destructive-container: #410002;
+  --success: #2a7b4f;
+}
+.phone[data-theme="default"][data-seed="iris"].dark {
+  --surface: #13121a;
+  --surface-low: #1b1923;
+  --surface-container: #201e29;
+  --surface-high: #2a2735;
+  --surface-highest: #343141;
+  --on-surface: #e6e2f0;
+  --on-surface-var: #bfb9ce;
+  --primary: #cebdff;
+  --on-primary: #342165;
+  --primary-container: #4b397d;
+  --on-primary-container: #e8ddff;
+  --secondary-container: #363047;
+  --on-secondary-container: #e4def2;
+  --outline-var: rgba(191, 185, 206, 0.2);
+  --destructive: #ffb4ab;
+  --destructive-container: #690005;
+  --on-destructive-container: #ffdad6;
+  --success: #7bd6a2;
+}
+
+/* 7 Pika Chat Presets (exact oklch values from src/app/theme-tokens.css) */
+.phone[data-theme="paper"] {
+  --surface: oklch(0.975 0.012 85);
+  --surface-low: oklch(0.99 0.008 88);
+  --surface-container: oklch(0.955 0.02 85);
+  --surface-high: oklch(0.94 0.026 85);
+  --surface-highest: oklch(0.92 0.032 85);
+  --on-surface: oklch(0.28 0.02 60);
+  --on-surface-var: oklch(0.5 0.02 65);
+  --primary: oklch(0.52 0.1 50);
+  --on-primary: oklch(0.98 0.008 85);
+  --primary-container: oklch(0.92 0.042 82);
+  --on-primary-container: oklch(0.32 0.04 52);
+  --secondary-container: oklch(0.935 0.028 85);
+  --on-secondary-container: oklch(0.35 0.025 60);
+  --outline-var: oklch(0.88 0.02 80);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.627 0.17 155);
+}
+.phone[data-theme="paper"].dark {
+  --surface: oklch(0.19 0.015 70);
+  --surface-low: oklch(0.235 0.013 72);
+  --surface-container: oklch(0.22 0.026 72);
+  --surface-high: oklch(0.28 0.03 70);
+  --surface-highest: oklch(0.32 0.034 70);
+  --on-surface: oklch(0.93 0.01 85);
+  --on-surface-var: oklch(0.7 0.02 75);
+  --primary: oklch(0.74 0.11 60);
+  --on-primary: oklch(0.21 0.02 60);
+  --primary-container: oklch(0.31 0.048 66);
+  --on-primary-container: oklch(0.93 0.02 80);
+  --secondary-container: oklch(0.28 0.036 70);
+  --on-secondary-container: oklch(0.92 0.01 80);
+  --outline-var: oklch(0.34 0.02 70);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.76 0.15 160);
+}
+
+.phone[data-theme="graphite"] {
+  --surface: oklch(0.982 0.004 250);
+  --surface-low: oklch(0.995 0.002 250);
+  --surface-container: oklch(0.965 0.012 250);
+  --surface-high: oklch(0.945 0.018 250);
+  --surface-highest: oklch(0.92 0.02 250);
+  --on-surface: oklch(0.21 0.01 260);
+  --on-surface-var: oklch(0.53 0.012 255);
+  --primary: oklch(0.4 0.06 262);
+  --on-primary: oklch(0.985 0.002 250);
+  --primary-container: oklch(0.925 0.026 255);
+  --on-primary-container: oklch(0.25 0.035 262);
+  --secondary-container: oklch(0.945 0.018 250);
+  --on-secondary-container: oklch(0.27 0.02 260);
+  --outline-var: oklch(0.89 0.01 250);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.627 0.17 155);
+}
+.phone[data-theme="graphite"].dark {
+  --surface: oklch(0.165 0.008 260);
+  --surface-low: oklch(0.205 0.009 260);
+  --surface-container: oklch(0.195 0.011 260);
+  --surface-high: oklch(0.25 0.014 260);
+  --surface-highest: oklch(0.295 0.016 260);
+  --on-surface: oklch(0.955 0.005 250);
+  --on-surface-var: oklch(0.7 0.012 255);
+  --primary: oklch(0.8 0.045 258);
+  --on-primary: oklch(0.2 0.012 260);
+  --primary-container: oklch(0.285 0.028 260);
+  --on-primary-container: oklch(0.94 0.01 255);
+  --secondary-container: oklch(0.255 0.016 260);
+  --on-secondary-container: oklch(0.955 0.005 250);
+  --outline-var: oklch(0.31 0.012 260);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.76 0.15 160);
+}
+
+.phone[data-theme="ocean"] {
+  --surface: oklch(0.984 0.008 240);
+  --surface-low: oklch(0.996 0.002 240);
+  --surface-container: oklch(0.962 0.02 242);
+  --surface-high: oklch(0.942 0.028 245);
+  --surface-highest: oklch(0.915 0.036 246);
+  --on-surface: oklch(0.23 0.025 250);
+  --on-surface-var: oklch(0.51 0.02 248);
+  --primary: oklch(0.55 0.16 255);
+  --on-primary: oklch(0.985 0.002 240);
+  --primary-container: oklch(0.92 0.045 248);
+  --on-primary-container: oklch(0.26 0.06 255);
+  --secondary-container: oklch(0.94 0.03 245);
+  --on-secondary-container: oklch(0.25 0.03 250);
+  --outline-var: oklch(0.88 0.026 245);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.627 0.17 155);
+}
+.phone[data-theme="ocean"].dark {
+  --surface: oklch(0.175 0.03 258);
+  --surface-low: oklch(0.215 0.032 258);
+  --surface-container: oklch(0.205 0.034 258);
+  --surface-high: oklch(0.26 0.042 256);
+  --surface-highest: oklch(0.31 0.048 256);
+  --on-surface: oklch(0.945 0.01 240);
+  --on-surface-var: oklch(0.71 0.02 245);
+  --primary: oklch(0.7 0.14 250);
+  --on-primary: oklch(0.18 0.03 258);
+  --primary-container: oklch(0.29 0.07 255);
+  --on-primary-container: oklch(0.92 0.025 245);
+  --secondary-container: oklch(0.26 0.048 256);
+  --on-secondary-container: oklch(0.94 0.01 240);
+  --outline-var: oklch(0.32 0.032 256);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.76 0.15 160);
+}
+
+.phone[data-theme="forest"] {
+  --surface: oklch(0.98 0.007 155);
+  --surface-low: oklch(0.994 0.003 155);
+  --surface-container: oklch(0.958 0.02 152);
+  --surface-high: oklch(0.94 0.03 155);
+  --surface-highest: oklch(0.915 0.038 156);
+  --on-surface: oklch(0.25 0.02 160);
+  --on-surface-var: oklch(0.5 0.018 152);
+  --primary: oklch(0.47 0.1 162);
+  --on-primary: oklch(0.98 0.005 150);
+  --primary-container: oklch(0.92 0.045 158);
+  --on-primary-container: oklch(0.26 0.045 162);
+  --secondary-container: oklch(0.938 0.034 155);
+  --on-secondary-container: oklch(0.3 0.025 160);
+  --outline-var: oklch(0.885 0.02 155);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.62 0.16 140);
+}
+.phone[data-theme="forest"].dark {
+  --surface: oklch(0.185 0.016 160);
+  --surface-low: oklch(0.225 0.015 160);
+  --surface-container: oklch(0.215 0.028 160);
+  --surface-high: oklch(0.265 0.035 158);
+  --surface-highest: oklch(0.315 0.042 158);
+  --on-surface: oklch(0.935 0.012 150);
+  --on-surface-var: oklch(0.7 0.018 152);
+  --primary: oklch(0.7 0.115 162);
+  --on-primary: oklch(0.19 0.02 160);
+  --primary-container: oklch(0.29 0.055 160);
+  --on-primary-container: oklch(0.92 0.025 155);
+  --secondary-container: oklch(0.265 0.04 158);
+  --on-secondary-container: oklch(0.93 0.012 150);
+  --outline-var: oklch(0.32 0.022 158);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.74 0.15 140);
+}
+
+.phone[data-theme="rose"] {
+  --surface: oklch(0.972 0.01 355);
+  --surface-low: oklch(0.99 0.006 355);
+  --surface-container: oklch(0.952 0.026 355);
+  --surface-high: oklch(0.934 0.035 355);
+  --surface-highest: oklch(0.908 0.045 355);
+  --on-surface: oklch(0.3 0.025 350);
+  --on-surface-var: oklch(0.5 0.02 350);
+  --primary: oklch(0.56 0.13 350);
+  --on-primary: oklch(0.985 0.005 355);
+  --primary-container: oklch(0.915 0.05 352);
+  --on-primary-container: oklch(0.3 0.05 350);
+  --secondary-container: oklch(0.93 0.038 355);
+  --on-secondary-container: oklch(0.35 0.03 350);
+  --outline-var: oklch(0.88 0.025 355);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.627 0.17 155);
+}
+.phone[data-theme="rose"].dark {
+  --surface: oklch(0.19 0.018 355);
+  --surface-low: oklch(0.23 0.015 355);
+  --surface-container: oklch(0.22 0.031 355);
+  --surface-high: oklch(0.27 0.04 352);
+  --surface-highest: oklch(0.32 0.046 352);
+  --on-surface: oklch(0.935 0.01 350);
+  --on-surface-var: oklch(0.7 0.015 350);
+  --primary: oklch(0.72 0.13 350);
+  --on-primary: oklch(0.21 0.02 350);
+  --primary-container: oklch(0.31 0.062 352);
+  --on-primary-container: oklch(0.93 0.025 352);
+  --secondary-container: oklch(0.27 0.045 352);
+  --on-secondary-container: oklch(0.93 0.01 350);
+  --outline-var: oklch(0.33 0.028 352);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.76 0.15 160);
+}
+
+.phone[data-theme="violet"] {
+  --surface: oklch(0.981 0.009 300);
+  --surface-low: oklch(0.995 0.003 300);
+  --surface-container: oklch(0.96 0.022 300);
+  --surface-high: oklch(0.942 0.03 300);
+  --surface-highest: oklch(0.918 0.038 300);
+  --on-surface: oklch(0.26 0.02 300);
+  --on-surface-var: oklch(0.51 0.015 300);
+  --primary: oklch(0.5 0.13 295);
+  --on-primary: oklch(0.985 0.004 300);
+  --primary-container: oklch(0.92 0.045 298);
+  --on-primary-container: oklch(0.28 0.055 296);
+  --secondary-container: oklch(0.942 0.03 300);
+  --on-secondary-container: oklch(0.3 0.025 300);
+  --outline-var: oklch(0.89 0.024 300);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.627 0.17 155);
+}
+.phone[data-theme="violet"].dark {
+  --surface: oklch(0.185 0.017 300);
+  --surface-low: oklch(0.225 0.015 300);
+  --surface-container: oklch(0.215 0.029 300);
+  --surface-high: oklch(0.265 0.037 300);
+  --surface-highest: oklch(0.315 0.045 300);
+  --on-surface: oklch(0.94 0.008 300);
+  --on-surface-var: oklch(0.7 0.012 300);
+  --primary: oklch(0.72 0.12 295);
+  --on-primary: oklch(0.2 0.02 300);
+  --primary-container: oklch(0.3 0.06 298);
+  --on-primary-container: oklch(0.93 0.025 298);
+  --secondary-container: oklch(0.265 0.042 300);
+  --on-secondary-container: oklch(0.935 0.008 300);
+  --outline-var: oklch(0.32 0.025 300);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.76 0.15 160);
+}
+
+.phone[data-theme="teal"] {
+  --surface: oklch(0.982 0.009 205);
+  --surface-low: oklch(0.995 0.003 205);
+  --surface-container: oklch(0.96 0.025 205);
+  --surface-high: oklch(0.94 0.038 205);
+  --surface-highest: oklch(0.915 0.046 205);
+  --on-surface: oklch(0.24 0.02 212);
+  --on-surface-var: oklch(0.5 0.02 208);
+  --primary: oklch(0.55 0.09 205);
+  --on-primary: oklch(0.985 0.005 205);
+  --primary-container: oklch(0.92 0.046 205);
+  --on-primary-container: oklch(0.26 0.04 208);
+  --secondary-container: oklch(0.94 0.042 205);
+  --on-secondary-container: oklch(0.29 0.025 210);
+  --outline-var: oklch(0.885 0.024 205);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-container: #fde2df;
+  --on-destructive-container: #5c1212;
+  --success: oklch(0.627 0.17 155);
+}
+.phone[data-theme="teal"].dark {
+  --surface: oklch(0.18 0.022 212);
+  --surface-low: oklch(0.22 0.024 212);
+  --surface-container: oklch(0.21 0.037 212);
+  --surface-high: oklch(0.265 0.044 210);
+  --surface-highest: oklch(0.315 0.05 210);
+  --on-surface: oklch(0.94 0.01 205);
+  --on-surface-var: oklch(0.7 0.02 208);
+  --primary: oklch(0.74 0.11 205);
+  --on-primary: oklch(0.19 0.02 212);
+  --primary-container: oklch(0.29 0.056 208);
+  --on-primary-container: oklch(0.93 0.025 205);
+  --secondary-container: oklch(0.265 0.045 210);
+  --on-secondary-container: oklch(0.935 0.01 205);
+  --outline-var: oklch(0.32 0.032 210);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-container: #5a1b19;
+  --on-destructive-container: #ffd8d4;
+  --success: oklch(0.76 0.15 160);
+}
+
+/* ==========================================================================
+ * 2. Desktop Stage Layout (Control Deck + Realistic Android Frame)
+ * ========================================================================== */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0;
+  font-family: var(--font-sans);
+  background: var(--stage-bg);
+  color: var(--stage-text);
+  min-height: 100vh;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+/* Left Control Deck */
+.deck {
+  width: 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.deck-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.deck-brand h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.deck-brand p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--stage-muted);
+}
+.deck-card {
+  background: var(--stage-panel);
+  border: 1px solid var(--stage-border);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deck-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--stage-muted);
+}
+.deck-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.deck-btn {
+  appearance: none;
+  border: 1px solid var(--stage-border);
+  background: rgba(255,255,255,0.03);
+  color: var(--stage-text);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 140ms, border-color 140ms, color 140ms;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.deck-btn:hover { background: rgba(255,255,255,0.08); }
+.deck-btn.active {
+  background: #35564a;
+  border-color: #5d8d7b;
+  color: #fff;
+}
+.seed-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.deck-hint {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--stage-muted);
+  margin: 0;
+}
+.deck-hint strong { color: var(--stage-text); font-weight: 500; }
+
+/* ==========================================================================
+ * 3. Android 16 Phone Bezel & Core App Shell
+ * ========================================================================== */
+.phone-bezel {
+  padding: 10px;
+  background: #08090a;
+  border-radius: 44px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.12);
+  flex-shrink: 0;
+}
+.phone {
+  position: relative;
+  width: 392px;
+  height: 844px;
+  border-radius: 34px;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--on-surface);
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  transition: background-color 220ms var(--ease-m3), color 220ms var(--ease-m3);
+}
+
+/* Status bar (Edge-to-Edge transparent overlay) */
+.status-bar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 36px;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  z-index: 90;
+  pointer-events: none;
+  color: var(--on-surface);
+}
+.camera-cutout {
+  position: absolute;
+  top: 10px; left: 50%;
+  transform: translateX(-50%);
+  width: 14px; height: 14px;
+  border-radius: 99px;
+  background: #08090a;
+}
+.status-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Gesture navigation indicator */
+.nav-pill-bar {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 95;
+  pointer-events: none;
+}
+.nav-pill {
+  width: 112px;
+  height: 4px;
+  border-radius: 99px;
+  background: currentColor;
+  opacity: 0.28;
+}
+
+/* ==========================================================================
+ * 4. Dual-Layer Sliding Architecture: Full-Screen Native Hub + Persistent Chat
+ * ========================================================================== */
+.app-root {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Layer 0: Full-Screen Native Workspace Hub */
+.hub-layer {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  padding-top: 36px;
+  transform: translateX(-20%);
+  opacity: 0.6;
+  transition: transform 280ms var(--ease-m3), opacity 280ms var(--ease-m3);
+  z-index: 10;
+}
+.phone.hub-open .hub-layer {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+/* Layer 1: Persistent Chat WebView (Primary Screen) */
+.chat-layer {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  transform: translateX(0);
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.16);
+  transition: transform 280ms var(--ease-m3), border-radius 280ms var(--ease-m3);
+  touch-action: pan-y;
+}
+.phone.hub-open .chat-layer {
+  transform: translateX(100%);
+  pointer-events: none;
+}
+.chat-layer.dragging,
+.hub-layer.dragging {
+  transition: none !important;
+}
+
+/* Push Stack Screens (Search, Settings, Sub-settings, Servers) */
+.stack-screen {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding-top: 36px;
+  padding-bottom: 20px;
+  transform: translateX(100%);
+  pointer-events: none;
+  transition: transform 260ms var(--ease-m3);
+}
+.stack-screen.open {
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+ * 5. Shared M3 Components (TopAppBar, IconButton, Cards, Pills, FAB, Sheets)
+ * ========================================================================== */
+.icon-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--on-surface);
+  width: 44px;
+  height: 44px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  transition: background-color 140ms var(--ease-out), transform 100ms;
+}
+.icon-btn:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.icon-btn:active { background: color-mix(in srgb, var(--on-surface) 14%, transparent); transform: scale(0.95); }
+.icon-btn.active {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.icon-btn svg { width: 22px; height: 22px; stroke-width: 1.85; }
+
+.topbar {
+  height: 60px;
+  padding: 0 8px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.topbar-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Server Pill in Hub Top Bar */
+.server-pill {
+  appearance: none;
+  border: none;
+  background: var(--surface-container);
+  color: var(--on-surface);
+  height: 40px;
+  padding: 0 12px 0 8px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 210px;
+  transition: background-color 140ms;
+}
+.server-pill:active { background: var(--surface-highest); }
+.server-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pika-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+/* Assistant Horizontal Rail */
+.assistant-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.assistant-rail::-webkit-scrollbar { display: none; }
+.assistant-chip {
+  appearance: none;
+  border: none;
+  background: var(--surface-container);
+  color: var(--on-surface);
+  height: 40px;
+  padding: 0 14px 0 10px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 160ms var(--ease-m3), color 160ms;
+}
+.assistant-chip.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-weight: 600;
+}
+.assistant-chip:active { filter: brightness(0.95); }
+.assistant-chip.icon-only {
+  padding: 0;
+  width: 40px;
+  justify-content: center;
+  background: var(--surface-low);
+  border: 1px solid var(--outline-var);
+}
+
+/* Hub Scrollable Body */
+.hub-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 16px 96px;
+  scrollbar-width: none;
+}
+.hub-scroll::-webkit-scrollbar { display: none; }
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--on-surface-var);
+}
+.section-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.section-action {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 99px;
+}
+
+.tonal-group {
+  background: var(--surface-low);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.topic-row {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 8px 6px 8px 16px;
+  gap: 10px;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 140ms;
+}
+.topic-row + .topic-row::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 16px; right: 16px;
+  height: 1px;
+  background: var(--outline-var);
+  opacity: 0.45;
+}
+.topic-row:active { background: var(--surface-high); }
+.topic-row.current {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.topic-row.current .topic-age { color: var(--on-primary-container); opacity: 0.72; }
+.topic-row.current .icon-btn { color: var(--on-primary-container); }
+
+.streaming-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--primary);
+  flex-shrink: 0;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.75); }
+}
+.topic-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 450;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topic-row.current .topic-title { font-weight: 600; }
+.topic-age {
+  font-size: 12px;
+  color: var(--on-surface-var);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.topic-more {
+  width: 38px;
+  height: 38px;
+  color: var(--on-surface-var);
+}
+
+/* Extended FAB */
+.hub-fab {
+  position: absolute;
+  right: 16px;
+  bottom: 94px;
+  height: 54px;
+  padding: 0 20px 0 16px;
+  border: none;
+  border-radius: 16px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.16);
+  z-index: 15;
+  transition: transform 140ms var(--ease-m3), box-shadow 140ms;
+}
+.hub-fab:active { transform: scale(0.96); }
+
+/* Hub Bottom Thumb Bar (Account left, Theme + Settings right) */
+.hub-bottom-bar {
+  height: 80px;
+  padding: 6px 12px 22px 14px;
+  background: var(--surface-container);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.account-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--on-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 99px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  min-width: 0;
+  transition: background-color 140ms;
+}
+.account-btn:hover { background: color-mix(in srgb, var(--on-surface) 7%, transparent); }
+.avatar-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 99px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.account-meta { min-width: 0; }
+.account-name { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.account-role { font-size: 11px; color: var(--on-surface-var); line-height: 1.25; }
+.hub-bottom-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ==========================================================================
+ * 6. Chat Screen (Embedded WebView Mode — Seamlessly Aligned Header)
+ * ========================================================================== */
+.chat-header {
+  padding-top: 36px;
+  background: var(--surface-container);
+  border-bottom: 1px solid color-mix(in srgb, var(--outline-var) 55%, transparent);
+  flex-shrink: 0;
+}
+.chat-header-inner {
+  height: 60px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.chat-title-wrap {
+  flex: 1;
+  min-width: 0;
+  padding-left: 2px;
+}
+.chat-title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-subtitle {
+  font-size: 12px;
+  color: var(--on-surface-var);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.temp-pill {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--on-surface);
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.temp-pill.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-weight: 600;
+}
+.temp-banner {
+  background: var(--surface-high);
+  color: var(--on-surface-var);
+  font-size: 12px;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--outline-var) 45%, transparent);
+}
+
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  scrollbar-width: none;
+}
+.chat-messages::-webkit-scrollbar { display: none; }
+
+/* Empty New Draft View */
+.chat-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  gap: 10px;
+}
+.chat-empty-emoji {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: var(--surface-container);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+.chat-empty h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.chat-empty p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--on-surface-var);
+  max-width: 260px;
+  line-height: 1.5;
+}
+.swipe-tip {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--on-surface-var);
+  background: var(--surface-low);
+  padding: 6px 12px;
+  border-radius: 99px;
+}
+
+/* Messages */
+.msg-user {
+  align-self: flex-end;
+  max-width: 84%;
+  background: var(--surface-high);
+  color: var(--on-surface);
+  padding: 11px 15px;
+  border-radius: 20px 20px 6px 20px;
+  font-size: var(--chat-font, 15px);
+  line-height: 1.55;
+}
+.msg-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--chat-font, 15px);
+  line-height: 1.62;
+}
+.msg-assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface-var);
+}
+.msg-code {
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--outline-var) 65%, transparent);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.msg-code-head {
+  background: var(--surface-container);
+  padding: 7px 12px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--on-surface-var);
+  display: flex;
+  justify-content: space-between;
+}
+.msg-code pre {
+  margin: 0;
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--on-surface);
+  touch-action: pan-x;
+}
+.msg-image-card {
+  width: 220px;
+  height: 146px;
+  border-radius: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--outline-var) 60%, transparent);
+}
+.msg-image-art {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #2d4c41 0%, #5b8170 48%, #d7b892 100%);
+  display: flex;
+  align-items: flex-end;
+  padding: 10px;
+}
+.msg-image-caption {
+  font-size: 11px;
+  color: rgba(255,255,255,0.92);
+  background: rgba(0,0,0,0.38);
+  backdrop-filter: blur(8px);
+  padding: 4px 9px;
+  border-radius: 99px;
+}
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: -4px;
+}
+.msg-action-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--on-surface-var);
+  width: 34px;
+  height: 34px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.msg-action-btn:hover { background: var(--surface-container); color: var(--on-surface); }
+.msg-action-btn svg { width: 16px; height: 16px; }
+.msg-highlight {
+  animation: flashHighlight 1.6s ease;
+}
+@keyframes flashHighlight {
+  0%, 30% { background: color-mix(in srgb, var(--primary-container) 70%, transparent); border-radius: 14px; }
+  100% { background: transparent; }
+}
+
+/* Composer */
+.composer-wrap {
+  padding: 6px 12px 24px;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.composer-box {
+  background: var(--surface-container);
+  border: 1px solid color-mix(in srgb, var(--outline-var) 65%, transparent);
+  border-radius: 24px;
+  padding: 10px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.composer-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--on-surface);
+  font-family: inherit;
+  font-size: var(--chat-font, 15px);
+  line-height: 1.45;
+  padding: 2px 6px;
+  min-height: 36px;
+  max-height: 96px;
+}
+.composer-input::placeholder { color: var(--on-surface-var); }
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.composer-tools::-webkit-scrollbar { display: none; }
+.tool-btn {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--outline-var) 70%, transparent);
+  background: transparent;
+  color: var(--on-surface);
+  height: 36px;
+  min-width: 36px;
+  padding: 0 9px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  transition: background-color 140ms, border-color 140ms;
+}
+.tool-btn svg { width: 17px; height: 17px; }
+.tool-btn.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: transparent;
+}
+.tool-btn .badge-dot {
+  position: absolute;
+  top: 5px; right: 5px;
+  width: 6px; height: 6px;
+  border-radius: 99px;
+  background: var(--primary);
+}
+.send-btn {
+  appearance: none;
+  border: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 99px;
+  background: var(--primary);
+  color: var(--on-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 100ms, opacity 140ms;
+}
+.send-btn:active { transform: scale(0.93); }
+.send-btn svg { width: 19px; height: 19px; }
+
+/* ==========================================================================
+ * 7. Native Settings, Search & Server Management Screens
+ * ========================================================================== */
+.screen-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 16px 28px;
+  scrollbar-width: none;
+}
+.screen-scroll::-webkit-scrollbar { display: none; }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 10px 16px;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 120ms;
+}
+.settings-row + .settings-row::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 54px; right: 16px;
+  height: 1px;
+  background: var(--outline-var);
+  opacity: 0.45;
+}
+.settings-row.no-icon + .settings-row.no-icon::before { left: 16px; }
+.settings-row:active { background: var(--surface-high); }
+.settings-row-icon {
+  width: 24px; height: 24px;
+  color: var(--on-surface-var);
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.settings-row-body { flex: 1; min-width: 0; }
+.settings-row-title { font-size: 15px; font-weight: 500; }
+.settings-row-desc { font-size: 12px; color: var(--on-surface-var); margin-top: 2px; line-height: 1.35; }
+.settings-row-val {
+  font-size: 13px;
+  color: var(--on-surface-var);
+  max-width: 118px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chevron { width: 18px; height: 18px; color: var(--on-surface-var); opacity: 0.65; flex-shrink: 0; }
+
+/* Segmented Button (M3) */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--surface-container);
+  border-radius: 99px;
+  padding: 4px;
+  gap: 4px;
+}
+.seg-opt {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--on-surface-var);
+  height: 38px;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms, color 160ms;
+}
+.seg-opt.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+/* 8 Theme Swatch Grid */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.preset-tile {
+  appearance: none;
+  border: 2px solid transparent;
+  background: var(--surface-container);
+  color: var(--on-surface);
+  border-radius: 16px;
+  padding: 8px 6px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 140ms, transform 100ms;
+}
+.preset-tile:active { transform: scale(0.96); }
+.preset-tile.active {
+  border-color: var(--primary);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.preset-swatch {
+  width: 44px;
+  height: 30px;
+  border-radius: 10px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(128,128,128,0.22);
+}
+.preset-swatch-dot {
+  position: absolute;
+  right: 5px; bottom: 5px;
+  width: 11px; height: 11px;
+  border-radius: 99px;
+}
+.preset-name { font-size: 12px; font-weight: 600; }
+.preset-sub { font-size: 10px; opacity: 0.72; margin-top: -4px; }
+
+/* M3 Switch */
+.m3-switch {
+  width: 48px;
+  height: 28px;
+  border-radius: 99px;
+  background: var(--surface-highest);
+  border: 2px solid color-mix(in srgb, var(--on-surface-var) 45%, transparent);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 180ms, border-color 180ms;
+}
+.m3-switch::after {
+  content: "";
+  position: absolute;
+  top: 4px; left: 4px;
+  width: 16px; height: 16px;
+  border-radius: 99px;
+  background: var(--on-surface-var);
+  transition: transform 180ms var(--ease-m3), width 180ms, height 180ms, top 180ms, background-color 180ms;
+}
+.m3-switch.on {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.m3-switch.on::after {
+  top: 2px;
+  width: 20px; height: 20px;
+  background: var(--on-primary);
+  transform: translateX(18px);
+}
+
+/* Search Bar */
+.search-topbar {
+  height: 60px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--outline-var) 50%, transparent);
+}
+.search-field {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--on-surface);
+  font-family: inherit;
+  font-size: 16px;
+}
+.search-field::placeholder { color: var(--on-surface-var); }
+.search-card {
+  background: var(--surface-low);
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.search-card:active { background: var(--surface-high); }
+.search-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--on-surface-var);
+  margin-bottom: 5px;
+}
+.search-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.search-card-snippet {
+  font-size: 13px;
+  color: var(--on-surface-var);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+mark {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+/* Buttons & Inputs */
+.m3-btn {
+  appearance: none;
+  border: none;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: filter 120ms, transform 100ms;
+}
+.m3-btn:active { transform: scale(0.97); }
+.m3-btn.filled { background: var(--primary); color: var(--on-primary); }
+.m3-btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+.m3-btn.outlined { background: transparent; color: var(--on-surface); border: 1px solid var(--outline-var); }
+.m3-btn.danger { background: var(--destructive-container); color: var(--on-destructive-container); }
+.m3-btn.sm { height: 34px; padding: 0 13px; font-size: 12px; }
+
+.m3-input {
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--outline-var);
+  background: var(--surface);
+  color: var(--on-surface);
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 15px;
+  outline: none;
+}
+.m3-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent); }
+.m3-textarea {
+  width: 100%;
+  min-height: 84px;
+  border-radius: 14px;
+  border: 1px solid var(--outline-var);
+  background: var(--surface);
+  color: var(--on-surface);
+  padding: 12px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+}
+
+/* ==========================================================================
+ * 8. Material 3 Modal Bottom Sheet & Fullscreen Image Lightbox
+ * ========================================================================== */
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.48);
+  z-index: 70;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms var(--ease-m3);
+}
+.sheet-scrim.open { opacity: 1; pointer-events: auto; }
+
+.sheet-container {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  max-height: 82%;
+  background: var(--surface-low);
+  color: var(--on-surface);
+  border-radius: 28px 28px 0 0;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 24px;
+  transform: translateY(105%);
+  transition: transform 260ms var(--ease-m3);
+  box-shadow: 0 -10px 36px rgba(0,0,0,0.24);
+}
+.sheet-container.open { transform: translateY(0); }
+
+.sheet-handle {
+  width: 34px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--on-surface-var);
+  opacity: 0.35;
+  margin: 12px auto 6px;
+  flex-shrink: 0;
+}
+.sheet-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 12px;
+  flex-shrink: 0;
+}
+.sheet-title {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 600;
+}
+.sheet-body {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 16px 8px;
+  scrollbar-width: none;
+  transition: height 220ms var(--ease-m3);
+}
+.sheet-body::-webkit-scrollbar { display: none; }
+@keyframes sheetSlideFwd {
+  from { opacity: 0; transform: translateX(26%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes sheetSlideBack {
+  from { opacity: 0; transform: translateX(-26%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.sheet-anim-fwd { animation: sheetSlideFwd 230ms var(--ease-m3); }
+.sheet-anim-back { animation: sheetSlideBack 210ms var(--ease-m3); }
+
+.sheet-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  cursor: pointer;
+  margin-bottom: 4px;
+  transition: background-color 120ms;
+}
+.sheet-option:hover { background: var(--surface-container); }
+.sheet-option.selected {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.sheet-option.danger { color: var(--destructive); }
+.sheet-option-body { flex: 1; min-width: 0; }
+.sheet-option-title { font-size: 15px; font-weight: 500; }
+.sheet-option-sub { font-size: 12px; opacity: 0.74; margin-top: 2px; }
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  margin-bottom: 2px;
+  transition: background-color 120ms;
+}
+.model-row:hover { background: var(--surface-container); }
+.model-row.selected {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.model-vendor-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-high);
+  color: var(--on-surface-var);
+  flex-shrink: 0;
+}
+.model-row.selected .model-vendor-icon {
+  background: color-mix(in srgb, var(--on-primary-container) 14%, transparent);
+  color: var(--on-primary-container);
+}
+.model-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 450;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-row.selected .model-name { font-weight: 600; }
+.model-cues {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--on-surface-var);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.model-row.selected .model-cues {
+  color: var(--on-primary-container);
+  opacity: 0.82;
+}
+.model-cues svg { width: 14px; height: 14px; stroke-width: 1.9; }
+
+/* FilterChip grid for ImageParams */
+.chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.filter-chip {
+  appearance: none;
+  border: 1px solid var(--outline-var);
+  background: transparent;
+  color: var(--on-surface);
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.filter-chip.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* Chat Map bubbles */
+.map-row { display: flex; margin-bottom: 8px; cursor: pointer; }
+.map-row.user { justify-content: flex-end; }
+.map-bubble {
+  max-width: 84%;
+  padding: 9px 13px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-row.user .map-bubble {
+  background: var(--surface-high);
+  color: var(--on-surface);
+  font-weight: 500;
+}
+.map-row.assistant .map-bubble {
+  background: var(--surface);
+  border: 1px solid var(--outline-var);
+  color: var(--on-surface);
+}
+
+/* Full-screen Native Image Viewer */
+.lightbox {
+  position: absolute;
+  inset: 0;
+  background: #0a0b0d;
+  color: #fff;
+  z-index: 88;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-m3);
+}
+.lightbox.open { opacity: 1; pointer-events: auto; }
+.lightbox-top {
+  padding: 42px 12px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.65), transparent);
+}
+.lightbox-canvas {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: hidden;
+}
+.lightbox-img {
+  width: 100%;
+  height: 260px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #2d4c41 0%, #5b8170 48%, #d7b892 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: transform 240ms var(--ease-m3);
+  cursor: zoom-in;
+}
+.lightbox-img.zoomed { transform: scale(1.75); cursor: zoom-out; }
+.lightbox-bottom {
+  padding: 12px 24px 34px;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.lightbox-pill {
+  appearance: none;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.12);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+/* Native Toast */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translate(-50%, 16px);
+  background: #23272b;
+  color: #f4f6f8;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 18px;
+  border-radius: 99px;
+  z-index: 98;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.32);
+  transition: opacity 180ms, transform 180ms var(--ease-m3);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Embedded WebView Settings Indicator Pill */
+.embed-demo-card {
+  background: var(--surface-low);
+  border-radius: 20px;
+  padding: 20px;
+  border: 1px dashed var(--outline-var);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.embed-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+@media (max-width: 820px) {
+  .stage { flex-direction: column; padding: 12px; gap: 16px; }
+  .deck { width: 100%; max-width: 412px; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <!-- ======================== OUTSIDE CONTROL DECK ======================== -->
+  <aside class="deck">
+    <div class="deck-brand">
+      <svg width="36" height="36" viewBox="0 0 32 32" fill="none" style="border-radius:10px;flex-shrink:0">
+        <rect width="32" height="32" fill="#35564A"/>
+        <g fill="#F6E4C8">
+          <circle cx="10.4" cy="8.2" r="5.15"/><circle cx="21.6" cy="8.2" r="5.15"/>
+          <rect x="4.6" y="10.4" width="22.8" height="14.6" rx="7.3"/>
+          <path d="M9.2 22.8C6.4 25.6 4.15 28.7 4.2 30.55c.02.55.62.88 1.1.62 1.95-1.05 3.85-2.7 5.55-4.35.5-.48.58-1.25.18-1.78L10.3 23.2c-.28-.38-.78-.4-1.1-.4z"/>
+        </g>
+        <circle cx="10.4" cy="7.55" r="2.35" fill="#C97B56"/><circle cx="21.6" cy="7.55" r="2.35" fill="#C97B56"/>
+        <circle cx="12.15" cy="16.6" r="1.55" fill="#35564A"/><circle cx="19.85" cy="16.6" r="1.55" fill="#35564A"/>
+      </svg>
+      <div>
+        <h1>Pika Chat · Expo UI 原型</h1>
+        <p>Android Material 3 柔和分层 · 交互验证</p>
+      </div>
+    </div>
+
+    <div class="deck-card">
+      <div class="deck-label">外观与主题（实时联动双端）</div>
+      <div class="deck-row" id="deckModeRow">
+        <button class="deck-btn active" data-mode="light">浅色</button>
+        <button class="deck-btn" data-mode="dark">深色</button>
+      </div>
+      <div class="deck-row" id="deckThemeRow">
+        <button class="deck-btn active" data-theme="default">默认 (动态取色)</button>
+        <button class="deck-btn" data-theme="paper">暖纸</button>
+        <button class="deck-btn" data-theme="graphite">石墨</button>
+        <button class="deck-btn" data-theme="ocean">深海</button>
+        <button class="deck-btn" data-theme="forest">森林</button>
+        <button class="deck-btn" data-theme="rose">玫瑰</button>
+        <button class="deck-btn" data-theme="violet">紫罗兰</button>
+        <button class="deck-btn" data-theme="teal">湖青</button>
+      </div>
+      <div id="deckSeedWrap">
+        <div class="deck-label" style="margin-bottom:6px">Material You 系统壁纸色（仅默认主题生效）</div>
+        <div class="deck-row" id="deckSeedRow">
+          <button class="deck-btn active" data-seed="sage"><span class="seed-dot" style="background:#35564a"></span>鼠尾草</button>
+          <button class="deck-btn" data-seed="sky"><span class="seed-dot" style="background:#2d5da1"></span>晴空蓝</button>
+          <button class="deck-btn" data-seed="clay"><span class="seed-dot" style="background:#934b2a"></span>暖陶土</button>
+          <button class="deck-btn" data-seed="iris"><span class="seed-dot" style="background:#635197"></span>暮紫</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="deck-card">
+      <div class="deck-label">快捷场景跳转</div>
+      <div class="deck-row">
+        <button class="deck-btn" onclick="jumpTo('new-chat')">冷启动·新对话</button>
+        <button class="deck-btn" onclick="jumpTo('active-chat')">活跃对话页</button>
+        <button class="deck-btn" onclick="jumpTo('image-chat')">生图模式对话</button>
+        <button class="deck-btn" onclick="jumpTo('hub')">全屏导航页</button>
+        <button class="deck-btn" onclick="jumpTo('search')">全局搜索</button>
+        <button class="deck-btn" onclick="jumpTo('settings')">设置中心</button>
+        <button class="deck-btn" onclick="jumpTo('servers')">服务器管理</button>
+      </div>
+    </div>
+
+    <div class="deck-card">
+      <div class="deck-label">模拟 Android 系统返回键</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="deck-btn active" style="flex:1;justify-content:center" onclick="simulateSystemBack()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          触发系统返回（Back）
+        </button>
+      </div>
+      <p class="deck-hint" id="backStackHint">当前返回路径：<strong>聊天页 → 退出回到桌面</strong></p>
+    </div>
+
+    <div class="deck-card">
+      <div class="deck-label">交互提示</div>
+      <p class="deck-hint">
+        • 在聊天正文<strong>向右拖动</strong>拉出全屏导航页；在导航页<strong>向左拖动</strong>跟手回到聊天页（自动避开代码块与顶部助手栏横滑）。<br/>
+        • 点输入框下方<strong>任意工具图标</strong>体验方案 C 全部原生 Material 3 弹层与下钻动画。<br/>
+        • 用上方<strong>系统返回按钮</strong>可逐步测试：细分设置 → 设置页 → 导航页 → 聊天页 → 退出桌面。
+      </p>
+    </div>
+  </aside>
+
+  <!-- ======================== ANDROID PHONE FRAME ======================== -->
+  <div class="phone-bezel">
+    <div class="phone" id="phone" data-theme="default" data-seed="sage">
+      <!-- Status Bar -->
+      <div class="status-bar">
+        <span>09:30</span>
+        <div class="camera-cutout"></div>
+        <div class="status-icons">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 18c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-4.95-2.12a7 7 0 0 1 9.9 0l-1.42 1.42a5 5 0 0 0-7.06 0l-1.42-1.42zm-2.83-2.83a11 11 0 0 1 15.56 0l-1.42 1.42a9 9 0 0 0-12.72 0l-1.42-1.42z"/></svg>
+          <svg width="18" height="12" viewBox="0 0 24 14" fill="none"><rect x="1" y="2" width="18" height="10" rx="2.5" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="4.5" width="12" height="5" rx="1" fill="currentColor"/><path d="M21 5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+
+      <div class="app-root">
+        <!-- ================================================================
+             LAYER 0: FULL-SCREEN NATIVE WORKSPACE HUB
+             ================================================================ -->
+        <section class="hub-layer" id="hubLayer" aria-label="导航工作区">
+          <!-- Top Bar: Server Switcher (left) + Search Icon + Back to Chat (right) -->
+          <div class="topbar">
+            <button class="server-pill" id="hubServerBtn" onclick="openSheet('servers')">
+              <span class="pika-badge">
+                <svg viewBox="0 0 32 32" fill="none"><rect width="32" height="32" fill="#35564A"/><g fill="#F6E4C8"><circle cx="10.4" cy="8.2" r="5.15"/><circle cx="21.6" cy="8.2" r="5.15"/><rect x="4.6" y="10.4" width="22.8" height="14.6" rx="7.3"/><path d="M9.2 22.8C6.4 25.6 4.15 28.7 4.2 30.55c.02.55.62.88 1.1.62 1.95-1.05 3.85-2.7 5.55-4.35.5-.48.58-1.25.18-1.78L10.3 23.2c-.28-.38-.78-.4-1.1-.4z"/></g><circle cx="10.4" cy="7.55" r="2.35" fill="#C97B56"/><circle cx="21.6" cy="7.55" r="2.35" fill="#C97B56"/><circle cx="12.15" cy="16.6" r="1.55" fill="#35564A"/><circle cx="19.85" cy="16.6" r="1.55" fill="#35564A"/></svg>
+              </span>
+              <span id="hubServerName">Home Lab</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.65;flex-shrink:0"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div style="flex:1"></div>
+            <button class="icon-btn" aria-label="全局搜索" onclick="openStack('searchScreen'); setTimeout(()=>document.getElementById('searchInput').focus(), 220)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.5-3.5"/></svg>
+            </button>
+            <button class="icon-btn" aria-label="返回当前对话" onclick="setHubOpen(false)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+
+          <!-- Horizontal Assistant Rail -->
+          <div class="assistant-rail" id="assistantRail"></div>
+
+          <!-- Scrollable Favorites + Topics -->
+          <div class="hub-scroll" id="hubScroll"></div>
+
+          <!-- Extended New Chat FAB -->
+          <button class="hub-fab" onclick="startNewChat()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>新对话</span>
+          </button>
+
+          <!-- Bottom Thumb Bar: Account (left) + Theme Quick Toggle + Settings (right) -->
+          <div class="hub-bottom-bar">
+            <button class="account-btn" onclick="openSheet('account')">
+              <span class="avatar-circle">Z</span>
+              <div class="account-meta">
+                <div class="account-name">zzx</div>
+                <div class="account-role">超级管理员 · 192.168.1.8:3000</div>
+              </div>
+            </button>
+            <div class="hub-bottom-actions">
+              <button class="icon-btn" id="hubThemeBtn" aria-label="切换深浅模式" onclick="toggleLightDark()"></button>
+              <button class="icon-btn" aria-label="设置" onclick="openStack('settingsScreen')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             LAYER 1: PRIMARY SCREEN — PERSISTENT CHAT WEBVIEW (EMBEDDED MODE)
+             ================================================================ -->
+        <main class="chat-layer" id="chatLayer">
+          <!-- WebView InsetHeader (Aligned to M3 TopAppBar spec) -->
+          <header class="chat-header">
+            <div class="chat-header-inner">
+              <button class="icon-btn" aria-label="打开导航页" onclick="setHubOpen(true)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M4 7h16M4 12h12M4 17h16"/></svg>
+              </button>
+              <div class="chat-title-wrap">
+                <div class="chat-title" id="chatTitle">默认助手</div>
+                <div class="chat-subtitle" id="chatSubtitle"></div>
+              </div>
+              <div id="chatHeaderActions" style="display:flex;align-items:center;gap:2px"></div>
+            </div>
+          </header>
+          <div class="temp-banner" id="tempBanner" style="display:none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke-dasharray="3 3"/></svg>
+            <span>临时对话不会保存到历史记录，也不会读写助手记忆。</span>
+          </div>
+
+          <div class="chat-messages" id="chatMessages"></div>
+
+          <!-- Composer (All Toolbar Pickers Trigger Native M3 Sheets — Plan C) -->
+          <div class="composer-wrap">
+            <div class="composer-box">
+              <textarea class="composer-input" id="composerInput" rows="1" placeholder="输入消息…（或右滑打开导航页）"></textarea>
+              <div class="composer-bar">
+                <div class="composer-tools" id="composerTools"></div>
+                <div style="display:flex;align-items:center;gap:4px">
+                  <button class="tool-btn" id="chatMapBtn" style="border:none;padding:0;width:36px" aria-label="对话大纲" onclick="openSheet('chatMap')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h12M3 18h15"/></svg>
+                  </button>
+                  <button class="send-btn" aria-label="发送" onclick="sendDemoMessage()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- ================================================================
+             STACK SCREENS: SEARCH / SETTINGS / SUB-SETTINGS / SERVERS
+             ================================================================ -->
+        <!-- Full-Screen Native Search -->
+        <section class="stack-screen" id="searchScreen">
+          <div class="search-topbar">
+            <button class="icon-btn" onclick="closeStack('searchScreen')" aria-label="返回">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <input class="search-field" id="searchInput" type="text" placeholder="搜索话题标题或消息内容…" oninput="renderSearch()" />
+            <button class="icon-btn" id="searchClearBtn" style="display:none" onclick="document.getElementById('searchInput').value=''; renderSearch()" aria-label="清空">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div class="screen-scroll" id="searchResults" style="padding-top:12px"></div>
+        </section>
+
+        <!-- Native Settings Center -->
+        <section class="stack-screen" id="settingsScreen">
+          <div class="topbar">
+            <button class="icon-btn" onclick="closeStack('settingsScreen')" aria-label="返回">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <div class="topbar-title">设置</div>
+          </div>
+          <div class="screen-scroll" id="settingsHomeBody"></div>
+        </section>
+
+        <!-- Sub-Settings Screen (Dynamic Native / Embedded WebView Container) -->
+        <section class="stack-screen" id="subSettingScreen" style="z-index:45">
+          <div class="topbar">
+            <button class="icon-btn" onclick="closeStack('subSettingScreen')" aria-label="返回">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <div class="topbar-title" id="subSettingTitle">通用</div>
+          </div>
+          <div class="screen-scroll" id="subSettingBody"></div>
+        </section>
+
+        <!-- Server Management Screen -->
+        <section class="stack-screen" id="serversScreen" style="z-index:46">
+          <div class="topbar">
+            <button class="icon-btn" onclick="closeStack('serversScreen')" aria-label="返回">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <div class="topbar-title">服务器管理</div>
+            <button class="m3-btn tonal sm" onclick="openSheet('addServer')">添加</button>
+          </div>
+          <div class="screen-scroll" id="serversScreenBody"></div>
+        </section>
+
+        <!-- ================================================================
+             M3 MODAL BOTTOM SHEET & FULLSCREEN IMAGE VIEWER & TOAST
+             ================================================================ -->
+        <div class="sheet-scrim" id="sheetScrim" onclick="closeSheet()"></div>
+        <div class="sheet-container" id="sheetContainer" role="dialog" aria-modal="true">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header" id="sheetHeader"></div>
+          <div class="sheet-body" id="sheetBody"></div>
+        </div>
+
+        <!-- Full-screen Native Image Lightbox -->
+        <div class="lightbox" id="lightbox">
+          <div class="lightbox-top">
+            <button class="icon-btn" style="color:#fff" onclick="closeLightbox()" aria-label="关闭">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:15px;font-weight:600">pika-architecture-sketch.png</div>
+              <div style="font-size:12px;opacity:0.7">1024 × 768 · 双击缩放 · 下滑关闭</div>
+            </div>
+          </div>
+          <div class="lightbox-canvas">
+            <div class="lightbox-img" id="lightboxImg" onclick="this.classList.toggle('zoomed')">
+              <span style="font-size:15px;font-weight:600;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,0.3)">Pika 原生全屏图片预览</span>
+              <span style="font-size:12px;color:rgba(255,255,255,0.85);margin-top:6px">点击图片模拟双指/双击缩放</span>
+            </div>
+          </div>
+          <div class="lightbox-bottom">
+            <button class="lightbox-pill" onclick="showToast('已保存到 相册/Pika Chat')">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              保存相册
+            </button>
+            <button class="lightbox-pill" onclick="showToast('已调起 Android 系统分享面板')">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
+              系统分享
+            </button>
+          </div>
+        </div>
+
+        <div class="toast" id="toast"></div>
+      </div>
+
+      <!-- Gesture Nav Indicator -->
+      <div class="nav-pill-bar"><div class="nav-pill"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+ * Prototype State & Realistic Pika Chat Data
+ * ========================================================================== */
+const PRESETS = [
+  { id: "default", name: "默认", sub: "系统取色", bg: "#e8efe9", accent: "#35564a" },
+  { id: "paper", name: "暖纸", sub: "", bg: "#f6efe3", accent: "#a36339" },
+  { id: "graphite", name: "石墨", sub: "", bg: "#eef0f4", accent: "#434f6e" },
+  { id: "ocean", name: "深海", sub: "", bg: "#eaf1fa", accent: "#2b6be6" },
+  { id: "forest", name: "森林", sub: "", bg: "#eaf3ed", accent: "#2d785b" },
+  { id: "rose", name: "玫瑰", sub: "", bg: "#f8eaee", accent: "#b7496b" },
+  { id: "violet", name: "紫罗兰", sub: "", bg: "#f0ecf8", accent: "#714db7" },
+  { id: "teal", name: "湖青", sub: "", bg: "#e7f4f5", accent: "#2d7f89" },
+];
+
+const MODELS = [
+  { id: "claude-sonnet-4", name: "claude-sonnet-4", provider: "Anthropic", vendor: "A", ctx: "200K", vision: true, reasoning: true, image: false },
+  { id: "claude-opus-4", name: "claude-opus-4", provider: "Anthropic", vendor: "A", ctx: "200K", vision: true, reasoning: true, image: false },
+  { id: "gpt-5", name: "gpt-5", provider: "OpenAI", vendor: "O", ctx: "400K", vision: true, reasoning: true, image: false },
+  { id: "gpt-4.1-mini", name: "gpt-4.1-mini", provider: "OpenAI", vendor: "O", ctx: "1M", vision: true, reasoning: false, image: false },
+  { id: "gpt-image-1", name: "gpt-image-1", provider: "OpenAI", vendor: "O", ctx: null, vision: true, reasoning: false, image: true },
+  { id: "gemini-2.5-pro", name: "gemini-2.5-pro", provider: "Google", vendor: "G", ctx: "1M", vision: true, reasoning: true, image: false },
+  { id: "gemini-2.5-flash", name: "gemini-2.5-flash", provider: "Google", vendor: "G", ctx: "1M", vision: true, reasoning: true, image: false },
+  { id: "deepseek-r1", name: "deepseek-r1", provider: "DeepSeek", vendor: "D", ctx: "128K", vision: false, reasoning: true, image: false },
+  { id: "deepseek-chat", name: "deepseek-chat", provider: "DeepSeek", vendor: "D", ctx: "128K", vision: false, reasoning: false, image: false },
+];
+
+const state = {
+  theme: "default",
+  seed: "sage",
+  dark: false,
+  modePref: "system",
+  locale: "zh-CN",
+  chatSize: 2, // 0..4
+  notifyEnabled: true,
+  hubOpen: false,
+  temporary: false,
+  activeServerId: "s1",
+  servers: [
+    { id: "s1", name: "Home Lab", url: "https://chat.homelab.local", version: "1.4.0" },
+    { id: "s2", name: "公司内网实例", url: "http://10.0.0.12:3000", version: "1.4.0" },
+    { id: "s3", name: "Cloud Demo", url: "https://demo.pikachat.app", version: "1.3.0" },
+  ],
+  activeAssistantId: "a1",
+  assistants: [
+    { id: "a1", emoji: "💬", name: "默认助手", prompt: "简洁、清晰地回答问题。", modelId: "claude-sonnet-4" },
+    { id: "a2", emoji: "💻", name: "代码顾问", prompt: "专注 TypeScript、Kotlin 与架构设计评审。", modelId: "gpt-5" },
+    { id: "a3", emoji: "✍️", name: "翻译润色", prompt: "自然流畅地进行中英双语翻译与校对。", modelId: "gemini-2.5-pro" },
+    { id: "a4", emoji: "🎨", name: "绘图工作室", prompt: "根据描述生成构图克制的视觉插图。", modelId: "gpt-image-1" },
+  ],
+  activeTopicId: null, // null = Cold-start New Chat!
+  topics: [
+    { id: "t1", assistantId: "a1", title: "Expo 迁移与原生 WebView 模块拆解", age: "2m", fav: true, streaming: true },
+    { id: "t2", assistantId: "a1", title: "OKLCH 色板映射到 Material 3 对比度检查", age: "3h", fav: true, streaming: false },
+    { id: "t3", assistantId: "a1", title: "Android 16 手势导航与非边缘侧滑", age: "昨天", fav: false, streaming: false },
+    { id: "t4", assistantId: "a1", title: "周末杭州徒步路线规划", age: "3天前", fav: false, streaming: false },
+    { id: "t5", assistantId: "a2", title: "WebViewCompat.setProfile 进程隔离注意项", age: "18m", fav: true, streaming: false },
+    { id: "t6", assistantId: "a2", title: "Drizzle SQLite 同步事务与 WAL 锁", age: "2天前", fav: false, streaming: false },
+    { id: "t7", assistantId: "a3", title: "v1.4.0 双语 Release Notes 润色", age: "5h", fav: false, streaming: false },
+    { id: "t8", assistantId: "a4", title: "森林鼠尾草色调 App 启动插画", age: "1天前", fav: true, streaming: false },
+  ],
+  pickedModelId: "claude-sonnet-4",
+  searchMode: "builtin", // off | builtin | tool
+  memoryOn: true,
+  knowledgeOn: true,
+  activeSkill: null,
+  mcpEnabled: { "github:search_issues": true, "github:get_pr": true, "notion:query_db": false },
+  reasoningEffort: "medium", // null | low | medium | high
+  imageParams: { size: "1024x1024", quality: "high", n: 1, customSize: "" },
+  modelPrefs: {
+    chat: "claude-sonnet-4",
+    title: "gemini-2.5-pro",
+    compression: null,
+    translation: "gemini-2.5-pro",
+  },
+  shares: [
+    { id: "sh1", title: "Expo 迁移与原生 WebView 模块拆解", count: 8, created: "2026-12-25", expires: "永不过期", visibility: "public" },
+    { id: "sh2", title: "Drizzle SQLite 同步事务与 WAL 锁", count: 12, created: "2026-12-22", expires: "7 天后过期", visibility: "instance" },
+  ],
+  messagesByTopic: {
+    t1: [
+      { id: "m1", role: "user", text: "Android 上从聊天正文非边缘处右滑打开全屏导航页，怎么避免和代码块横滑冲突？" },
+      { id: "m2", role: "assistant", text: "在自研 Kotlin WebView 模块里拦截触摸前，只需查询当前触摸区域是否还能向左横向滚动（`canScrollHorizontally(-1)`）：", code: `override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {\n  if (ev.x < edgeBackThresholdPx) return false // 留给系统返回\n  if (isHorizontalDrag(ev) && dx > 0 && !webView.canScrollHorizontally(-1)) {\n    return true // 平滑接管，拉出全屏原生导航页\n  }\n  return super.onInterceptTouchEvent(ev)\n}`, hasImage: true },
+      { id: "m3", role: "user", text: "这样体验很自然，默认主题下动态取色也可以同步到聊天页。" },
+      { id: "m4", role: "assistant", text: "是的：通过 `useMaterialColors()` 读取系统 M3 成对色彩并覆盖 `--background`、`--sidebar`、`--bubble`、`--primary` 等变量，就能保证深浅色对比度与原生页完全统一。" },
+    ],
+  },
+  sheetNav: "root", // for composite tools drilldown
+};
+
+const phone = document.getElementById("phone");
+
+/* ==========================================================================
+ * Theme & Mode Sync (Updates Native + Embedded Chat Simultaneously)
+ * ========================================================================== */
+function applyTheme() {
+  phone.dataset.theme = state.theme;
+  phone.dataset.seed = state.seed;
+  phone.classList.toggle("dark", state.dark);
+  const sizes = ["13px", "14px", "15px", "16.5px", "18px"];
+  phone.style.setProperty("--chat-font", sizes[state.chatSize]);
+
+  // Update desktop control deck active states
+  document.querySelectorAll("#deckModeRow .deck-btn").forEach(b => b.classList.toggle("active", (b.dataset.mode === "dark") === state.dark));
+  document.querySelectorAll("#deckThemeRow .deck-btn").forEach(b => b.classList.toggle("active", b.dataset.theme === state.theme));
+  document.querySelectorAll("#deckSeedRow .deck-btn").forEach(b => b.classList.toggle("active", b.dataset.seed === state.seed));
+  document.getElementById("deckSeedWrap").style.opacity = state.theme === "default" ? "1" : "0.4";
+
+  // Update Hub bottom theme icon
+  const themeBtn = document.getElementById("hubThemeBtn");
+  themeBtn.innerHTML = state.dark
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+}
+
+document.querySelectorAll("#deckModeRow .deck-btn").forEach(b => b.onclick = () => {
+  state.dark = b.dataset.mode === "dark";
+  state.modePref = state.dark ? "dark" : "light";
+  applyTheme();
+  refreshSettingsIfOpen();
+});
+document.querySelectorAll("#deckThemeRow .deck-btn").forEach(b => b.onclick = () => {
+  state.theme = b.dataset.theme;
+  applyTheme();
+  refreshSettingsIfOpen();
+});
+document.querySelectorAll("#deckSeedRow .deck-btn").forEach(b => b.onclick = () => {
+  state.theme = "default";
+  state.seed = b.dataset.seed;
+  applyTheme();
+  refreshSettingsIfOpen();
+});
+
+function toggleLightDark() {
+  state.dark = !state.dark;
+  state.modePref = state.dark ? "dark" : "light";
+  applyTheme();
+  showToast(state.dark ? "已切换深色外观" : "已切换浅色外观");
+}
+
+/* ==========================================================================
+ * Navigation & Interactive Right-Swipe Gesture on Chat Layer
+ * ========================================================================== */
+function setHubOpen(open) {
+  state.hubOpen = open;
+  phone.classList.toggle("hub-open", open);
+  updateBackStackHint();
+}
+
+function openStack(id) {
+  if (id === "settingsScreen") renderSettingsHome();
+  if (id === "serversScreen") renderServersScreen();
+  if (id === "searchScreen") renderSearch();
+  document.getElementById(id).classList.add("open");
+  updateBackStackHint();
+}
+
+function closeStack(id) {
+  document.getElementById(id).classList.remove("open");
+  if (id === "subSettingScreen" && document.getElementById("settingsScreen").classList.contains("open")) {
+    renderSettingsHome();
+  }
+  updateBackStackHint();
+}
+
+function updateBackStackHint() {
+  const el = document.getElementById("backStackHint");
+  if (!el) return;
+  const chain = [];
+  if (document.getElementById("lightbox").classList.contains("open")) chain.push("全屏图片预览");
+  if (activeSheet) chain.push("底部弹层");
+  if (document.getElementById("subSettingScreen").classList.contains("open")) chain.push(document.getElementById("subSettingTitle").textContent || "细分设置");
+  if (document.getElementById("serversScreen").classList.contains("open")) chain.push("服务器管理");
+  if (document.getElementById("settingsScreen").classList.contains("open")) chain.push("设置页");
+  if (document.getElementById("searchScreen").classList.contains("open")) chain.push("全局搜索");
+  if (state.hubOpen) chain.push("导航页");
+  chain.push("聊天页", "退出回到桌面");
+  el.innerHTML = `当前返回路径：<strong>${chain.join(" → ")}</strong>`;
+}
+
+function simulateSystemBack() {
+  // 1. Lightbox or Modal Bottom Sheet
+  if (document.getElementById("lightbox").classList.contains("open")) {
+    closeLightbox();
+    return;
+  }
+  if (activeSheet) {
+    if (activeSheet === "tools" && state.sheetNav !== "root") {
+      drillTools("root", -1);
+      return;
+    }
+    closeSheet();
+    return;
+  }
+  // 2. Sub-settings / level-2 native screens -> Settings / Hub
+  if (document.getElementById("subSettingScreen").classList.contains("open")) {
+    closeStack("subSettingScreen");
+    return;
+  }
+  // 3. Level-1 native screens -> Hub
+  for (const id of ["serversScreen", "settingsScreen", "searchScreen"]) {
+    if (document.getElementById(id).classList.contains("open")) {
+      closeStack(id);
+      return;
+    }
+  }
+  // 4. Hub -> Chat
+  if (state.hubOpen) {
+    setHubOpen(false);
+    return;
+  }
+  // 5. Chat (root) -> Exit to launcher
+  showToast("已触发系统返回 → 退出回到桌面");
+}
+
+function jumpTo(scene) {
+  closeSheet();
+  closeLightbox();
+  ["searchScreen", "settingsScreen", "subSettingScreen", "serversScreen"].forEach(closeStack);
+  if (scene === "new-chat") {
+    state.activeTopicId = null;
+    state.temporary = false;
+    state.pickedModelId = "claude-sonnet-4";
+    renderAll();
+    setHubOpen(false);
+  } else if (scene === "active-chat") {
+    state.activeAssistantId = "a1";
+    state.activeTopicId = "t1";
+    state.temporary = false;
+    state.pickedModelId = "claude-sonnet-4";
+    renderAll();
+    setHubOpen(false);
+  } else if (scene === "image-chat") {
+    state.activeAssistantId = "a4";
+    state.activeTopicId = null;
+    state.pickedModelId = "gpt-image-1";
+    renderAll();
+    setHubOpen(false);
+  } else if (scene === "hub") {
+    setHubOpen(true);
+  } else if (scene === "search") {
+    setHubOpen(true);
+    openStack("searchScreen");
+  } else if (scene === "settings") {
+    setHubOpen(true);
+    openStack("settingsScreen");
+  } else if (scene === "servers") {
+    setHubOpen(true);
+    openStack("serversScreen");
+  }
+}
+
+// Realistic non-edge horizontal swipe from Chat body to reveal Full-Screen Hub
+(() => {
+  const chatEl = document.getElementById("chatLayer");
+  const hubEl = document.getElementById("hubLayer");
+  let startX = 0, startY = 0, dragging = false, decided = false, dx = 0;
+
+  chatEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("pre, textarea, button, input")) return;
+    const rect = phone.getBoundingClientRect();
+    const localX = e.clientX - rect.left;
+    if (localX < 28) return; // Simulate Android edge-back exclusion zone
+    startX = e.clientX;
+    startY = e.clientY;
+    dragging = false;
+    decided = false;
+    dx = 0;
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!startX) return;
+    const mx = e.clientX - startX;
+    const my = e.clientY - startY;
+    if (!decided) {
+      if (Math.hypot(mx, my) < 10) return;
+      decided = true;
+      if (mx > 0 && Math.abs(mx) > Math.abs(my) * 1.35) {
+        dragging = true;
+        chatEl.classList.add("dragging");
+        hubEl.classList.add("dragging");
+      } else {
+        startX = 0;
+        return;
+      }
+    }
+    if (!dragging) return;
+    dx = Math.max(0, Math.min(392, mx));
+    const ratio = dx / 392;
+    chatEl.style.transform = `translateX(${dx}px)`;
+    hubEl.style.transform = `translateX(${-20 + ratio * 20}%)`;
+    hubEl.style.opacity = `${0.6 + ratio * 0.4}`;
+  });
+
+  window.addEventListener("pointerup", () => {
+    if (!dragging) { startX = 0; return; }
+    chatEl.classList.remove("dragging");
+    hubEl.classList.remove("dragging");
+    chatEl.style.transform = "";
+    hubEl.style.transform = "";
+    hubEl.style.opacity = "";
+    setHubOpen(dx > 95);
+    dragging = false;
+    startX = 0;
+  });
+
+  // Real-time interactive swipe-left on Hub to pull Chat back from the right edge
+  let hStartX = 0, hStartY = 0, hDragging = false, hDecided = false, hDx = 0;
+  hubEl.addEventListener("pointerdown", (e) => {
+    if (!state.hubOpen) return;
+    if (e.target.closest(".assistant-rail, button, input")) return;
+    hStartX = e.clientX; hStartY = e.clientY;
+    hDragging = false; hDecided = false; hDx = 0;
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!hStartX) return;
+    const mx = e.clientX - hStartX;
+    const my = e.clientY - hStartY;
+    if (!hDecided) {
+      if (Math.hypot(mx, my) < 10) return;
+      hDecided = true;
+      if (mx < 0 && Math.abs(mx) > Math.abs(my) * 1.35) {
+        hDragging = true;
+        chatEl.classList.add("dragging");
+        hubEl.classList.add("dragging");
+      } else {
+        hStartX = 0;
+        return;
+      }
+    }
+    if (!hDragging) return;
+    hDx = Math.max(-392, Math.min(0, mx));
+    const progress = -hDx / 392; // 0 (hub) -> 1 (chat)
+    chatEl.style.transform = `translateX(${392 + hDx}px)`;
+    hubEl.style.transform = `translateX(${-progress * 20}%)`;
+    hubEl.style.opacity = `${1 - progress * 0.4}`;
+  });
+  window.addEventListener("pointerup", () => {
+    if (!hDragging) { hStartX = 0; return; }
+    chatEl.classList.remove("dragging");
+    hubEl.classList.remove("dragging");
+    chatEl.style.transform = "";
+    hubEl.style.transform = "";
+    hubEl.style.opacity = "";
+    if (-hDx > 90) setHubOpen(false);
+    hDragging = false;
+    hStartX = 0;
+  });
+})();
+
+/* ==========================================================================
+ * Render Hub (Assistants Rail + Favorites & Topics)
+ * ========================================================================== */
+function renderHub() {
+  const srv = state.servers.find(s => s.id === state.activeServerId) || state.servers[0];
+  document.getElementById("hubServerName").textContent = srv.name;
+
+  // Assistant Rail
+  const rail = document.getElementById("assistantRail");
+  rail.innerHTML = state.assistants.map(a => `
+    <button class="assistant-chip ${a.id === state.activeAssistantId ? "active" : ""}"
+      onclick="handleAssistantTap('${a.id}')">
+      <span>${a.emoji}</span>
+      <span>${a.name}</span>
+    </button>
+  `).join("") + `
+    <button class="assistant-chip icon-only" aria-label="全部助手与新建" onclick="openSheet('allAssistants')">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  `;
+
+  // Topics for active assistant
+  const list = state.topics.filter(t => t.assistantId === state.activeAssistantId);
+  const favs = list.filter(t => t.fav);
+  const recents = list.filter(t => !t.fav);
+  const activeA = state.assistants.find(a => a.id === state.activeAssistantId);
+
+  const renderRows = (rows) => rows.map(t => `
+    <div class="topic-row ${t.id === state.activeTopicId ? "current" : ""}" onclick="openTopic('${t.id}')">
+      ${t.streaming ? `<span class="streaming-dot" title="生成中"></span>` : ""}
+      <span class="topic-title">${t.title}</span>
+      <span class="topic-age">${t.age}</span>
+      <button class="icon-btn topic-more" aria-label="话题操作" onclick="event.stopPropagation(); openSheet('topicActions', '${t.id}')">
+        <svg viewBox="0 0 24 24" fill="currentColor" style="width:18px;height:18px"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+      </button>
+    </div>
+  `).join("");
+
+  let html = "";
+  if (favs.length) {
+    html += `
+      <div class="section-header">
+        <span class="section-header-left">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          收藏
+        </span>
+        <button class="section-action" onclick="openSheet('assistantActions', '${activeA.id}')">助手选项</button>
+      </div>
+      <div class="tonal-group">${renderRows(favs)}</div>
+    `;
+  }
+  html += `
+    <div class="section-header">
+      <span class="section-header-left">最近话题</span>
+      ${!favs.length ? `<button class="section-action" onclick="openSheet('assistantActions', '${activeA.id}')">助手选项</button>` : ""}
+    </div>
+    ${recents.length
+      ? `<div class="tonal-group">${renderRows(recents)}</div>`
+      : `<div class="tonal-group" style="padding:24px 16px;text-align:center;color:var(--on-surface-var);font-size:13px">暂无更多话题，点右下角「新对话」开始</div>`}
+  `;
+  document.getElementById("hubScroll").innerHTML = html;
+}
+
+function handleAssistantTap(id) {
+  if (state.activeAssistantId === id) {
+    openSheet("assistantActions", id);
+    return;
+  }
+  state.activeAssistantId = id;
+  const a = state.assistants.find(x => x.id === id);
+  if (a) state.pickedModelId = a.modelId;
+  renderHub();
+}
+
+function openTopic(id) {
+  const t = state.topics.find(x => x.id === id);
+  if (!t) return;
+  state.activeAssistantId = t.assistantId;
+  state.activeTopicId = t.id;
+  state.temporary = false;
+  renderAll();
+  setHubOpen(false);
+}
+
+function startNewChat() {
+  state.activeTopicId = null;
+  state.temporary = false;
+  const a = state.assistants.find(x => x.id === state.activeAssistantId);
+  if (a) state.pickedModelId = a.modelId;
+  renderAll();
+  setHubOpen(false);
+}
+
+/* ==========================================================================
+ * Render Chat Screen (Embedded WebView Mode)
+ * ========================================================================== */
+function renderChat() {
+  const a = state.assistants.find(x => x.id === state.activeAssistantId) || state.assistants[0];
+  const topic = state.topics.find(x => x.id === state.activeTopicId);
+  const model = MODELS.find(m => m.id === state.pickedModelId) || MODELS[0];
+
+  document.getElementById("chatTitle").textContent = topic ? topic.title : (state.temporary ? "临时对话" : "新话题");
+  document.getElementById("chatSubtitle").textContent = `${model.name} · ${model.provider}`;
+  document.getElementById("tempBanner").style.display = state.temporary ? "flex" : "none";
+
+  // Header right actions (matching ChatView.tsx)
+  const actionsEl = document.getElementById("chatHeaderActions");
+  if (!topic || state.temporary) {
+    actionsEl.innerHTML = `
+      <button class="temp-pill ${state.temporary ? "active" : ""}" onclick="state.temporary=!state.temporary; renderChat()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke-dasharray="3 3"/></svg>
+        临时
+      </button>
+    `;
+  } else {
+    actionsEl.innerHTML = `
+      <button class="icon-btn" aria-label="分享" onclick="showToast('已进入消息多选分享模式')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
+      </button>
+      <button class="icon-btn" aria-label="新对话" onclick="startNewChat()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    `;
+  }
+
+  // Messages
+  const msgEl = document.getElementById("chatMessages");
+  const msgs = topic ? (state.messagesByTopic[topic.id] || [
+    { id: "dm1", role: "user", text: `关于「${topic.title}」，帮我整理一下要点。` },
+    { id: "dm2", role: "assistant", text: `好的，这里是「${topic.title}」的结构化摘要。点击底部任意工具栏图标即可体验全套原生 Material 3 底部弹层。` },
+  ]) : [];
+
+  if (!msgs.length) {
+    msgEl.innerHTML = `
+      <div class="chat-empty">
+        <div class="chat-empty-emoji">${a.emoji}</div>
+        <h2>${a.name}</h2>
+        <p>${a.prompt}</p>
+        <div class="swipe-tip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+          右滑打开全屏导航页 · 点击底部工具栏体验原生弹层
+        </div>
+      </div>
+    `;
+  } else {
+    msgEl.innerHTML = msgs.map(m => m.role === "user" ? `
+      <div class="msg-user" id="msg-${m.id}">${m.text}</div>
+    ` : `
+      <div class="msg-assistant" id="msg-${m.id}">
+        <div class="msg-assistant-head"><span>${a.emoji}</span><span>${model.name}</span></div>
+        <div>${m.text}</div>
+        ${m.code ? `
+          <div class="msg-code">
+            <div class="msg-code-head"><span>kotlin · 左右滑动不误触导航</span><span>复制</span></div>
+            <pre>${m.code.replace(/</g, "&lt;")}</pre>
+          </div>
+        ` : ""}
+        ${m.hasImage ? `
+          <div class="msg-image-card" onclick="openLightbox()">
+            <div class="msg-image-art"><span class="msg-image-caption">点击进入原生全屏预览</span></div>
+          </div>
+        ` : ""}
+        <div class="msg-actions">
+          <button class="msg-action-btn" title="复制" onclick="showToast('已复制到剪贴板')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+          <button class="msg-action-btn" title="翻译（原生语言 Sheet）" onclick="openSheet('translate')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg></button>
+          <button class="msg-action-btn" title="重新生成" onclick="showToast('已重新生成回复')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  // Composer toolbar (ALL pickers trigger native sheets; ModelPicker is icon-only; no AssistantPicker in embedded mobile mode)
+  const mcpCount = Object.values(state.mcpEnabled).filter(Boolean).length;
+  const toolsActive = state.searchMode !== "off" || mcpCount > 0 || state.activeSkill;
+  const toolsEl = document.getElementById("composerTools");
+  toolsEl.innerHTML = `
+    <button class="tool-btn" style="padding:0;width:36px" onclick="openSheet('modelPick')" title="切换模型：${model.name}" aria-label="切换模型">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4L12 3z"/></svg>
+    </button>
+    <button class="tool-btn" style="padding:0;width:36px" onclick="openSheet('attach')" title="添加附件" aria-label="添加附件">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+    </button>
+    ${model.image ? `
+      <button class="tool-btn active" onclick="openSheet('imageParams')" title="生图参数" aria-label="生图参数">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+        <span>${state.imageParams.size}</span>
+      </button>
+    ` : `
+      <button class="tool-btn ${toolsActive ? "active" : ""}" style="padding:0;width:36px" onclick="state.sheetNav='root'; openSheet('tools')" title="工具与扩展" aria-label="工具与扩展">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      </button>
+      ${model.reasoning ? `
+        <button class="tool-btn ${state.reasoningEffort ? "active" : ""}" style="padding:0;width:36px" onclick="openSheet('reasoning')" title="推理强度" aria-label="推理强度">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+        </button>
+      ` : ""}
+    `}
+  `;
+  document.getElementById("chatMapBtn").style.display = msgs.length ? "inline-flex" : "none";
+}
+
+function sendDemoMessage() {
+  const input = document.getElementById("composerInput");
+  const text = input.value.trim();
+  if (!text) { showToast("请输入消息内容"); return; }
+  input.value = "";
+  if (!state.activeTopicId) {
+    const id = "t" + Date.now();
+    state.topics.unshift({ id, assistantId: state.activeAssistantId, title: text.slice(0, 20), age: "刚刚", fav: false, streaming: false });
+    state.messagesByTopic[id] = [
+      { id: "u1", role: "user", text },
+      { id: "a1", role: "assistant", text: "收到！已在新话题中回复，并自动同步标题至全屏原生导航页。" },
+    ];
+    state.activeTopicId = id;
+  } else {
+    if (!state.messagesByTopic[state.activeTopicId]) state.messagesByTopic[state.activeTopicId] = [];
+    state.messagesByTopic[state.activeTopicId].push(
+      { id: "u" + Date.now(), role: "user", text },
+      { id: "a" + (Date.now() + 1), role: "assistant", text: "这是一条模拟流式回复。你可以右滑打开全屏导航页，或点击底部工具图标测试全部原生弹层。" }
+    );
+  }
+  renderAll();
+  const msgEl = document.getElementById("chatMessages");
+  msgEl.scrollTop = msgEl.scrollHeight;
+}
+
+/* ==========================================================================
+ * Global Native Search Screen
+ * ========================================================================== */
+function renderSearch() {
+  const q = document.getElementById("searchInput").value.trim();
+  document.getElementById("searchClearBtn").style.display = q ? "inline-flex" : "none";
+  const el = document.getElementById("searchResults");
+  if (!q) {
+    el.innerHTML = `
+      <div style="text-align:center;padding:56px 24px;color:var(--on-surface-var)">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:0.5;margin-bottom:10px"><circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.5-3.5"/></svg>
+        <div style="font-size:15px;font-weight:600;color:var(--on-surface);margin-bottom:4px">搜索全部历史对话</div>
+        <div style="font-size:13px;line-height:1.5">支持按关键词或 "精确短语" 检索标题与消息正文</div>
+      </div>
+    `;
+    return;
+  }
+  const hi = (txt) => txt.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), m => `<mark>${m}</mark>`);
+  const hits = state.topics.filter(t => t.title.toLowerCase().includes(q.toLowerCase()) || q.toLowerCase().includes("webview") || q.toLowerCase().includes("expo"));
+  if (!hits.length) {
+    el.innerHTML = `<div style="text-align:center;padding:56px 24px;color:var(--on-surface-var);font-size:14px">未找到包含「${q}」的对话</div>`;
+    return;
+  }
+  el.innerHTML = hits.map(t => {
+    const a = state.assistants.find(x => x.id === t.assistantId);
+    return `
+      <div class="search-card" onclick="closeStack('searchScreen'); openTopic('${t.id}'); showToast('已跳转并高亮命中消息')">
+        <div class="search-card-meta"><span>${a.emoji} ${a.name}</span><span>·</span><span>${t.age}</span></div>
+        <div class="search-card-title">${hi(t.title)}</div>
+        <div class="search-card-snippet">${hi("在自研 Kotlin WebView 模块里通过 canScrollHorizontally(-1) 避免代码块横滑与全屏导航页冲突…")}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+/* ==========================================================================
+ * Native Settings Center + Native Sub-Screens + Embedded WebView Container
+ * ========================================================================== */
+const CHEV = `<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>`;
+
+function renderSettingsHome() {
+  const presetName = PRESETS.find(p => p.id === state.theme)?.name || "默认";
+  const modeLabel = state.dark ? "深色" : "浅色";
+  const chatModelName = MODELS.find(m => m.id === state.modelPrefs.chat)?.name || "自动";
+
+  const row = (icon, title, val, onClick) => `
+    <div class="settings-row" onclick="${onClick}">
+      <span class="settings-row-icon">${icon}</span>
+      <div class="settings-row-body"><div class="settings-row-title">${title}</div></div>
+      ${val ? `<span class="settings-row-val">${val}</span>` : ""}
+      ${CHEV}
+    </div>
+  `;
+
+  document.getElementById("settingsHomeBody").innerHTML = `
+    <div class="section-header"><span>偏好</span></div>
+    <div class="tonal-group">
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2"/></svg>`, "通用", `${modeLabel} · ${presetName}`, "openSubSetting('general')")}
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4L12 3z"/></svg>`, "默认模型", chatModelName, "openSubSetting('models')")}
+    </div>
+
+    <div class="section-header"><span>模型与能力</span></div>
+    <div class="tonal-group">
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>`, "服务商", "", "openSubSetting('web:服务商:/settings/providers')")}
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>`, "搜索", "", "openSubSetting('web:搜索:/settings/search')")}
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>`, "技能与 MCP", "", "openSubSetting('web:技能与 MCP:/settings/extensions')")}
+    </div>
+
+    <div class="section-header"><span>数据与账户</span></div>
+    <div class="tonal-group">
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`, "文件", "", "openSubSetting('web:文件:/settings/files')")}
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>`, "我的分享", `${state.shares.length} 条`, "openSubSetting('shares')")}
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`, "账户", "已开启 2FA", "openSubSetting('account')")}
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>`, "用户", "", "openSubSetting('web:用户:/settings/users')")}
+    </div>
+
+    <div class="section-header"><span>应用</span></div>
+    <div class="tonal-group">
+      ${row(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>`, "关于", "v1.4.0", "openSubSetting('about')")}
+    </div>
+  `;
+}
+
+let currentSubSetting = null;
+function refreshSettingsIfOpen() {
+  if (document.getElementById("settingsScreen").classList.contains("open")) renderSettingsHome();
+  if (document.getElementById("subSettingScreen").classList.contains("open") && currentSubSetting) {
+    renderSubSetting(currentSubSetting);
+  }
+}
+
+function openSubSetting(key) {
+  currentSubSetting = key;
+  renderSubSetting(key);
+  openStack("subSettingScreen");
+}
+
+function renderSubSetting(key) {
+  const titleEl = document.getElementById("subSettingTitle");
+  const bodyEl = document.getElementById("subSettingBody");
+
+  if (key.startsWith("web:")) {
+    const [, title, route] = key.split(":");
+    titleEl.textContent = title;
+    bodyEl.innerHTML = `
+      <div class="embed-demo-card">
+        <span class="embed-badge">嵌入 WebView 容器 · 复用现有网页管理界面</span>
+        <div style="font-size:16px;font-weight:600">${title}（${route}）</div>
+        <div style="font-size:13px;color:var(--on-surface-var);line-height:1.55">
+          顶部由 Expo 原生绘制标准 Material 3 TopAppBar 与返回手势；下方全屏嵌入服务端页面（带 <code>pika_embed</code> Cookie 隐藏网页侧边栏），低频复杂表单无需双端维护。
+        </div>
+        <button class="m3-btn tonal" onclick="closeStack('subSettingScreen')">返回设置中心</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (key === "general") {
+    titleEl.textContent = "通用";
+    bodyEl.innerHTML = `
+      <div class="section-header"><span>外观模式</span></div>
+      <div class="tonal-group" style="padding:14px">
+        <div class="segmented">
+          <button class="seg-opt ${!state.dark && state.modePref==='light' ? "active":""}" onclick="state.dark=false;state.modePref='light';applyTheme();renderSubSetting('general')">浅色</button>
+          <button class="seg-opt ${state.dark && state.modePref==='dark' ? "active":""}" onclick="state.dark=true;state.modePref='dark';applyTheme();renderSubSetting('general')">深色</button>
+          <button class="seg-opt ${state.modePref==='system' ? "active":""}" onclick="state.modePref='system';applyTheme();renderSubSetting('general')">跟随系统</button>
+        </div>
+      </div>
+
+      <div class="section-header"><span>配色主题</span></div>
+      <div class="tonal-group" style="padding:14px">
+        <div class="preset-grid">
+          ${PRESETS.map(p => `
+            <button class="preset-tile ${state.theme===p.id ? "active":""}" onclick="state.theme='${p.id}';applyTheme();renderSubSetting('general')">
+              <div class="preset-swatch" style="background:${p.bg}">
+                <span class="preset-swatch-dot" style="background:${p.accent}"></span>
+              </div>
+              <span class="preset-name">${p.name}</span>
+              ${p.sub ? `<span class="preset-sub">${p.sub}</span>` : ""}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="section-header"><span>聊天字号 · 第 ${state.chatSize + 1} 档，共 5 档</span></div>
+      <div class="tonal-group" style="padding:16px">
+        <input type="range" min="0" max="4" value="${state.chatSize}" style="width:100%;accent-color:var(--primary)"
+          oninput="state.chatSize=Number(this.value);applyTheme();renderSubSetting('general')" />
+        <div style="margin-top:12px;padding:12px;border-radius:14px;background:var(--surface-container);font-size:var(--chat-font);line-height:1.5">
+          标题、正文和代码会一起调整，原生导航与菜单字号保持清晰稳定。
+        </div>
+      </div>
+
+      <div class="section-header"><span>语言与设备</span></div>
+      <div class="tonal-group">
+        <div class="settings-row no-icon" onclick="state.locale=state.locale==='zh-CN'?'en':'zh-CN';showToast('已切换语言：'+state.locale);renderSubSetting('general')">
+          <div class="settings-row-body"><div class="settings-row-title">界面语言</div><div class="settings-row-desc">同时同步原生与网页界面语言</div></div>
+          <span class="settings-row-val">${state.locale === "zh-CN" ? "简体中文" : "English"}</span>
+          ${CHEV}
+        </div>
+        <div class="settings-row no-icon" onclick="state.notifyEnabled=!state.notifyEnabled;renderSubSetting('general')">
+          <div class="settings-row-body"><div class="settings-row-title">回复与审批通知</div><div class="settings-row-desc">应用在后台时提醒回复完成与待审批工具</div></div>
+          <div class="m3-switch ${state.notifyEnabled ? "on" : ""}"></div>
+        </div>
+        <div class="settings-row no-icon" onclick="showToast('已清理 14.2 MB 网页缓存')">
+          <div class="settings-row-body"><div class="settings-row-title">清除网页缓存</div><div class="settings-row-desc">不影响已保存服务器与登录状态</div></div>
+          <span class="settings-row-val">14.2 MB</span>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (key === "models") {
+    titleEl.textContent = "默认模型";
+    const slots = [
+      { k: "chat", title: "默认聊天模型", desc: "助手未指定默认模型时使用" },
+      { k: "title", title: "标题生成模型", desc: "自动生成新话题标题" },
+      { k: "compression", title: "上下文压缩模型", desc: "长对话生成滚动历史摘要" },
+      { k: "translation", title: "翻译模型", desc: "消息一键翻译所用模型" },
+    ];
+    bodyEl.innerHTML = `
+      <div class="tonal-group">
+        ${slots.map(s => {
+          const m = MODELS.find(x => x.id === state.modelPrefs[s.k]);
+          return `
+            <div class="settings-row no-icon" onclick="openSheet('prefModel', '${s.k}')">
+              <div class="settings-row-body">
+                <div class="settings-row-title">${s.title}</div>
+                <div class="settings-row-desc">${s.desc}</div>
+              </div>
+              <span class="settings-row-val">${m ? m.name : "自动"}</span>
+              ${CHEV}
+            </div>
+          `;
+        }).join("")}
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px">
+        <button class="m3-btn outlined" onclick="state.modelPrefs={chat:null,title:null,compression:null,translation:null};renderSubSetting('models');showToast('已全部重置为自动')">全部重置</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (key === "shares") {
+    titleEl.textContent = "我的分享";
+    bodyEl.innerHTML = state.shares.length ? state.shares.map(s => `
+      <div class="tonal-group" style="padding:14px 16px">
+        <div style="font-size:15px;font-weight:600;margin-bottom:4px">${s.title}</div>
+        <div style="font-size:12px;color:var(--on-surface-var);margin-bottom:12px">
+          ${s.count} 条消息 · ${s.created} · ${s.expires} · ${s.visibility === "public" ? "公开链接" : "仅站内可见"}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="m3-btn tonal sm" onclick="showToast('已复制分享链接')">复制链接</button>
+          <button class="m3-btn outlined sm" onclick="showToast('已调起系统分享')">系统分享</button>
+          <button class="m3-btn danger sm" onclick="state.shares=state.shares.filter(x=>x.id!=='${s.id}');renderSubSetting('shares');showToast('已撤销分享')">撤销</button>
+        </div>
+      </div>
+    `).join("") : `<div style="text-align:center;padding:60px 20px;color:var(--on-surface-var)">还没有创建过分享链接</div>`;
+    return;
+  }
+
+  if (key === "account") {
+    titleEl.textContent = "账户";
+    bodyEl.innerHTML = `
+      <div class="section-header"><span>修改密码</span></div>
+      <div class="tonal-group" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+        <input class="m3-input" type="password" placeholder="当前密码" />
+        <input class="m3-input" type="password" placeholder="新密码（至少 8 位）" />
+        <input class="m3-input" type="password" placeholder="确认新密码" />
+        <button class="m3-btn filled" style="margin-top:4px" onclick="showToast('密码已更新')">保存新密码</button>
+      </div>
+      <div class="section-header"><span>两步验证（TOTP 2FA）</span></div>
+      <div class="tonal-group" style="padding:16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <span style="font-size:15px;font-weight:600">身份验证器</span>
+          <span class="embed-badge">已启用</span>
+        </div>
+        <div style="font-size:13px;color:var(--on-surface-var);line-height:1.5;margin-bottom:12px">
+          登录新设备时需要输入身份验证器生成的 6 位动态验证码。
+        </div>
+        <button class="m3-btn outlined" onclick="showToast('将弹出密码确认以停用两步验证')">管理两步验证</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (key === "about") {
+    titleEl.textContent = "关于";
+    const srv = state.servers.find(s => s.id === state.activeServerId) || state.servers[0];
+    bodyEl.innerHTML = `
+      <div class="tonal-group" style="padding:24px 16px;text-align:center">
+        <svg width="56" height="56" viewBox="0 0 32 32" fill="none" style="border-radius:16px;margin-bottom:10px">
+          <rect width="32" height="32" fill="#35564A"/><g fill="#F6E4C8"><circle cx="10.4" cy="8.2" r="5.15"/><circle cx="21.6" cy="8.2" r="5.15"/><rect x="4.6" y="10.4" width="22.8" height="14.6" rx="7.3"/><path d="M9.2 22.8C6.4 25.6 4.15 28.7 4.2 30.55c.02.55.62.88 1.1.62 1.95-1.05 3.85-2.7 5.55-4.35.5-.48.58-1.25.18-1.78L10.3 23.2c-.28-.38-.78-.4-1.1-.4z"/></g><circle cx="10.4" cy="7.55" r="2.35" fill="#C97B56"/><circle cx="21.6" cy="7.55" r="2.35" fill="#C97B56"/><circle cx="12.15" cy="16.6" r="1.55" fill="#35564A"/><circle cx="19.85" cy="16.6" r="1.55" fill="#35564A"/>
+        </svg>
+        <div style="font-size:19px;font-weight:700">Pika Chat</div>
+        <div style="font-size:13px;color:var(--on-surface-var);margin-top:3px">Android 原生客户端 · Expo</div>
+      </div>
+      <div class="tonal-group">
+        <div class="settings-row no-icon">
+          <div class="settings-row-body"><div class="settings-row-title">客户端版本</div></div>
+          <span class="settings-row-val" style="font-family:var(--font-mono)">v1.4.0</span>
+        </div>
+        <div class="settings-row no-icon">
+          <div class="settings-row-body"><div class="settings-row-title">服务端版本</div><div class="settings-row-desc">${srv.name}</div></div>
+          <span class="settings-row-val" style="font-family:var(--font-mono)">v${srv.version}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:8px">
+        <button class="m3-btn tonal" style="flex:1" onclick="showToast('已复制客户端与服务端版本信息')">复制版本</button>
+        <button class="m3-btn filled" style="flex:1" onclick="showToast('当前已是最新版本 v1.4.0')">检查更新</button>
+      </div>
+    `;
+  }
+}
+
+/* ==========================================================================
+ * Server Management Screen
+ * ========================================================================== */
+function renderServersScreen() {
+  document.getElementById("serversScreenBody").innerHTML = `
+    <div class="tonal-group">
+      ${state.servers.map(s => `
+        <div class="settings-row no-icon" onclick="state.activeServerId='${s.id}'; renderHub(); closeStack('serversScreen'); showToast('已切换到 ${s.name}')">
+          <div class="settings-row-body">
+            <div class="settings-row-title" style="display:flex;align-items:center;gap:8px">
+              ${s.name}
+              ${s.id === state.activeServerId ? `<span class="embed-badge">当前</span>` : ""}
+            </div>
+            <div class="settings-row-desc" style="font-family:var(--font-mono)">${s.url}</div>
+          </div>
+          ${s.id !== state.activeServerId ? `
+            <button class="icon-btn" style="color:var(--destructive)" onclick="event.stopPropagation(); state.servers=state.servers.filter(x=>x.id!=='${s.id}'); renderServersScreen(); showToast('已移除服务器')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6"/></svg>
+            </button>
+          ` : ""}
+        </div>
+      `).join("")}
+    </div>
+    <div style="text-align:center;margin-top:20px;font-size:12px;color:var(--on-surface-var)">
+      Pika Chat v1.4.0 · <span style="color:var(--primary);cursor:pointer" onclick="showToast('当前已是最新版本')">检查更新</span>
+    </div>
+  `;
+}
+
+/* ==========================================================================
+ * Unified Material 3 Bottom Sheet Renderer (Covers All Native Menus & Plan C)
+ * ========================================================================== */
+let activeSheet = null;
+let activeSheetArg = null;
+let modelQuery = "";
+
+function openSheet(type, arg = null, dir = 0) {
+  activeSheet = type;
+  activeSheetArg = arg;
+  modelQuery = "";
+  renderSheet(dir);
+  document.getElementById("sheetScrim").classList.add("open");
+  document.getElementById("sheetContainer").classList.add("open");
+  updateBackStackHint();
+}
+
+function drillTools(nextView, dir) {
+  state.sheetNav = nextView;
+  renderSheet(dir);
+}
+
+function closeSheet() {
+  document.getElementById("sheetScrim").classList.remove("open");
+  document.getElementById("sheetContainer").classList.remove("open");
+  document.getElementById("sheetBody").style.height = "";
+  activeSheet = null;
+  updateBackStackHint();
+}
+
+const CHECK = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+
+function renderSheet(dir = 0) {
+  const header = document.getElementById("sheetHeader");
+  const body = document.getElementById("sheetBody");
+  const prevHeight = dir !== 0 ? body.offsetHeight : 0;
+  body.classList.remove("sheet-anim-fwd", "sheet-anim-back");
+  header.classList.remove("sheet-anim-fwd", "sheet-anim-back");
+
+  if (activeSheet === "servers") {
+    header.innerHTML = `<div class="sheet-title">切换服务器</div>`;
+    body.innerHTML = state.servers.map(s => `
+      <div class="sheet-option ${s.id === state.activeServerId ? "selected" : ""}" onclick="state.activeServerId='${s.id}'; renderHub(); closeSheet(); showToast('已连接 ${s.name}')">
+        <div class="sheet-option-body">
+          <div class="sheet-option-title">${s.name}</div>
+          <div class="sheet-option-sub" style="font-family:var(--font-mono)">${s.url}</div>
+        </div>
+        ${s.id === state.activeServerId ? CHECK : ""}
+      </div>
+    `).join("") + `
+      <div style="height:1px;background:var(--outline-var);margin:8px 0;opacity:0.45"></div>
+      <div class="sheet-option" onclick="openSheet('addServer', null, 1)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        <div class="sheet-option-body"><div class="sheet-option-title">添加服务器…</div></div>
+      </div>
+      <div class="sheet-option" onclick="closeSheet(); openStack('serversScreen')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        <div class="sheet-option-body"><div class="sheet-option-title">管理服务器</div></div>
+      </div>
+    `;
+  }
+
+  else if (activeSheet === "addServer") {
+    header.innerHTML = `<div class="sheet-title">添加服务器</div>`;
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:12px;padding-bottom:8px">
+        <input class="m3-input" id="newSrvUrl" placeholder="服务器地址，如 https://chat.example.com" />
+        <input class="m3-input" id="newSrvName" placeholder="显示名称（选填）" />
+        <div style="font-size:12px;color:var(--on-surface-var)">连接局域网地址时，Android 17+ 会先请求「附近设备 / 局域网」权限再做健康检查。</div>
+        <button class="m3-btn filled" onclick="const u=document.getElementById('newSrvUrl').value.trim()||'https://new.pikachat.app'; const n=document.getElementById('newSrvName').value.trim()||'新服务器'; const id='s'+Date.now(); state.servers.push({id,name:n,url:u,version:'1.4.0'}); state.activeServerId=id; renderHub(); if(document.getElementById('serversScreen').classList.contains('open')) renderServersScreen(); closeSheet(); showToast('健康检查通过，已连接 '+n)">连接并保存</button>
+      </div>
+    `;
+  }
+
+  else if (activeSheet === "topicActions") {
+    const t = state.topics.find(x => x.id === activeSheetArg);
+    if (!t) return;
+    header.innerHTML = `<div class="sheet-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.title}</div>`;
+    body.innerHTML = `
+      <div class="sheet-option" onclick="const t=state.topics.find(x=>x.id==='${t.id}'); t.fav=!t.fav; renderHub(); closeSheet(); showToast(t.fav?'已收藏话题':'已取消收藏')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="${t.fav?'currentColor':'none'}" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        <div class="sheet-option-body"><div class="sheet-option-title">${t.fav ? "取消收藏" : "收藏话题"}</div></div>
+      </div>
+      <div class="sheet-option" onclick="openSheet('renameTopic', '${t.id}', 1)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <div class="sheet-option-body"><div class="sheet-option-title">重命名</div></div>
+      </div>
+      <div class="sheet-option danger" onclick="state.topics=state.topics.filter(x=>x.id!=='${t.id}'); if(state.activeTopicId==='${t.id}') state.activeTopicId=null; renderAll(); closeSheet(); showToast('已删除话题')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6"/></svg>
+        <div class="sheet-option-body"><div class="sheet-option-title">删除话题</div></div>
+      </div>
+    `;
+  }
+
+  else if (activeSheet === "renameTopic") {
+    const t = state.topics.find(x => x.id === activeSheetArg);
+    header.innerHTML = `<div class="sheet-title">重命名话题</div>`;
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:12px;padding-bottom:8px">
+        <input class="m3-input" id="renameInput" value="${t.title}" />
+        <button class="m3-btn filled" onclick="const v=document.getElementById('renameInput').value.trim(); if(v){state.topics.find(x=>x.id==='${t.id}').title=v; renderAll(); closeSheet(); showToast('已重命名');}">保存</button>
+      </div>
+    `;
+  }
+
+  else if (activeSheet === "assistantActions") {
+    const a = state.assistants.find(x => x.id === activeSheetArg);
+    header.innerHTML = `<div class="sheet-title">${a.emoji} ${a.name}</div>`;
+    body.innerHTML = `
+      <div class="sheet-option" onclick="openSheet('editAssistant', '${a.id}', 1)"><div class="sheet-option-body"><div class="sheet-option-title">编辑助手信息与提示词</div></div>${CHEV}</div>
+      <div class="sheet-option" onclick="closeSheet(); openSubSetting('web:助手记忆:/assistant/${a.id}/memories')"><div class="sheet-option-body"><div class="sheet-option-title">记忆管理</div><div class="sheet-option-sub">以嵌入 WebView 打开</div></div>${CHEV}</div>
+      <div class="sheet-option" onclick="closeSheet(); openSubSetting('web:知识库:/assistant/${a.id}/knowledge')"><div class="sheet-option-body"><div class="sheet-option-title">知识库文档</div><div class="sheet-option-sub">以嵌入 WebView 打开</div></div>${CHEV}</div>
+      <div class="sheet-option" onclick="closeSheet(); showToast('已调起系统文件选择器导入对话 ZIP')"><div class="sheet-option-body"><div class="sheet-option-title">导入对话（ZIP）</div></div></div>
+    `;
+  }
+
+  else if (activeSheet === "allAssistants") {
+    header.innerHTML = `<div class="sheet-title">全部助手</div><button class="m3-btn tonal sm" onclick="openSheet('editAssistant', null)">新建</button>`;
+    body.innerHTML = state.assistants.map(a => `
+      <div class="sheet-option ${a.id === state.activeAssistantId ? "selected" : ""}" onclick="state.activeAssistantId='${a.id}'; renderHub(); closeSheet()">
+        <span style="font-size:20px">${a.emoji}</span>
+        <div class="sheet-option-body">
+          <div class="sheet-option-title">${a.name}</div>
+          <div class="sheet-option-sub">${a.prompt}</div>
+        </div>
+        <button class="icon-btn" onclick="event.stopPropagation(); openSheet('editAssistant', '${a.id}')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+      </div>
+    `).join("");
+  }
+
+  else if (activeSheet === "editAssistant") {
+    const a = state.assistants.find(x => x.id === activeSheetArg);
+    header.innerHTML = `<div class="sheet-title">${a ? "编辑助手" : "新建助手"}</div>`;
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:12px;padding-bottom:8px">
+        <div style="display:flex;gap:8px">
+          <input class="m3-input" id="eaEmoji" value="${a ? a.emoji : "✨"}" style="width:62px;text-align:center;font-size:20px" />
+          <input class="m3-input" id="eaName" value="${a ? a.name : ""}" placeholder="助手名称" />
+        </div>
+        <textarea class="m3-textarea" id="eaPrompt" placeholder="系统提示词（System Prompt）">${a ? a.prompt : ""}</textarea>
+        <button class="m3-btn filled" onclick="const n=document.getElementById('eaName').value.trim(); if(!n) return showToast('请输入助手名称'); const em=document.getElementById('eaEmoji').value.trim()||'✨'; const p=document.getElementById('eaPrompt').value.trim(); if('${a?a.id:""}'){const x=state.assistants.find(i=>i.id==='${a?a.id:""}');x.name=n;x.emoji=em;x.prompt=p;}else{const id='a'+Date.now();state.assistants.push({id,emoji:em,name:n,prompt:p,modelId:'claude-sonnet-4'});state.activeAssistantId=id;} renderAll(); closeSheet(); showToast('已保存助手')">保存</button>
+      </div>
+    `;
+  }
+
+  else if (activeSheet === "account") {
+    const srv = state.servers.find(s => s.id === state.activeServerId);
+    header.innerHTML = `<div class="sheet-title">zzx · 超级管理员</div>`;
+    body.innerHTML = `
+      <div style="font-size:13px;color:var(--on-surface-var);padding:0 14px 10px;font-family:var(--font-mono)">${srv.name} · ${srv.url}</div>
+      <div class="sheet-option" onclick="openSheet('servers')"><div class="sheet-option-body"><div class="sheet-option-title">切换服务器</div></div>${CHEV}</div>
+      <div class="sheet-option" onclick="closeSheet(); openStack('settingsScreen'); openSubSetting('account')"><div class="sheet-option-body"><div class="sheet-option-title">账户与两步验证</div></div>${CHEV}</div>
+      <div class="sheet-option danger" onclick="closeSheet(); showToast('已退出登录，将清除该服务器 profile Cookie')"><div class="sheet-option-body"><div class="sheet-option-title">退出登录</div></div></div>
+    `;
+  }
+
+  /* ---- PLAN C: ALL CHAT COMPOSER NATIVE SHEETS ---- */
+  else if (activeSheet === "modelPick" || activeSheet === "prefModel") {
+    const isPref = activeSheet === "prefModel";
+    const currentId = isPref ? state.modelPrefs[activeSheetArg] : state.pickedModelId;
+    header.innerHTML = `<div class="sheet-title">${isPref ? "选择默认模型" : "选择模型"}</div>`;
+    const filtered = MODELS.filter(m => !modelQuery || m.name.toLowerCase().includes(modelQuery) || m.provider.toLowerCase().includes(modelQuery));
+    const providers = [...new Set(filtered.map(m => m.provider))];
+    const ICON_EYE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" title="视觉"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+    const ICON_REASONING = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" title="推理"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>`;
+    const ICON_IMG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" title="生图"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`;
+
+    body.innerHTML = `
+      <input class="m3-input" placeholder="搜索模型或服务商…" value="${modelQuery}" style="height:40px;margin-bottom:8px;font-size:14px"
+        oninput="modelQuery=this.value.trim().toLowerCase(); renderSheet(); setTimeout(()=>{const i=document.querySelector('#sheetBody input'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},0)" />
+      ${isPref ? `
+        <div class="model-row ${!currentId ? "selected" : ""}" onclick="state.modelPrefs['${activeSheetArg}']=null; renderSubSetting('models'); closeSheet()">
+          <span class="model-name">自动（无默认模型）</span>
+        </div>
+      ` : ""}
+      ${providers.map(p => `
+        <div class="section-header" style="padding:8px 6px 4px"><span>${p}</span></div>
+        ${filtered.filter(m => m.provider === p).map(m => `
+          <div class="model-row ${m.id === currentId ? "selected" : ""}" onclick="pickModelFromSheet('${m.id}')">
+            <span class="model-vendor-icon">${m.vendor}</span>
+            <span class="model-name">${m.name}</span>
+            <span class="model-cues">
+              ${m.ctx ? `<span>${m.ctx}</span>` : ""}
+              ${m.vision ? ICON_EYE : ""}
+              ${m.reasoning ? ICON_REASONING : ""}
+              ${m.image ? ICON_IMG : ""}
+            </span>
+          </div>
+        `).join("")}
+      `).join("")}
+    `;
+  }
+
+  else if (activeSheet === "reasoning") {
+    const opts = [
+      { id: null, label: "自动", sub: "由模型自行决定思考深度" },
+      { id: "low", label: "低（Low）", sub: "更快响应，轻量思考" },
+      { id: "medium", label: "中（Medium）", sub: "平衡速度与推理质量" },
+      { id: "high", label: "高（High）", sub: "适合复杂架构与调试问题" },
+    ];
+    header.innerHTML = `<div class="sheet-title">推理强度</div>`;
+    body.innerHTML = opts.map(o => `
+      <div class="sheet-option ${state.reasoningEffort === o.id ? "selected" : ""}" onclick="state.reasoningEffort=${o.id ? `'${o.id}'` : "null"}; renderChat(); closeSheet()">
+        <div class="sheet-option-body">
+          <div class="sheet-option-title">${o.label}</div>
+          <div class="sheet-option-sub">${o.sub}</div>
+        </div>
+        ${state.reasoningEffort === o.id ? CHECK : ""}
+      </div>
+    `).join("");
+  }
+
+  else if (activeSheet === "tools") {
+    const modeMap = { off: "关闭", builtin: "模型内置", tool: "搜索工具" };
+    const mcpCount = Object.values(state.mcpEnabled).filter(Boolean).length;
+
+    if (state.sheetNav === "root") {
+      header.innerHTML = `<div class="sheet-title">工具与扩展</div>`;
+      body.innerHTML = `
+        <div class="sheet-option" onclick="drillTools('web', 1)">
+          <div class="sheet-option-body"><div class="sheet-option-title">联网搜索</div><div class="sheet-option-sub">当前：${modeMap[state.searchMode]}</div></div>
+          ${CHEV}
+        </div>
+        <div class="sheet-option" onclick="if(!state.temporary){state.memoryOn=!state.memoryOn; renderSheet();}">
+          <div class="sheet-option-body"><div class="sheet-option-title">助手记忆</div><div class="sheet-option-sub">${state.temporary ? "临时对话不可用" : "自动回忆与保存稳定偏好"}</div></div>
+          <div class="m3-switch ${state.memoryOn && !state.temporary ? "on" : ""}" style="${state.temporary ? "opacity:0.4" : ""}"></div>
+        </div>
+        <div class="sheet-option" onclick="state.knowledgeOn=!state.knowledgeOn; renderSheet()">
+          <div class="sheet-option-body"><div class="sheet-option-title">助手知识库</div><div class="sheet-option-sub">按需检索已上传参考文档</div></div>
+          <div class="m3-switch ${state.knowledgeOn ? "on" : ""}"></div>
+        </div>
+        <div class="sheet-option" onclick="drillTools('skills', 1)">
+          <div class="sheet-option-body"><div class="sheet-option-title">技能（Skills）</div><div class="sheet-option-sub">${state.activeSkill || "未选择"}</div></div>
+          ${CHEV}
+        </div>
+        <div class="sheet-option" onclick="drillTools('mcp', 1)">
+          <div class="sheet-option-body"><div class="sheet-option-title">MCP 远程工具</div><div class="sheet-option-sub">已启用 ${mcpCount} 个工具</div></div>
+          ${CHEV}
+        </div>
+      `;
+    } else if (state.sheetNav === "web") {
+      header.innerHTML = `
+        <button class="icon-btn" style="width:36px;height:36px" onclick="drillTools('root', -1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div class="sheet-title">联网搜索</div>
+        <button class="section-action" onclick="closeSheet(); setHubOpen(true); openStack('settingsScreen'); openSubSetting('web:搜索:/settings/search')">管理</button>
+      `;
+      body.innerHTML = [
+        { v: "off", t: "关闭", d: "不访问外部网页" },
+        { v: "builtin", t: "模型内置联网", d: "由模型提供商自带检索能力完成" },
+        { v: "tool", t: "搜索工具", d: "使用已配置的 Tavily / SearXNG 等搜索引擎" },
+      ].map(o => `
+        <div class="sheet-option ${state.searchMode === o.v ? "selected" : ""}" onclick="state.searchMode='${o.v}'; renderChat(); renderSheet()">
+          <div class="sheet-option-body"><div class="sheet-option-title">${o.t}</div><div class="sheet-option-sub">${o.d}</div></div>
+          ${state.searchMode === o.v ? CHECK : ""}
+        </div>
+      `).join("");
+    } else if (state.sheetNav === "skills") {
+      header.innerHTML = `
+        <button class="icon-btn" style="width:36px;height:36px" onclick="drillTools('root', -1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div class="sheet-title">技能（Skills）</div>
+      `;
+      body.innerHTML = [null, "code-review", "release-notes", "sql-tune"].map(s => `
+        <div class="sheet-option ${state.activeSkill === s ? "selected" : ""}" onclick="state.activeSkill=${s?`'${s}'`:"null"}; renderChat(); renderSheet()">
+          <div class="sheet-option-body"><div class="sheet-option-title">${s ? "/" + s : "不使用技能"}</div></div>
+          ${state.activeSkill === s ? CHECK : ""}
+        </div>
+      `).join("");
+    } else if (state.sheetNav === "mcp") {
+      header.innerHTML = `
+        <button class="icon-btn" style="width:36px;height:36px" onclick="drillTools('root', -1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div class="sheet-title">MCP 远程工具</div>
+        <button class="section-action" onclick="closeSheet(); setHubOpen(true); openStack('settingsScreen'); openSubSetting('web:技能与 MCP:/settings/extensions')">管理</button>
+      `;
+      body.innerHTML = Object.keys(state.mcpEnabled).map(k => `
+        <div class="sheet-option" onclick="state.mcpEnabled['${k}']=!state.mcpEnabled['${k}']; renderChat(); renderSheet()">
+          <div class="sheet-option-body"><div class="sheet-option-title" style="font-family:var(--font-mono);font-size:13px">${k}</div></div>
+          <div class="m3-switch ${state.mcpEnabled[k] ? "on" : ""}"></div>
+        </div>
+      `).join("");
+    }
+  }
+
+  else if (activeSheet === "imageParams") {
+    header.innerHTML = `<div class="sheet-title">生图参数</div><button class="section-action" onclick="state.imageParams={size:'1024x1024',quality:'high',n:1,customSize:''}; renderChat(); renderSheet()">恢复默认</button>`;
+    const sizes = ["1024x1024", "1536x1024", "1024x1536"];
+    const quals = ["low", "medium", "high"];
+    const customInvalid = state.imageParams.customSize && !/^\d{3,4}x\d{3,4}$/.test(state.imageParams.customSize);
+    body.innerHTML = `
+      <div class="section-header" style="padding-top:0"><span>尺寸比例</span></div>
+      <div class="chip-grid">
+        ${sizes.map(s => `<button class="filter-chip ${state.imageParams.size===s && !state.imageParams.customSize?"active":""}" onclick="state.imageParams.size='${s}'; state.imageParams.customSize=''; renderChat(); renderSheet()">${s}</button>`).join("")}
+      </div>
+      <div style="margin-top:10px">
+        <input class="m3-input" style="height:40px;font-size:13px;font-family:var(--font-mono)" placeholder="自定义尺寸，如 1024x768" value="${state.imageParams.customSize}"
+          oninput="state.imageParams.customSize=this.value.trim(); if(/^\\d{3,4}x\\d{3,4}$/.test(state.imageParams.customSize)){state.imageParams.size=state.imageParams.customSize; renderChat();} renderSheet(); setTimeout(()=>{const i=document.querySelector('#sheetBody input'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},0)" />
+        <div style="font-size:11px;margin-top:4px;color:${customInvalid ? "var(--destructive)" : "var(--on-surface-var)"}">
+          ${customInvalid ? "格式应为 宽x高（例如 1024x768），且为 64 的倍数" : "需为 64 的倍数 · 宽高比 1:4 至 4:1"}
+        </div>
+      </div>
+      <div class="section-header" style="margin-top:8px"><span>画质</span></div>
+      <div class="chip-grid">
+        ${quals.map(q => `<button class="filter-chip ${state.imageParams.quality===q?"active":""}" onclick="state.imageParams.quality='${q}'; renderChat(); renderSheet()">${q}</button>`).join("")}
+      </div>
+      <div class="section-header" style="margin-top:8px"><span>生成张数</span></div>
+      <div style="display:flex;align-items:center;gap:14px;padding:4px 0 12px">
+        <button class="m3-btn tonal sm" style="width:44px;height:44px;padding:0" onclick="state.imageParams.n=Math.max(1,state.imageParams.n-1); renderSheet()">−</button>
+        <span style="font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;min-width:20px;text-align:center">${state.imageParams.n}</span>
+        <button class="m3-btn tonal sm" style="width:44px;height:44px;padding:0" onclick="state.imageParams.n=Math.min(4,state.imageParams.n+1); renderSheet()">+</button>
+      </div>
+    `;
+  }
+
+  else if (activeSheet === "chatMap") {
+    const msgs = state.messagesByTopic[state.activeTopicId] || [];
+    header.innerHTML = `<div class="sheet-title">对话目录（${msgs.length} 条）</div>`;
+    body.innerHTML = msgs.map(m => `
+      <div class="map-row ${m.role}" onclick="jumpToMessage('${m.id}')">
+        <div class="map-bubble">${m.text}</div>
+      </div>
+    `).join("");
+  }
+
+  else if (activeSheet === "translate") {
+    header.innerHTML = `<div class="sheet-title">翻译为</div>`;
+    body.innerHTML = ["简体中文", "English", "日本語", "한국어", "Français", "Deutsch"].map(lang => `
+      <div class="sheet-option" onclick="closeSheet(); showToast('正在翻译为 ${lang}…')">
+        <div class="sheet-option-body"><div class="sheet-option-title">${lang}</div></div>
+      </div>
+    `).join("");
+  }
+
+  else if (activeSheet === "attach") {
+    header.innerHTML = `<div class="sheet-title">添加附件</div>`;
+    body.innerHTML = `
+      <div class="sheet-option" onclick="closeSheet(); showToast('已调用系统相机拍照')"><div class="sheet-option-body"><div class="sheet-option-title">拍照</div><div class="sheet-option-sub">直接拍摄并上传图片</div></div></div>
+      <div class="sheet-option" onclick="closeSheet(); showToast('已打开系统相册（Photo Picker）')"><div class="sheet-option-body"><div class="sheet-option-title">相册图片</div><div class="sheet-option-sub">从系统相册选择一张或多张图片</div></div></div>
+      <div class="sheet-option" onclick="closeSheet(); showToast('已打开 Android 文件选择器')"><div class="sheet-option-body"><div class="sheet-option-title">选择文件</div><div class="sheet-option-sub">支持 PDF、代码、文档与压缩包</div></div></div>
+    `;
+  }
+
+  // Smooth directional slide + height morph for Sheet sub-view drilldown
+  if (dir !== 0) {
+    body.style.height = "auto";
+    const nextHeight = body.offsetHeight;
+    if (prevHeight > 0 && prevHeight !== nextHeight) {
+      body.style.height = prevHeight + "px";
+      void body.offsetHeight;
+      body.style.height = nextHeight + "px";
+      setTimeout(() => { body.style.height = ""; }, 240);
+    } else {
+      body.style.height = "";
+    }
+    const cls = dir > 0 ? "sheet-anim-fwd" : "sheet-anim-back";
+    void body.offsetWidth;
+    header.classList.add(cls);
+    body.classList.add(cls);
+  }
+}
+
+function pickModelFromSheet(modelId) {
+  if (activeSheet === "prefModel") {
+    state.modelPrefs[activeSheetArg] = modelId;
+    renderSubSetting("models");
+  } else {
+    state.pickedModelId = modelId;
+    renderChat();
+  }
+  closeSheet();
+}
+
+function jumpToMessage(id) {
+  closeSheet();
+  const el = document.getElementById("msg-" + id);
+  if (el) {
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("msg-highlight");
+    void el.offsetWidth;
+    el.classList.add("msg-highlight");
+  }
+}
+
+function openLightbox() {
+  document.getElementById("lightboxImg").classList.remove("zoomed");
+  document.getElementById("lightbox").classList.add("open");
+  updateBackStackHint();
+}
+function closeLightbox() {
+  document.getElementById("lightbox").classList.remove("open");
+  updateBackStackHint();
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+function renderAll() {
+  renderHub();
+  renderChat();
+}
+
+// Initial boot: Cold start lands on Active/New Chat (here New Chat by default!)
+applyTheme();
+renderAll();
+updateBackStackHint();
+</script>
+</body>
+</html>

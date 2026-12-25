@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "Check §2 theme color fidelity, §3.3 4-condition swipe guard, and §6 data-embed=mobile visual parity without regressions"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify zero regression for plain browser, Tauri desktop, and existing Capacitor mobile shell"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Verify backend lint, typecheck, and Vitest coverage for health.mobileApi and GET /api/account/preferences"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify SSR hydration safety, no any/unchecked casts, and NavigationProvider/MobileEmbedBridge unit tests"}

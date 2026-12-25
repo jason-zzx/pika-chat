@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "Verify every native screen, sheet animation, icon rule, Back stack order, and data-embed=mobile visual parity item against §7 pre-delivery checklist"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify 100% Android capability parity and zero regression for plain browser, Tauri desktop, and legacy shells"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify lint, typecheck, accessibility, touch targets, and performance standards"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Verify Cookie/Origin security boundaries, session revocation sync, and no cross-port/redirect cookie leakage"}
