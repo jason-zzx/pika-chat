@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "P1 must implement §2.2/§2.3 theme mappings, §3.3 4-condition opt-in swipe guard, and §6 data-embed=mobile visual parity layer"}
+{"file": ".trellis/tasks/12-25-expo-mobile/design.md", "reason": "Parent cross-stage contracts: health.mobileApi, role isolation, SharedPreferences(pika), NavigationProvider data-embed rules, and window.pikaNative.mobile interface"}
+{"file": ".trellis/tasks/archive/2026-12/12-22-native-tauri-expo-spike/research/phase2-expo.md", "reason": "Verified Expo SDK 58 + @expo/ui + PikaWebView Kotlin module findings, Cookie flush fix, and react-native-screens detach fix"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Preserve 100% backward compatibility with existing window.pikaNative, Tauri desktop apps, and legacy Capacitor shell"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "GET /api/account/preferences must use requireActor and withErrorHandling"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Theme preference DB source-of-truth and 8-preset token architecture in src/app/theme-tokens.css"}

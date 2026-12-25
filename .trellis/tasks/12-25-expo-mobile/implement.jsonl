@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "Authoritative Android Expo UI specification: M3 tonal surfaces, 7+1 theme bridge, bidirectional gestures, Back stack, Plan C native sheets, and data-embed=mobile visual parity layer"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Existing window.pikaNative, Android WebView profile isolation, LAN permission, downloads, MCP OAuth, and temporary topic contracts that must remain backward-compatible and reach full parity"}
+{"file": ".trellis/tasks/archive/2026-12/12-22-native-tauri-expo-spike/research/phase2-expo.md", "reason": "Verified Expo SDK 58 + @expo/ui + custom Kotlin WebView module findings, APK packaging flags, and device test notes"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Theme preference cookie, DB source-of-truth, and 8-preset token architecture"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "Bilingual copy discipline (en + zh-CN) and locale synchronization rules"}

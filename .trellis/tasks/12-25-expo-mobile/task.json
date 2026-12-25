@@ -1,0 +1,32 @@
+{
+  "id": "expo-mobile",
+  "name": "expo-mobile",
+  "title": "移动端迁移到 Expo 与原生界面重构（总任务）",
+  "description": "将 Android 移动端从 Capacitor 迁移到 Expo（SDK 58 + @expo/ui + 自研 WebView 模块），保留聊天页为常驻 WebView，重设并原生化非聊天界面与菜单，并完成全能力平替与发布切换。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zzx",
+  "assignee": "zzx",
+  "createdAt": "2026-12-25",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-25-expo-mobile-foundation",
+    "12-25-expo-mobile-core-nav-chat",
+    "12-25-expo-mobile-capabilities",
+    "12-25-expo-mobile-settings-assistants",
+    "12-25-expo-mobile-cutover"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
