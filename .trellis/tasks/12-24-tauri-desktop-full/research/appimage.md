@@ -43,8 +43,8 @@ GitHub 用 Docker 的默认限制运行 `container: ubuntu:22.04`。本机用相
 | WebKit 沙箱 | Tauri 没有启用，不需要 userns。deb 和 AppImage 都能加载网页 |
 | 强制结束应用 | GitHub 的 1 号进程是 `tail`，不回收孤儿进程，退出的进程会变成僵尸。容器选项加 `--init` 后正常 |
 
-- **打包要装的软件**：`build-essential pkg-config file xz-utils curl ca-certificates xdg-utils desktop-file-utils patchelf rpm libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev ibus-gtk3 fcitx5-frontend-gtk3`，以及用 rustup 安装的 Rust。
-- **检查要装的软件**：`xvfb xauth dbus`。
+- **要装的软件**：以 `desktop.yml` 里的清单为准，加上用 rustup 安装的 Rust。逐个去掉测过：没有 `file` 或 `patchelf` 时打包失败；没有 `librsvg2-dev` 时，包里少了 SVG 图标用的库；`desktop-file-utils`、`rpm` 和 `xdg-utils` 不需要。`pkg-config`、`xz-utils` 和 `xauth` 会作为依赖装上。
+- **推荐的软件包**：加 `--no-install-recommends`，得到的 GStreamer 插件与上表“基础”那一版相同。不加会多出 `gstreamer1.0-gl` 和 `gstreamer1.0-x`，没有测过。
 
 ## 更新
 
