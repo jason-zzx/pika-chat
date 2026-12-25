@@ -100,7 +100,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          pnpm ${{ matrix.app == 'full' && 'dist' || 'dist:remote' }} ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}
+          # On GitHub's Macs, hdiutil sometimes cannot unmount the disk image it is making. Another try compiles nothing.
+          attempts=${{ runner.os == 'macOS' && 3 || 1 }}
+          until pnpm ${{ matrix.app == 'full' && 'dist' || 'dist:remote' }} ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}; do
+            [ $((--attempts)) -gt 0 ]
+          done
           node scripts/release-assets.mjs rename src-tauri/target/release/bundle
 
       - name: Upload packages
