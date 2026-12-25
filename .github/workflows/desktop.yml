@@ -122,7 +122,8 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo clippy --all-targets --features local -- -D warnings
-          cargo test
+          # The keychain of macOS would ask the user whether a second test program may read the first one's entry.
+          cargo test -- --skip secrets::
           cargo test --features local
 
       - name: Operate the installed app
