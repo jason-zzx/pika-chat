@@ -264,3 +264,31 @@ Planned, implemented, device-verified, ponytail-simplified, and archived P2 (12-
 ### Status
 
 [OK] **Completed**
+
+
+## Session 86: P3 Expo Android system capabilities
+<!-- trellis-session: v=2 fp=44ee6aa2f6e68605 -->
+
+**Date**: 2026-12-26
+**Task**: P3 Expo Android system capabilities
+**Branch**: `dev-v1.4`
+
+### Summary
+
+Planned, implemented, verified, ponytail-simplified, and archived P3 (12-25-expo-mobile-capabilities): background keep-alive service with reply notifications and tap navigation, file open/download with the session cookie, MediaStore save and system share, image preview save/share, MCP OAuth through Custom Tabs, WebView feature check, Android 17 local network permission, and temporary chat cleanup. Checked on API 36/37 emulators; the user confirmed files, image preview and notifications on a phone. Public-server acceptance moved to P5 because released servers have no mobileApi yet.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a7c4a2c` | docs(trellis): plan P3 Expo Android system capabilities |
+| `6513e7f` | feat(mobile-expo): implement Android system capabilities |
+| `d678b30` | docs(trellis): sync P3 specs and mark acceptance complete |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- P4 (12-25-expo-mobile-settings-assistants): technical design and implementation plan
