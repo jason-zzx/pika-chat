@@ -240,3 +240,27 @@ Completed Expo mobile migration UI spec & P1-P5 planning, implemented P1 foundat
 ### Status
 
 [OK] **Completed**
+
+
+## Session 85: P2 Expo mobile core navigation, native chat sheets, and image preview
+<!-- trellis-session: v=2 fp=48cb77c64a110d42 -->
+
+**Date**: 2026-12-26
+**Task**: P2 Expo mobile core navigation, native chat sheets, and image preview
+**Branch**: `dev-v1.4`
+
+### Summary
+
+Planned, implemented, device-verified, ponytail-simplified, and archived P2 (12-25-expo-mobile-core-nav-chat): native server management with mobileApi gate and 5s timeout, 3-way session expiry sync, fullscreen Workspace Hub with draft badges and 15s generation polling, global search with hit queue, fast cold-start recovery, Plan C native M3 chat sheets with max-height layout and virtualized FlatLists, native single-image zoom previewer, and basic embed settings overlay.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f6246b1` | docs(trellis): plan P2 Expo core navigation, sheets, and image preview |
+| `4df7557` | feat(mobile-expo): implement core navigation, native chat sheets, and image preview |
+| `f69e450` | docs(trellis): sync P2 specs and mark acceptance complete |
+
+### Status
+
+[OK] **Completed**
