@@ -35,6 +35,11 @@ const zhCN = {
     connectFailedTitle: "无法连接到服务器",
     connectFailedHint: "请检查网络状态或服务器地址后重试。",
     notPikaError: "目标地址未返回有效的 Pika Chat 健康检查响应。",
+    webviewUnsupported: "请更新 Android System WebView 后再连接服务器。",
+    lanDeniedTitle: "未允许访问局域网",
+    lanDeniedBody:
+      "连接局域网服务器需要“附近的设备”权限。请在应用设置的“权限”中允许后重试。",
+    openAppSettings: "前往系统设置",
     incompatibleTitle: "需要升级服务端",
     incompatibleBody: (version?: string) =>
       version
@@ -126,6 +131,8 @@ const zhCN = {
     copiedImage: "已复制图片",
     copyImageFailed: "复制图片失败",
     editImage: "编辑此图",
+    saveImage: "保存",
+    shareImage: "分享",
     imageLoadFailed: "图片加载失败",
     decreaseCount: "减少张数",
     increaseCount: "增加张数",
@@ -170,6 +177,12 @@ const en = {
     connectFailedTitle: "Could not reach server",
     connectFailedHint: "Check your connection or server URL and try again.",
     notPikaError: "The server did not return a valid Pika Chat health check.",
+    webviewUnsupported:
+      "Please update Android System WebView to connect to a server.",
+    lanDeniedTitle: "Local network access is off",
+    lanDeniedBody:
+      "To connect over the local network, allow Nearby devices in app permissions, then try again.",
+    openAppSettings: "Open settings",
     incompatibleTitle: "Server update required",
     incompatibleBody: (version?: string) =>
       version
@@ -262,6 +275,8 @@ const en = {
     copiedImage: "Image copied",
     copyImageFailed: "Failed to copy image",
     editImage: "Edit image",
+    saveImage: "Save",
+    shareImage: "Share",
     imageLoadFailed: "Failed to load image",
     decreaseCount: "Decrease count",
     increaseCount: "Increase count",

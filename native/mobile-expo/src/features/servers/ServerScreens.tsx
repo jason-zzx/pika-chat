@@ -11,9 +11,10 @@ import {
   verticalScroll,
 } from "@expo/ui/jetpack-compose/modifiers";
 import Constants from "expo-constants";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,6 +40,7 @@ import {
   CONNECT_TIMEOUT_MS,
   isServerCompatible,
 } from "../../lib/api";
+import { ensureLanPermission } from "../../lib/lan-permission";
 import { normalizeOrigin, type ServerEntry } from "../../lib/storage";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 import { ConfirmDeleteDialog } from "../hub/HubSheets";
@@ -335,6 +337,7 @@ export function ServerListScreen({
 type FormCheckState =
   | { kind: "idle" }
   | { kind: "checking" }
+  | { kind: "lan-denied" }
   | { kind: "incompatible"; version?: string }
   | { kind: "unreachable"; message: string };
 
@@ -366,17 +369,34 @@ export function ServerFormScreen({
     kind: "idle",
   });
 
+  // A check that the user has left, or changed the URL of, must not save anything.
+  const submitSeqRef = useRef(0);
+  useEffect(
+    () => () => {
+      submitSeqRef.current++;
+    },
+    [],
+  );
+
   const normalized = normalizeOrigin(urlInput);
   const urlInvalid = urlInput.trim().length > 0 && normalized === null;
   const canSubmit = normalized !== null && checkState.kind !== "checking";
 
   async function handleSubmit() {
     if (!normalized) return;
+    const seq = ++submitSeqRef.current;
     setCheckState({ kind: "checking" });
+    const canReachLan = await ensureLanPermission(normalized);
+    if (seq !== submitSeqRef.current) return;
+    if (!canReachLan) {
+      setCheckState({ kind: "lan-denied" });
+      return;
+    }
     try {
       const health = await checkServerHealth(normalized, {
         timeoutMs: CONNECT_TIMEOUT_MS,
       });
+      if (seq !== submitSeqRef.current) return;
       if (!health.ok) {
         setCheckState({
           kind: "unreachable",
@@ -394,6 +414,7 @@ export function ServerFormScreen({
         url: normalized,
       });
     } catch (err) {
+      if (seq !== submitSeqRef.current) return;
       setCheckState({
         kind: "unreachable",
         message:
@@ -424,7 +445,9 @@ export function ServerFormScreen({
             title: checkState.message,
             body: t.servers.connectFailedHint,
           }
-        : null;
+        : checkState.kind === "lan-denied"
+          ? { title: t.servers.lanDeniedTitle, body: t.servers.lanDeniedBody }
+          : null;
 
   return (
     <View
@@ -489,6 +512,7 @@ export function ServerFormScreen({
             value={urlInput}
             onChangeText={(next) => {
               setUrlInput(next);
+              submitSeqRef.current++;
               if (checkState.kind !== "idle") {
                 setCheckState({ kind: "idle" });
               }
@@ -562,7 +586,8 @@ export function ServerFormScreen({
           <Text style={[styles.primaryButtonText, { color: colors.onPrimary }]}>
             {checkState.kind === "checking"
               ? t.servers.checking
-              : checkState.kind === "unreachable"
+              : checkState.kind === "unreachable" ||
+                  checkState.kind === "lan-denied"
                 ? t.common.retry
                 : t.servers.connectAndSave}
           </Text>
@@ -589,8 +614,31 @@ export function ServerFormScreen({
             </Text>
           </Pressable>
         ) : null}
+
+        {checkState.kind === "lan-denied" ? <AppSettingsButton /> : null}
       </ScrollView>
     </View>
+  );
+}
+
+function AppSettingsButton() {
+  const { colors } = usePikaTheme();
+  const t = getMessages();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => {
+        void Linking.openSettings();
+      }}
+      style={({ pressed }) => [
+        styles.secondaryButton,
+        { borderColor: colors.outline, opacity: pressed ? 0.75 : 1 },
+      ]}
+    >
+      <Text style={[styles.secondaryButtonText, { color: colors.onSurface }]}>
+        {t.servers.openAppSettings}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -602,7 +650,7 @@ export function ConnectingScreen({
   onRetry,
   onManageServers,
 }: {
-  mode: "connecting" | "incompatible" | "failed";
+  mode: "connecting" | "incompatible" | "lan-denied" | "failed";
   server: ServerEntry;
   version?: string;
   errorDetail?: string;
@@ -618,13 +666,17 @@ export function ConnectingScreen({
       ? t.servers.connectingTo(server.name)
       : mode === "incompatible"
         ? t.servers.incompatibleTitle
-        : t.servers.connectFailedTitle;
+        : mode === "lan-denied"
+          ? t.servers.lanDeniedTitle
+          : t.servers.connectFailedTitle;
   const subtitle =
     mode === "connecting"
       ? server.url
       : mode === "incompatible"
         ? t.servers.incompatibleBody(version)
-        : (errorDetail ?? t.servers.connectFailedHint);
+        : mode === "lan-denied"
+          ? t.servers.lanDeniedBody
+          : (errorDetail ?? t.servers.connectFailedHint);
 
   return (
     <View
@@ -709,6 +761,7 @@ export function ConnectingScreen({
                 {t.common.retry}
               </Text>
             </Pressable>
+            {mode === "lan-denied" ? <AppSettingsButton /> : null}
             <Pressable
               accessibilityRole="button"
               onPress={onManageServers}
@@ -1010,6 +1063,8 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
     gap: 12,
     marginTop: 8,
   },

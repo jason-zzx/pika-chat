@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pika_channel_replies">Replies</string>
+    <string name="pika_channel_replies_desc">Notifications when assistant replies finish</string>
+    <string name="pika_channel_streaming">Background replies</string>
+    <string name="pika_channel_streaming_desc">Keeps replies running briefly after leaving the app</string>
+    <string name="pika_streaming_title">Waiting for reply…</string>
+    <string name="pika_streaming_body">Keeping the connection active while the assistant finishes</string>
+
+    <string name="pika_download_failed">Download failed</string>
+    <string name="pika_open_with">Open with</string>
+    <string name="pika_share">Share</string>
+    <string name="pika_share_failed">Share failed</string>
+    <string name="pika_saved">Saved %1$s</string>
+    <string name="pika_save_failed">Save failed</string>
+    <string name="pika_saved_gallery">Saved to Photos</string>
+    <string name="pika_saved_downloads">Saved to Download/Pika Chat: %1$s</string>
+</resources>

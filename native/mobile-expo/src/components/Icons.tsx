@@ -288,6 +288,36 @@ export function CopyIcon({ size = 20, color = "#000" }: IconProps) {
   );
 }
 
+export function DownloadIcon({ size = 20, color = "#000" }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3v12M7 10l5 5 5-5M4 20h16"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function ShareIcon({ size = 20, color = "#000" }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="18" cy="5" r="3" stroke={color} strokeWidth={1.9} />
+      <Circle cx="6" cy="12" r="3" stroke={color} strokeWidth={1.9} />
+      <Circle cx="18" cy="19" r="3" stroke={color} strokeWidth={1.9} />
+      <Path
+        d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
 export function EditIcon({ size = 20, color = "#000" }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

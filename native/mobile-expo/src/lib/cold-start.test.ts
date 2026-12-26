@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assistantIdOfPath,
   isAuthPath,
   resolveColdStartPath,
   RESUME_TOPIC_TTL_MS,
@@ -13,6 +14,7 @@ describe("cold-start resolution", () => {
     expect(
       resolveColdStartPath({
         serverId: "s1",
+        notificationTarget: null,
         resumeTopic: {
           serverId: "s1",
           assistantId: "a1",
@@ -29,6 +31,7 @@ describe("cold-start resolution", () => {
     expect(
       resolveColdStartPath({
         serverId: "s1",
+        notificationTarget: null,
         resumeTopic: {
           serverId: "s1",
           assistantId: "a1",
@@ -43,6 +46,7 @@ describe("cold-start resolution", () => {
     expect(
       resolveColdStartPath({
         serverId: "s2",
+        notificationTarget: null,
         resumeTopic: {
           serverId: "s1",
           assistantId: "a1",
@@ -59,11 +63,49 @@ describe("cold-start resolution", () => {
     expect(
       resolveColdStartPath({
         serverId: "s1",
+        notificationTarget: null,
         resumeTopic: null,
         lastAssistantId: null,
         now,
       }),
     ).toBe("/");
+  });
+
+  it("opens a tapped notification of this server before anything else", () => {
+    const input = {
+      serverId: "s1",
+      notificationTarget: { serverId: "s1", path: "/assistant/a3/t3" },
+      explicitPath: "/assistant/a4",
+      resumeTopic: {
+        serverId: "s1",
+        assistantId: "a1",
+        topicId: "t1",
+        backgroundedAt: now - 1000,
+      },
+      lastAssistantId: "a2",
+      now,
+    };
+    expect(resolveColdStartPath(input)).toBe("/assistant/a3/t3");
+    expect(
+      resolveColdStartPath({
+        ...input,
+        notificationTarget: { serverId: "s2", path: "/assistant/a3/t3" },
+      }),
+    ).toBe("/assistant/a4");
+    expect(
+      resolveColdStartPath({
+        ...input,
+        notificationTarget: null,
+        explicitPath: "/",
+      }),
+    ).toBe("/assistant/a1/t1");
+  });
+
+  it("reads the assistant of a chat path", () => {
+    expect(assistantIdOfPath("/assistant/a1/t1?m=g1")).toBe("a1");
+    expect(assistantIdOfPath("/assistant/a1")).toBe("a1");
+    expect(assistantIdOfPath("/")).toBeNull();
+    expect(assistantIdOfPath("/settings/files")).toBeNull();
   });
 
   it("identifies auth routes accurately", () => {

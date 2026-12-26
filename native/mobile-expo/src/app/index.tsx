@@ -18,6 +18,7 @@ import PikaWebViewModule, {
   PikaWebView,
   type AttachmentMode,
   type FileChooserRequestEvent,
+  type NotificationTap,
   type PikaWebViewRef,
 } from "../../modules/pika-webview";
 import { AttachmentMenuSheet } from "../components/AttachmentMenuSheet";
@@ -59,7 +60,12 @@ import {
   type NativeToWebMessage,
   type WebToNativeMessage,
 } from "../lib/bridge-script";
-import { isAuthPath, resolveColdStartPath } from "../lib/cold-start";
+import {
+  assistantIdOfPath,
+  isAuthPath,
+  resolveColdStartPath,
+} from "../lib/cold-start";
+import { ensureLanPermission } from "../lib/lan-permission";
 import {
   readConnectedSince,
   readLastAssistant,
@@ -83,6 +89,7 @@ type AppPhase =
   | { kind: "servers" }
   | { kind: "connecting"; server: ServerEntry }
   | { kind: "incompatible"; server: ServerEntry; version?: string }
+  | { kind: "lan-denied"; server: ServerEntry }
   | { kind: "failed"; server: ServerEntry; detail?: string }
   | { kind: "auth"; server: ServerEntry; connectedSince: number }
   | {
@@ -105,6 +112,7 @@ function getPhaseServer(phase: AppPhase): ServerEntry | null {
   switch (phase.kind) {
     case "connecting":
     case "incompatible":
+    case "lan-denied":
     case "failed":
     case "auth":
     case "workspace":
@@ -253,6 +261,14 @@ export default function AppShell() {
   const connectSeqRef = useRef(0);
   const chatBootedOnceRef = useRef(false);
   const authCompletingRef = useRef(false);
+  const pendingNotificationRef = useRef<NotificationTap | null>(null);
+  // The bridge has one modal request open at a time.
+  const openSheets = {
+    modalReqId: (listSheet ?? imageParamsSheet ?? imagePreview)?.reqId,
+    toolsSessionId: toolsSession?.sessionId,
+  };
+  const openSheetsRef = useRef(openSheets);
+  openSheetsRef.current = openSheets;
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
@@ -336,17 +352,18 @@ export default function AppShell() {
         readResumeTopic(),
         readLastAssistant(server.id),
       ]);
-      const initialPath =
-        explicitPath && explicitPath !== "/"
-          ? explicitPath
-          : resolveColdStartPath({
-              serverId: server.id,
-              resumeTopic,
-              lastAssistantId,
-              now: Date.now(),
-            });
+      const initialPath = resolveColdStartPath({
+        serverId: server.id,
+        notificationTarget: pendingNotificationRef.current,
+        explicitPath,
+        resumeTopic,
+        lastAssistantId,
+        now: Date.now(),
+      });
+      // Dropped even if it belongs to another server, so it cannot open much later when switching back.
+      pendingNotificationRef.current = null;
       resetChatRuntime();
-      setSelectedAssistantId(lastAssistantId);
+      setSelectedAssistantId(assistantIdOfPath(initialPath));
       setPhase({
         kind: "workspace",
         server,
@@ -369,6 +386,15 @@ export default function AppShell() {
       const seq = ++connectSeqRef.current;
       dismissOverlays(true);
       setServerOverlay(null);
+      // Without profiles the first cookie write would fail and leave the app connecting forever.
+      if (!PikaWebViewModule.isWebViewSupported()) {
+        setPhase({
+          kind: "failed",
+          server,
+          detail: getMessages().servers.webviewUnsupported,
+        });
+        return;
+      }
       setPhase({ kind: "connecting", server });
 
       if (options?.closeExistingChat) {
@@ -378,6 +404,13 @@ export default function AppShell() {
       }
 
       if (seq !== connectSeqRef.current) return;
+
+      const canReachLan = await ensureLanPermission(server.url);
+      if (seq !== connectSeqRef.current) return;
+      if (!canReachLan) {
+        setPhase({ kind: "lan-denied", server });
+        return;
+      }
 
       // Ensure pika_embed=mobile exists in this server's isolated WebView Profile.
       await ensureMobileEmbedCookie(server.url);
@@ -529,6 +562,8 @@ export default function AppShell() {
   const handleSignOut = useCallback(async () => {
     const current = phaseRef.current;
     if (current.kind !== "workspace") return;
+    // The request needs the session that signing out ends.
+    await PikaWebViewModule.flushTemporaryTopic();
     try {
       await signOutServer(current.server.url);
     } catch {
@@ -701,6 +736,42 @@ export default function AppShell() {
     },
     [],
   );
+
+  const handleNotificationTap = useCallback(async () => {
+    const tap = await PikaWebViewModule.takePendingNotification();
+    if (!tap) return;
+    const current = phaseRef.current;
+    if (current.kind !== "workspace") {
+      pendingNotificationRef.current = tap;
+      return;
+    }
+    if (tap.serverId !== current.server.id) return;
+    // The page lives on, so it must hear that its sheets are closed; it opens no other one before that.
+    const { modalReqId, toolsSessionId } = openSheetsRef.current;
+    if (modalReqId !== undefined) {
+      sendToChat({ type: "rpcResult", reqId: modalReqId, result: null });
+    }
+    if (toolsSessionId !== undefined) {
+      sendToChat({ type: "toolsSheetClosed", sessionId: toolsSessionId });
+    }
+    dismissOverlays(true);
+    setServerOverlay(null);
+    const assistantId = assistantIdOfPath(tap.path);
+    if (assistantId) {
+      setSelectedAssistantId(assistantId);
+      void writeLastAssistant(current.server.id, assistantId);
+    }
+    navigateChat(tap.path);
+  }, [dismissOverlays, navigateChat, sendToChat]);
+
+  // Subscribe first, then pull: a tap that started the app came before any listener.
+  useEffect(() => {
+    const sub = PikaWebViewModule.addListener("onNotificationTap", () => {
+      void handleNotificationTap();
+    });
+    void handleNotificationTap();
+    return () => sub.remove();
+  }, [handleNotificationTap]);
 
   // Chat WebView message dispatcher.
   const handleChatMessage = useCallback(
@@ -960,6 +1031,7 @@ export default function AppShell() {
 
       {phase.kind === "connecting" ||
       phase.kind === "incompatible" ||
+      phase.kind === "lan-denied" ||
       phase.kind === "failed" ? (
         <ConnectingScreen
           mode={phase.kind}
@@ -1145,6 +1217,7 @@ export default function AppShell() {
                 style={StyleSheet.absoluteFill}
                 pageRole="chat"
                 origin={phase.server.url}
+                serverId={phase.server.id}
                 path={phase.initialPath}
                 script={bridgeScript}
                 topInsetColor={colors.surfaceContainer}

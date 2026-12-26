@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pika_channel_replies">回复通知</string>
+    <string name="pika_channel_replies_desc">助手回复完成时发送通知</string>
+    <string name="pika_channel_streaming">后台回复保活</string>
+    <string name="pika_channel_streaming_desc">离开应用后短暂保持连接以等待回复完成</string>
+    <string name="pika_streaming_title">正在等待助手回复…</string>
+    <string name="pika_streaming_body">保持后台连接直至本轮回复完成</string>
+
+    <string name="pika_download_failed">下载失败</string>
+    <string name="pika_open_with">打开方式</string>
+    <string name="pika_share">分享</string>
+    <string name="pika_share_failed">分享失败</string>
+    <string name="pika_saved">已保存 %1$s</string>
+    <string name="pika_save_failed">保存失败</string>
+    <string name="pika_saved_gallery">已保存到相册</string>
+    <string name="pika_saved_downloads">已保存到 下载/Pika Chat：%1$s</string>
+</resources>

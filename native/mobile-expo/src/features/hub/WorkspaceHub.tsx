@@ -4,7 +4,7 @@ import {
   Icon,
   Text as ComposeText,
 } from "@expo/ui/jetpack-compose";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -127,6 +127,19 @@ export function WorkspaceHub({
   const [accountOpen, setAccountOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // A tapped notification closes the Hub under its open sheets.
+  useEffect(() => {
+    if (hubOpen) return;
+    setActionTopic(null);
+    setRenamingTopic(null);
+    setDeletingTopic(null);
+    setActionAssistant(null);
+    setDeletingAssistant(null);
+    setAccountOpen(false);
+    setThemeOpen(false);
+    setSettingsOpen(false);
+  }, [hubOpen]);
 
   const effectiveAssistantId = hub.effectiveAssistantId;
   const hasNewTopicDraft =

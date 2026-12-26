@@ -40,6 +40,7 @@ const config: ExpoConfig = {
           usesCleartextTraffic: true,
           useLegacyPackaging: true,
           minSdkVersion: 26,
+          targetSdkVersion: 37,
         },
       },
     ],

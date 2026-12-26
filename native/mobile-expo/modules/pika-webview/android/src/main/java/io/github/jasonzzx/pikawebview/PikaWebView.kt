@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import android.webkit.WebViewClient
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
@@ -47,6 +49,7 @@ class PikaWebView(context: Context, appContext: AppContext) : ExpoView(context, 
     private set
   var origin = ""
     private set
+  var serverId = ""
   var path = ""
     private set
   var script = ""
@@ -108,7 +111,7 @@ class PikaWebView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     val activity = appContext.throwingActivity
     val targetPage: ManagedWebPage = if (role == "chat") {
-      ChatPage.open(activity, origin, script, dynamicCss)
+      ChatPage.open(activity, origin, script, dynamicCss).also { it.serverId = serverId }
     } else {
       val existing = page as? EphemeralPage
       if (existing != null && existing.origin == origin && existing.role == role) {
@@ -259,6 +262,7 @@ sealed class ManagedWebPage(
   var view: PikaWebView? = null
   private var reply: JavaScriptReplyProxy? = null
   private val pendingMessages = ArrayDeque<String>()
+  private var pendingFile: JSONObject? = null
   protected var booted = false
   private var closed = false
   private var currentDynamicCss = initialDynamicCss
@@ -287,34 +291,73 @@ sealed class ManagedWebPage(
       if (!isMainFrame || source.toString() != origin) return@addWebMessageListener
       reply = proxy
       flushPendingMessages()
+      // Reading `data` of an array buffer message throws.
+      if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+        handleFileBytes(message.arrayBuffer)
+        return@addWebMessageListener
+      }
       val raw = message.data ?: return@addWebMessageListener
-      handleWebMessage(raw)
+      handleWebMessage(raw, proxy)
     }
     WebViewCompat.addDocumentStartJavaScript(webView, "if (window === top) { $script }", rules)
   }
 
-  private fun handleWebMessage(raw: String) {
+  private fun handleWebMessage(raw: String, frame: JavaScriptReplyProxy) {
     val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
     val type = json.optString("type")
-    if (type == "ready") {
-      // Sync latest dynamic theme on every document start (including full reloads)
-      // so stale initialDynamicCss baked into the document-start script never sticks.
-      sendDynamicCssNow()
-      view?.message(raw)
-      return
+    val isAllowed = when (type) {
+      in CHAT_MESSAGES -> role == "chat"
+      in EMBED_MESSAGES -> role == "embed"
+      in FILE_MESSAGES -> role != "auth"
+      else -> true
     }
-    if (type == "swipeAllow") {
-      if (role == "chat") {
-        view?.findAncestorSwipeDeck()?.setWebSwipeAllowed(json.optBoolean("allowed", false))
+    if (!isAllowed) return
+    when (type) {
+      "ready" -> {
+        // Sync latest dynamic theme on every document start (including full reloads)
+        // so stale initialDynamicCss baked into the document-start script never sticks.
+        sendDynamicCssNow()
+        view?.message(raw)
       }
+      "swipeAllow" -> view?.findAncestorSwipeDeck()?.setWebSwipeAllowed(json.optBoolean("allowed", false))
+      "notify" -> handleNotify(json.optString("title"), json.optString("body"), json.optString("path"))
+      "setGenerating" -> PikaRuntimeState.setGenerating(activity, json.optBoolean("active"))
+      "setTemporaryTopic" -> when (val topicId = json.opt("topicId")) {
+        JSONObject.NULL -> PikaTemporaryTopic.save(activity, origin, null)
+        is String -> if (topicId.length in 1..64) PikaTemporaryTopic.save(activity, origin, topicId)
+      }
+      "shareLink" -> {
+        val title = json.optString("title")
+        val url = json.optString("url")
+        if (title.length <= 500 && url.length <= 2048 && PikaHttpFetch.originOf(Uri.parse(url)) == origin) {
+          PikaFileTransfer.shareLink(activity, title, url)
+        }
+      }
+      "file" -> pendingFile = json
+      "download" -> {
+        val url = Uri.parse(json.optString("url"))
+        if (PikaFileTransfer.isDownloadableFileUrl(origin, url)) PikaFileTransfer.download(activity, origin, url)
+      }
+      "mcpOAuthPrepare" -> McpOAuthRegistry.prepare(this, frame, json.optInt("call"))
+      "mcpOAuthOpen" -> McpOAuthRegistry.open(activity, frame, json)
+      "mcpOAuthCancel" -> McpOAuthRegistry.cancel(frame)
+      else -> view?.message(raw)
+    }
+  }
+
+  protected open fun handleNotify(title: String, body: String, path: String) = Unit
+
+  // The listener runs on the UI thread, so a file header and its bytes arrive in the order they were posted.
+  private fun handleFileBytes(bytes: ByteArray) {
+    val header = pendingFile ?: return
+    pendingFile = null
+    val name = header.optString("name")
+    val mimeType = header.optString("mimeType")
+    if (header.optString("action") == "share") {
+      PikaFileTransfer.shareBytes(activity, name, mimeType, bytes)
       return
     }
-    // Role-based filtering: only the persistent chat WebView may trigger
-    // notifications, generation/temporary state, or mobile-only chat actions.
-    if (role != "chat" && type in CHAT_ONLY_MESSAGES) {
-      return
-    }
-    view?.message(raw)
+    PikaFileTransfer.saveBytes(activity, name, mimeType, bytes)
   }
 
   fun updateDynamicCss(css: String) {
@@ -383,9 +426,16 @@ sealed class ManagedWebPage(
     postToWeb(payload)
   }
 
+  protected open fun onDocumentStarted() {
+    McpOAuthRegistry.cancel(this)
+  }
+
+  protected open fun onDocumentFinished() = Unit
+
   open fun close(preservePath: Boolean = false) {
     if (closed) return
     closed = true
+    McpOAuthRegistry.cancel(this)
     val host = view
     view = null
     host?.onPageClosed(this, preservePath)
@@ -409,24 +459,32 @@ sealed class ManagedWebPage(
   private inner class Client : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       val url = request.url
-      val sameOrigin = "${url.scheme}://${url.encodedAuthority}" == origin
       val sharePath = url.path == "/s" || url.path?.startsWith("/s/") == true
-      if (sameOrigin && !sharePath) return false
+      if (PikaHttpFetch.originOf(url) == origin && !sharePath) {
+        if (role == "auth" || !PikaFileTransfer.isOpenableFileUrl(origin, url)) return false
+        PikaFileTransfer.open(activity, origin, url)
+        return true
+      }
       if (request.hasGesture()) {
         runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
       }
       return true
     }
 
+    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+      onDocumentStarted()
+    }
+
     override fun onPageFinished(view: WebView, url: String) {
       booted = true
+      onDocumentFinished()
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
       // Flush immediately so a force-kill right after sign-in never loses session cookies.
       WebViewCompat.getProfile(view).cookieManager.flush()
       val parsed = Uri.parse(url)
-      if ("${parsed.scheme}://${parsed.encodedAuthority}" != origin) return
+      if (PikaHttpFetch.originOf(parsed) != origin) return
       val pathWithQuery = buildString {
         append(parsed.path ?: "/")
         parsed.encodedQuery?.let { append("?").append(it) }
@@ -453,7 +511,8 @@ sealed class ManagedWebPage(
   }
 
   companion object {
-    private val CHAT_ONLY_MESSAGES = setOf(
+    private val CHAT_MESSAGES = setOf(
+      "swipeAllow",
       "notify",
       "setGenerating",
       "setTemporaryTopic",
@@ -468,6 +527,8 @@ sealed class ManagedWebPage(
       "imageParamsSheet",
       "previewImage",
     )
+    private val EMBED_MESSAGES = setOf("download", "mcpOAuthPrepare", "mcpOAuthOpen", "mcpOAuthCancel")
+    private val FILE_MESSAGES = setOf("shareLink", "file")
   }
 }
 
@@ -478,9 +539,32 @@ class ChatPage private constructor(
   script: String,
   dynamicCss: String,
 ) : ManagedWebPage(activity, origin, "chat", script, dynamicCss) {
+  var serverId = ""
 
+  override fun handleNotify(title: String, body: String, path: String) {
+    if (title.length > 200 || body.length > 500) return
+    if (!path.startsWith("/") || path.length > 2048) return
+    PikaNotifications.postReply(activity, serverId, title, body, path)
+  }
+
+  override fun onDocumentStarted() {
+    super.onDocumentStarted()
+    PikaRuntimeState.setGenerating(activity, false)
+  }
+
+  override fun onDocumentFinished() {
+    val permissions = view?.appContext?.permissions ?: return
+    PikaNotifications.askPermissionOnce(activity, permissions)
+  }
+
+  // Every caller drops the page for good: server switch or removal, sign-out, Activity destruction, or a page
+  // that failed. The flush must not depend on which: a page opened next reports `null` first and would overwrite
+  // the entry.
   override fun close(preservePath: Boolean) {
-    if (current === this) current = null
+    if (current !== this) return
+    current = null
+    PikaRuntimeState.setGenerating(activity, false)
+    PikaTemporaryTopic.flush(activity)
     super.close(preservePath)
   }
 
@@ -488,14 +572,19 @@ class ChatPage private constructor(
     private var current: ChatPage? = null
 
     fun open(activity: Activity, origin: String, script: String, dynamicCss: String): ChatPage {
-      current?.let { if (it.origin == origin) return it }
+      // When Android recreates the Activity, React Native gets the new one before the old one's destruction,
+      // which it then ignores. So `OnActivityDestroys` never closes this page and the new Activity must replace it.
+      current?.let { if (it.origin == origin && it.activity === activity) return it }
       close()
       return ChatPage(activity, origin, script, dynamicCss).also { current = it }
     }
 
     fun close() {
       current?.close()
-      current = null
+    }
+
+    fun flushCookies() {
+      current?.let { WebViewCompat.getProfile(it.webView).cookieManager.flush() }
     }
   }
 }

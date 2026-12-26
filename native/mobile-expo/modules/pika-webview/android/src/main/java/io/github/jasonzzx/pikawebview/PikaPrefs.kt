@@ -1,6 +1,7 @@
 package io.github.jasonzzx.pikawebview
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /**
  * Direct reader/writer for the existing Capacitor `SharedPreferences("pika")`
@@ -10,10 +11,11 @@ import android.content.Context
 object PikaPrefs {
   private const val PREFS_NAME = "pika"
 
-  private fun prefs(context: Context) =
+  fun prefs(context: Context): SharedPreferences =
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-  fun get(context: Context, key: String): String? = prefs(context).getString(key, null)
+  /** Not `getString`, which throws on `connected_since`: the Capacitor app stored it as a Long. */
+  fun get(context: Context, key: String): String? = prefs(context).all[key]?.toString()
 
   fun set(context: Context, key: String, value: String?) {
     val editor = prefs(context).edit()

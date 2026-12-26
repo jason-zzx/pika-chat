@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
   <queries>
-    <intent>
-      <action android:name="android.intent.action.VIEW" />
-      <data android:scheme="content" android:mimeType="*/*" />
-    </intent>
     <intent>
       <action android:name="android.media.action.IMAGE_CAPTURE" />
     </intent>
   </queries>
 
   <application>
+    <service
+      android:name=".GenerationKeepAliveService"
+      android:exported="false"
+      android:foregroundServiceType="shortService" />
+
     <provider
       android:name="androidx.core.content.FileProvider"
       android:authorities="${applicationId}.fileprovider"
