@@ -18,7 +18,8 @@
    - **我的分享**：列表、复制链接、复用 P3 系统分享、公开/仅站内切换、撤销二次确认。
    - **关于**：Pika 品牌头、客户端版本与服务端版本展示、复制版本信息、手动检查 GitHub Release 更新。
 2. **助手管理（[ui-spec.md §4.6](../12-25-expo-mobile/research/ui-spec.md#46-助手管理全部助手编辑原生记忆与原生知识库)）**：
-   - 全部助手列表、新建/编辑助手表单（Emoji 选择、名称、系统提示词、默认模型、折叠高级参数：Temperature / Top-P / 上下文条数）与删除确认。
+   - 全部助手列表、新建/编辑助手表单（Emoji 选择、名称、系统提示词、默认模型、折叠高级参数：Temperature / Top-P / 上下文条数）与删除确认（并在导航页接入 `+` / 全部助手及助手操作 Sheet 的完整菜单项）。
+   - **导入对话 ZIP**：从助手操作 Sheet 唤起系统文件选择器选择 `.zip` 导出包，本地解包并调用 `POST /api/assistants/[id]/topics/import`（multipart `conversation` + `files`），导入成功后刷新话题列表并跳转至新导入话题。
 3. **原生助手记忆管理（对齐 [MemoryManager.tsx](../../../src/components/assistant/MemoryManager.tsx)）**：
    - 对接 `GET /api/assistants/[id]/memories`、`PATCH /api/assistants/[id]/memories/[memoryId]`、`DELETE /api/assistants/[id]/memories/[memoryId]`；展示字符占用百分比进度条与满额提示；支持带 `version` 乐观并发的编辑与删除确认。
    - **来源消息直跳**：点击记忆来源先重校验该记忆与 `messageId` 仍有效，有效则关闭页面并直接驱动常驻聊天 WebView 跳转至 `/assistant/[aid]/[tid]?m=<groupId>&v=<messageId>` 并滑回聊天页。

@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "Authoritative M3 UI specification for Workspace Hub (§4.2), Global Search (§4.3), Server Management (§4.4), Plan C native sheets & image preview (§5), gestures & Back stack (§3.3)"}
+{"file": ".trellis/tasks/12-25-expo-mobile/design.md", "reason": "Cross-stage mobile architecture: role filtering, Profile lifecycle, bidirectional sync, and cold-start priority"}
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "P1-landed Expo Android contracts: mobileApi, pika_embed=mobile, PikaNativeMobile, modules/pika-webview onFail/resumePath/shared renderer, PikaSwipeDeck, and SharedPreferences(pika) compatibility"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Theme preference DB source-of-truth, 7+1 preset tokens, and refresh sync rules"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "Bilingual copy discipline (en + zh-CN) and locale rules when touching Web chat components"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Cookie/Origin boundaries, /api/auth/get-session, /api/auth/sign-out, and no cookie forwarding on redirects"}

@@ -30,7 +30,7 @@ Android Activity (Edge-to-Edge, singleTask)
         ├── Layer 0: 全屏原生导航页 (Workspace Hub)
         │     ├── TopBar (60dp: 服务器胶囊 | 搜索图标 | 回聊天)
         │     ├── AssistantRail (横向胶囊 + 新建/全部助手)
-        │     ├── TopicLists (收藏 + keyset 分页, 状态: 等待确认 > 生成中 > 时间) + Extended FAB
+        │     ├── TopicLists (收藏 + keyset 分页, 状态: 等待确认 > 生成中 > 草稿 > 时间) + Extended FAB
         │     └── BottomThumbBar (账号菜单 | 深浅切换 | 设置)
         ├── Layer 1: 常驻聊天 WebView(role="chat", 单实例持久挂载)
         │     └── /assistant/<aid> 或 /assistant/<aid>/<tid> (pika_embed=mobile)
@@ -111,35 +111,8 @@ Android Activity (Edge-to-Edge, singleTask)
 
 ### 4.2 `window.pikaNative.mobile` 可选接口（仅 `chat` 实例注入，追加至 `src/global.d.ts`）
 
-```ts
-interface PikaNativeMobile {
-  openHub(): void;
-  openNativeRoute(href: string): void;
-  onHostEvent(listener: (event: MobileHostEvent) => void): () => void;
-  // 以下在 P2 随实现一并定义：
-  reportChatState(state: {
-    assistantId: string | null;
-    topicId: string | null;
-    topicTitle: string | null;
-  }): void;
-  /** 原语 1：列表 / 分组单选 Sheet（模型 / 推理强度 / 翻译语言 / 对话目录） */
-  openListSheet(payload: MobileListSheetRequest): Promise<string | null>;
-  /** 原语 2a：工具总面板实时事件会话（含 onClose 供网页清理订阅） */
-  openToolsSheet(
-    snapshot: MobileToolsSnapshot,
-    onAction: (action: MobileToolsAction) => void,
-    onClose: () => void,
-  ): { update(next: MobileToolsSnapshot): void; close(): void };
-  /** 原语 2b：生图参数面板 */
-  openImageParamsSheet(payload: MobileImageParamsRequest): Promise<MobileImageParamsResult | null>;
-  /** 原语 3：原生单图全屏预览器（缩放、复制、编辑此图、保存、分享） */
-  previewImage(payload: {
-    url: string;
-    filename: string;
-    canEdit: boolean;
-  }): Promise<{ action: "edit" } | null>;
-}
-```
+- P1 基础成员：`openHub`、`openNativeRoute`、`onHostEvent`（见 [native-expo.md](../../spec/guides/native-expo.md)）。
+- P2 完整扩展签名（`reportChatState` 含 `isTemporary`、`reportDraftKeys`、`openListSheet` 返回 `{ value: string | null } | null`、`openToolsSheet`、`openImageParamsSheet`、`previewImage` 及 `navigate` 可选 `searchHitQueue`）统一以 **[P2 design.md §3.1](../12-25-expo-mobile-core-nav-chat/design.md#31-srcglobaldts-新增类型零-any)** 为唯一权威定义，此处不再重复拷贝类型片段以免漂移。
 
 ### 4.3 原生资产与接口对齐细节
 - **11 个厂商矢量图标（P2）**：对齐 [src/components/provider/vendor-icons/marks.tsx](../../../src/components/provider/vendor-icons/marks.tsx) 的 11 个厂商标志，在 Expo 端使用 `react-native-svg` 提供同源矢量组件供紧凑模型列表与默认模型页复用。

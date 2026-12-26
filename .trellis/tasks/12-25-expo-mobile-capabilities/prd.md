@@ -28,7 +28,7 @@
    - 新增 `src/app/+native-intent.tsx`（`redirectSystemPath`），对 `io.github.jasonzzx.pikachat://mcp/oauth/return` 返回 `null`，防止 `expo-router` 将授权返回链接当成应用内路由跳到 404 页面。
    - 严禁导出 Pika Cookie、严禁导航 WebView 至 intent URI、严禁向已切换的页面/站点投递晚返回结果。开发期包名 `io.github.jasonzzx.pikachat.dev` 也注册同一 scheme，真机测试 MCP OAuth 时设备上只保留一份应用以免回调进错应用。
 6. **临时对话退出清理（`setTemporaryTopic`）**：
-   - 持久化至 `SharedPreferences("pika")` `temporary_topic`；在冷启动、P2 切服、删服（清除 Profile 前）、改 URL 与退出时读取该 Profile Cookie 异步发送 `DELETE <origin>/api/topics/<id>`；切后台（`onStop`）不清理。
+   - 持久化至 `SharedPreferences("pika")` `temporary_topic`；在冷启动、P2 切服、删服（清除 Profile 前）、改 URL、**原生退出登录（调用 `POST /api/auth/sign-out` 之前，对齐网页 `signOutAndReset`）**与退出时读取该 Profile Cookie 异步发送 `DELETE <origin>/api/topics/<id>`；切后台（`onStop`）不清理。
 
 ## Out of Scope
 
