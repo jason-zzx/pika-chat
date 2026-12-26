@@ -215,10 +215,11 @@ interface PikaNativeFile { name: string; type: string; data: ArrayBuffer }
 
 ## `/api/health` and compatibility
 
-`GET /api/health` returns `{ ok: true, version }`, `version` imported from root
-`package.json`. The shell compares major.minor with its own version; a
-mismatch (or a missing `version` from an older server) is a non-blocking
-warning before connecting. Existing callers only read `ok`.
+`GET /api/health` returns `{ ok: true, version, mobileApi: 1 }`, `version` imported from root
+`package.json` and `mobileApi` exported as `MOBILE_API_VERSION` in `health.service.ts`.
+Desktop and legacy Capacitor shells compare major.minor with their own version as a non-blocking
+warning; the Expo Android app checks `mobileApi >= 1` as a hard compatibility gate. Existing callers
+only read `ok`.
 
 ## `window.pikaShell` (shell-ui <-> host)
 
@@ -616,6 +617,10 @@ URLs are ignored; other origins go to the system browser (http, https and mailto
 navigation **or redirect** of the page to another origin is refused and opened there as well
 (`on_navigation`), or a foreign page would load inside the app window. Permission requests are
 denied, except for several downloads in a row.
+
+## Expo Android shell (`native/mobile-expo`, parallel migration in progress)
+
+See [Native Expo Android Shell](./native-expo.md) for the P1-landed Expo CNG contracts (`pika_embed=mobile`, `window.pikaNative.mobile`, `modules/pika-webview` role filtering, shared renderer process, `onFail` / `resumePath`, and `PikaSwipeDeck`). Legacy Capacitor contracts above stay active until P5 cutover.
 
 ## Workspace isolation
 

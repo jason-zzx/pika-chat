@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "Verify Hub, Search, Server Management, Plan C sheets, drill-down animation, vendor icons, and §7 visual/accessibility checklist"}
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Verify P1/P2 Expo contracts, SharedPreferences(pika) compatibility, onFail/resumePath, and zero regression for browser/desktop/Capacitor"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify lint, typecheck, tests, no any/unchecked casts, accessibility, and touch target sizing"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Verify Profile isolation, 401/sign-out handling, and single-hop image fetch without forwarding cookies on 3xx redirects"}
