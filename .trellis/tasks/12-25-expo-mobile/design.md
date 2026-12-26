@@ -92,7 +92,7 @@ Android Activity (Edge-to-Edge, singleTask)
 
 | 子职责 | 归属阶段 | 实现要点 |
 | --- | --- | --- |
-| **Per-Origin Profile & Cookie** | P1 | `ProfileStore.getOrCreateProfile(origin)` + `WebViewCompat.setProfile`；连接前写入 `pika_embed=mobile` Cookie；导航/认证后主动 `flush()`；删服或改 origin 时沿用 `removeAllCookies` + `webStorage.deleteAllData()`（禁止对已加载 Profile 调 `deleteProfile`）；`OnActivityDestroys` 销毁单例 `ChatPage` 防 Activity 重建泄漏；原生 API 直接用 JS `fetch` + `credentials: "omit"` 透传 Cookie 与 `Origin` |
+| **Per-Origin Profile & Cookie** | P1 | `ProfileStore.getOrCreateProfile(origin)` + `WebViewCompat.setProfile`；连接前写入 `pika_embed=mobile` Cookie；导航/认证后主动 `flush()`；删服或改 origin 时沿用 `removeAllCookies` + `webStorage.deleteAllData()`（禁止对已加载 Profile 调 `deleteProfile`）；单例 `ChatPage` 只在 origin 与 Activity 都相同时复用（Activity 重建不触发 `OnActivityDestroys`，由 `ChatPage.open` 替换旧页防泄漏）；原生 API 直接用 JS `fetch` + `credentials: "omit"` 透传 Cookie 与 `Origin` |
 | **脚本注入、角色过滤与基础健壮性** | P1 | `addDocumentStartJavaScript` + `addWebMessageListener("pikaNativeHost", {origin})`（校验 `sourceOrigin == origin`、`isMainFrame` 与 `role` 过滤，支持 `WEB_MESSAGE_ARRAY_BUFFER`）；注入脚本内置 Host 事件队列防 React 订阅前丢消息；包含 `onRenderProcessGone` 重建恢复、外链 `ACTION_VIEW`、非 `ERR_ABORTED` 主帧失败转连接失败页；外层 `PikaWebView` 容器处理底/左右安全区与键盘避让，并仅对 `chat`/`auth` 留出顶部状态栏安全区涂 `--sidebar` 色（`embed` 上方已有原生顶栏，顶部边距为 `0`） |
 | **原生双层侧滑容器（`PikaSwipeDeck`）** | P1 | 单一 Kotlin `ExpoView` 同时承载 Hub 与 Chat，在 UI 线程原生完成手势接管、`-20%` 视差跟手位移与松手回弹，仅将最终开关状态通过 `onOpenChange` 通知 JS |
 | **`SharedPreferences("pika")` 直接读写** | P1 | 原样读写 Capacitor 既有键名（`state`、`appearance_mode`、`appearance_preset`、`connected_since`、`temporary_topic`），零迁移代码、零额外存储库 |

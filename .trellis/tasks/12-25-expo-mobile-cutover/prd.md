@@ -11,7 +11,12 @@
 
 1. **同包名覆盖安装兼容（零迁移代码）**：
    - 正式包名切回 `io.github.jasonzzx.pikachat`，`versionName` 读取根 `package.json`，`versionCode` 严格沿用 `major*10000 + minor*100 + patch`（高于旧版），沿用现有 PKCS12 签名配置（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / alias `pika-chat`）。
-   - 直接沿用原有 `SharedPreferences("pika")` 键名，实测覆盖安装老版本 Capacitor APK 后服务器列表与外观偏好无损保留。
+   - 直接沿用原有 `SharedPreferences("pika")` 键名，实测覆盖安装老版本 Capacitor APK 后服务器列表与外观偏好无损保留，并能自动连上原服务器（旧版把 `connected_since` 存为 Long，P3 已让 `PikaPrefs.get` 兼容）。
+   - **切替前确认的旧版行为差异**：
+     - 旧版首次打开某服务器时会写入 `pika_theme` Cookie，让登录页沿用应用外观；Expo 版未写，需确认登录页外观是否可接受；
+     - 旧版允许第三方 Cookie（`setAcceptThirdPartyCookies(true)`），Expo 版未设置，需确认没有功能依赖它；
+     - 下载位置由 `Download/` 改为 `Pictures/Pika Chat`（图片）与 `Download/Pika Chat`（其余）；
+     - `.dev` 开发包与正式包同时安装时，MCP OAuth 回调可能唤起错误的应用，验收前先卸载开发包。
    - **能力号升级检查**：若 P1 合入后、P5 正式切替前曾发布过包含部分移动改动的服务端版本，在 P5 切替时将服务端 `health.mobileApi` 与客户端最低要求一同加 1（如 `1 → 2`），阻断功能不全的中间版本服务端。
 2. **目录替换、独立工作区与清理**：
    - 删除旧 Capacitor 工程，将 `native/mobile-expo/` 迁至 `native/mobile/`（保持 `android/` 不提交 git，由 CNG `expo prebuild` 生成）。
@@ -34,5 +39,6 @@
 
 - [ ] 旧 Capacitor 依赖与目录彻底清除，`native/mobile` 已移出 `native/pnpm-workspace.yaml` 且根目录与 `native/desktop` 构建与测试全部绿灯（`pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`、`pnpm -C native/desktop test`）。
 - [ ] 从旧版 Capacitor 签名 APK 覆盖安装新版 Expo 签名 APK 成功：已保存的服务器列表与外观设置无损保留，重启不丢数据。
+- [ ] 新版服务端发布后，用公网服务端完成连接与附件下载（由 P3 移入）；Android 17 上未授予局域网权限时也不受影响。
 - [ ] Release 构建同时产出签名校验通过的 `arm64-v8a` 与 `armeabi-v7a` 分架构 APK（开启 R8 + 资源压缩 + 原生库压缩），体积符合预期。
 - [ ] `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 校验通过，`native-shell.md` 与双语 README 已准确反映最终架构。
