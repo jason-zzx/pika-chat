@@ -11,11 +11,13 @@ function runScript(role: "chat" | "embed" | "auth", initialDynamicCss = "") {
     initialDynamicCss,
   });
   const posted: unknown[] = [];
+  const listeners = new Map<string, (ev: unknown) => void>();
   const host: {
-    postMessage: (raw: string) => void;
+    postMessage: (raw: string | ArrayBuffer) => void;
     onmessage: ((ev: { data: string }) => void) | null;
   } = {
-    postMessage: (raw) => posted.push(JSON.parse(raw)),
+    postMessage: (raw) =>
+      posted.push(typeof raw === "string" ? JSON.parse(raw) : raw),
     onmessage: null,
   };
   const sheets: Array<{ css: string; replaceSync: (s: string) => void }> = [];
@@ -30,7 +32,9 @@ function runScript(role: "chat" | "embed" | "auth", initialDynamicCss = "") {
   };
   const fakeDocument = {
     adoptedStyleSheets: sheets,
-    addEventListener: () => {},
+    addEventListener: (type: string, listener: (ev: unknown) => void) => {
+      listeners.set(type, listener);
+    },
   };
   const runner = new Function(
     "window",
@@ -39,6 +43,7 @@ function runScript(role: "chat" | "embed" | "auth", initialDynamicCss = "") {
     "CSSStyleSheet",
     "Element",
     "getComputedStyle",
+    "location",
     script,
   );
   runner(
@@ -46,24 +51,137 @@ function runScript(role: "chat" | "embed" | "auth", initialDynamicCss = "") {
     fakeDocument,
     host,
     FakeCSSStyleSheet,
-    class {},
+    FakeElement,
     () => ({ overflowX: "visible", touchAction: "auto" }),
+    { origin: "https://chat.example" },
   );
-  return { script, posted, host, fakeWindow, fakeDocument };
+  return {
+    posted,
+    host,
+    listeners,
+    pikaNative: fakeWindow.pikaNative as Partial<NonNullable<Window["pikaNative"]>>,
+    fakeWindow,
+    fakeDocument,
+  };
+}
+
+/** A link whose `closest("a[download]")` finds itself. */
+class FakeElement {
+  href: string;
+  origin: string;
+  pathname: string;
+  constructor(href: string) {
+    const url = new URL(href);
+    this.href = href;
+    this.origin = url.origin;
+    this.pathname = url.pathname;
+  }
+  closest() {
+    return this;
+  }
 }
 
 describe("buildBridgeScript", () => {
-  it("injects base interface and omits P3 optional capabilities across all roles", () => {
-    for (const role of ["chat", "embed", "auth"] as const) {
-      const { script } = runScript(role);
-      expect(script).toContain('post({ type: "ready" })');
-      expect(script).not.toContain("setGenerating");
-      expect(script).not.toContain("setTemporaryTopic");
-      expect(script).not.toContain("shareLink");
-      expect(script).not.toContain("shareFile");
-      expect(script).not.toContain("saveFile");
-      expect(script).not.toContain("mcpOAuth");
-    }
+  it("injects each capability only into the roles that use it", () => {
+    const optional = [
+      "setGenerating",
+      "setTemporaryTopic",
+      "shareLink",
+      "shareFile",
+      "saveFile",
+      "mcpOAuth",
+      "mobile",
+    ];
+    const injected = (role: "chat" | "embed" | "auth") => {
+      const { posted, pikaNative } = runScript(role);
+      expect(posted).toEqual([{ type: "ready" }]);
+      expect(pikaNative.notify).toBeTypeOf("function");
+      expect(pikaNative.navigation).toBeDefined();
+      return optional.filter((name) => name in pikaNative);
+    };
+    expect(injected("chat")).toEqual([
+      "setGenerating",
+      "setTemporaryTopic",
+      "shareLink",
+      "shareFile",
+      "saveFile",
+      "mobile",
+    ]);
+    expect(injected("embed")).toEqual([
+      "shareLink",
+      "shareFile",
+      "saveFile",
+      "mcpOAuth",
+    ]);
+    expect(injected("auth")).toEqual([]);
+  });
+
+  it("posts chat state and sends a file as a header followed by its bytes", () => {
+    const { posted, pikaNative } = runScript("chat");
+    pikaNative.setGenerating?.(true);
+    pikaNative.setTemporaryTopic?.("t1");
+    pikaNative.setTemporaryTopic?.(null);
+    const data = new ArrayBuffer(4);
+    pikaNative.saveFile?.({ name: "a.zip", type: "application/zip", data });
+    expect(posted.slice(1)).toEqual([
+      { type: "setGenerating", active: true },
+      { type: "setTemporaryTopic", topicId: "t1" },
+      { type: "setTemporaryTopic", topicId: null },
+      {
+        type: "file",
+        action: "save",
+        name: "a.zip",
+        mimeType: "application/zip",
+      },
+      data,
+    ]);
+    expect(posted.at(-1)).toBe(data);
+  });
+
+  it("settles each MCP OAuth call with the reply of the same call", async () => {
+    const { posted, host, pikaNative } = runScript("embed");
+    const oauth = pikaNative.mcpOAuth!;
+    const reply = (call: number, result: unknown, failed: boolean) =>
+      host.onmessage?.({
+        data: JSON.stringify({ type: "mcpOAuthResult", call, result, failed }),
+      });
+
+    const prepared = oauth.prepare();
+    expect(posted.at(-1)).toEqual({ call: 1, type: "mcpOAuthPrepare" });
+    reply(1, { kind: "android" }, false);
+    expect(await prepared).toEqual({ kind: "android" });
+
+    const input = { authorizationUrl: "https://idp.example/a", requestId: "r" };
+    const cancelled = oauth.open(input);
+    const failed = oauth.open(input);
+    expect(posted.at(-1)).toEqual({ call: 3, type: "mcpOAuthOpen", ...input });
+    reply(3, null, true);
+    reply(2, null, false);
+    await expect(failed).rejects.toThrow();
+    expect(await cancelled).toBeNull();
+  });
+
+  it("takes over download links to files of the server in embed pages only", () => {
+    expect(runScript("chat").listeners.has("click")).toBe(false);
+
+    const { posted, listeners } = runScript("embed");
+    const click = (href: string) => {
+      let prevented = false;
+      listeners.get("click")?.({
+        target: new FakeElement(href),
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      return prevented;
+    };
+    expect(click("https://chat.example/api/files/f1")).toBe(true);
+    expect(posted.slice(1)).toEqual([
+      { type: "download", url: "https://chat.example/api/files/f1" },
+    ]);
+    expect(click("https://chat.example/api/files/f1/other")).toBe(false);
+    expect(click("https://other.example/api/files/f1")).toBe(false);
+    expect(posted).toHaveLength(2);
   });
 
   it("queues host events arriving before onHostEvent subscription and replays them in order", () => {
@@ -195,15 +313,5 @@ describe("buildBridgeScript", () => {
       }),
     });
     expect(closed).toBe(1);
-  });
-
-  it("omits window.pikaNative.mobile on embed and auth roles", () => {
-    for (const role of ["embed", "auth"] as const) {
-      const { fakeWindow } = runScript(role);
-      const pikaNative = fakeWindow.pikaNative as Record<string, unknown>;
-      expect(pikaNative.notify).toBeTypeOf("function");
-      expect(pikaNative.navigation).toBeDefined();
-      expect(pikaNative.mobile).toBeUndefined();
-    }
   });
 });

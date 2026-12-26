@@ -87,10 +87,6 @@ object PikaFileChooser {
     current.callback.onReceiveValue(null)
   }
 
-  fun clearCameraCache(activity: Activity?) {
-    activity?.let { File(it.cacheDir, "camera").listFiles()?.forEach { f -> f.delete() } }
-  }
-
   fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     if (requestCode !in REQ_CAMERA..REQ_FILE) return
     val current = pending ?: return

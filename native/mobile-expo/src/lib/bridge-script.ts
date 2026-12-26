@@ -9,10 +9,10 @@ export type BridgeScriptOptions = {
   initialDynamicCss: string;
 };
 
+/** Messages that reach React Native. Kotlin consumes the others, such as `notify` or `file`, itself. */
 export type WebToNativeMessage =
   | { type: "ready" }
   | { type: "canGoBack"; value: boolean }
-  | { type: "notify"; title: string; body: string; path: string }
   | { type: "showServerMenu" }
   | { type: "openServers"; screen: "list" | "add" }
   | { type: "openHub" }
@@ -49,12 +49,13 @@ export type NativeToWebMessage =
  * Builds the document-start JavaScript injected into the main frame of a
  * `PikaWebView`. Runs before any page script executes.
  *
- * Role contract (P2):
+ * Role contract (Kotlin drops messages of other roles as well):
  * - All 3 roles (`chat` | `embed` | `auth`) receive required base `pikaNative`
  *   methods so shared components (e.g. ChatPoolBridge calling `notify`) never
  *   throw TypeError; Kotlin filters non-chat messages silently.
- * - Optional P3 capabilities (`setGenerating`, `setTemporaryTopic`, `shareLink`,
- *   `shareFile`, `saveFile`, `mcpOAuth`) remain omitted until P3.
+ * - `chat` receives `setGenerating` and `setTemporaryTopic`, `embed` receives
+ *   `mcpOAuth` and downloads from `a[download]` links, and both receive
+ *   `shareLink`, `shareFile` and `saveFile`.
  * - Only `role === "chat"` receives `window.pikaNative.mobile` (with queued
  *   host events, single-flight modal RPCs, live tools sheet session, draft/chat
  *   state reporters) and the 4-condition opt-in swipe guard.
@@ -71,6 +72,8 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
   var activeRpc = null;
   var nextSessionId = 1;
   var activeToolsSession = null;
+  var oauthCalls = new Map();
+  var nextOauthCall = 1;
 
   // Dynamic theme sheet via adoptedStyleSheets: sits after page <link> rules
   // in the cascade and avoids first-frame flicker.
@@ -127,6 +130,14 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
         activeToolsSession = null;
         onClose();
       }
+      return;
+    }
+    if (msg.type === "mcpOAuthResult") {
+      var pending = oauthCalls.get(msg.call);
+      if (!pending) return;
+      oauthCalls.delete(msg.call);
+      if (msg.failed) pending.reject(new Error("Could not start MCP OAuth"));
+      else pending.resolve(msg.result);
     }
   };
 
@@ -165,7 +176,45 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
     })
   };
 
+  if (cfg.role !== "auth") {
+    // Kotlin pairs the header with the ArrayBuffer that directly follows it.
+    var postFile = function(action, file) {
+      post({ type: "file", action: action, name: file.name, mimeType: file.type });
+      pikaNativeHost.postMessage(file.data);
+    };
+    base.shareLink = function(input) { post({ type: "shareLink", title: input.title, url: input.url }); };
+    base.shareFile = function(file) { postFile("share", file); };
+    base.saveFile = function(file) { postFile("save", file); };
+  }
+
+  if (cfg.role === "embed") {
+    var callOAuth = function(message) {
+      return new Promise(function(resolve, reject) {
+        var call = nextOauthCall++;
+        oauthCalls.set(call, { resolve: resolve, reject: reject });
+        post(Object.assign({ call: call }, message));
+      });
+    };
+    base.mcpOAuth = Object.freeze({
+      prepare: function() { return callOAuth({ type: "mcpOAuthPrepare" }); },
+      open: function(input) {
+        return callOAuth({ type: "mcpOAuthOpen", authorizationUrl: input.authorizationUrl, requestId: input.requestId });
+      },
+      cancel: function() { post({ type: "mcpOAuthCancel" }); }
+    });
+
+    // The WebView has no downloads of its own: it would open the link as a page.
+    document.addEventListener("click", function(ev) {
+      var a = ev.target instanceof Element ? ev.target.closest("a[download]") : null;
+      if (!a || a.origin !== location.origin || !/^\\/api\\/files\\/[^/]+$/.test(a.pathname)) return;
+      ev.preventDefault();
+      post({ type: "download", url: a.href });
+    }, true);
+  }
+
   if (cfg.role === "chat") {
+    base.setGenerating = function(active) { post({ type: "setGenerating", active: Boolean(active) }); };
+    base.setTemporaryTopic = function(topicId) { post({ type: "setTemporaryTopic", topicId: topicId || null }); };
     base.mobile = Object.freeze({
       openHub: function() { post({ type: "openHub" }); },
       openNativeRoute: function(href) { post({ type: "openNativeRoute", href: String(href || "") }); },

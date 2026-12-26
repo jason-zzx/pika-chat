@@ -15,8 +15,10 @@ import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  DownloadIcon,
   EditIcon,
   RefreshIcon,
+  ShareIcon,
 } from "../../components/Icons";
 import { getMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
@@ -95,9 +97,9 @@ export function ImagePreviewOverlay({
   if (!request) return null;
 
   async function handleCopy() {
-    if (!filePath || !request) return;
+    if (!filePath) return;
     try {
-      await PikaWebViewModule.copyImageToClipboard(filePath, request.filename);
+      await PikaWebViewModule.copyImageToClipboard(filePath);
       setCopyStatus("ok");
     } catch {
       setCopyStatus("error");
@@ -217,6 +219,34 @@ export function ImagePreviewOverlay({
                 <Text style={styles.actionLabel}>{t.sheets.editImage}</Text>
               </Pressable>
             ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                void PikaWebViewModule.saveLocalFile(filePath);
+              }}
+              style={({ pressed }) => [
+                styles.actionBtn,
+                pressed && { opacity: 0.75 },
+              ]}
+            >
+              <DownloadIcon size={20} color="#FFFFFF" />
+              <Text style={styles.actionLabel}>{t.sheets.saveImage}</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                void PikaWebViewModule.shareLocalFile(filePath);
+              }}
+              style={({ pressed }) => [
+                styles.actionBtn,
+                pressed && { opacity: 0.75 },
+              ]}
+            >
+              <ShareIcon size={20} color="#FFFFFF" />
+              <Text style={styles.actionLabel}>{t.sheets.shareImage}</Text>
+            </Pressable>
           </View>
         </View>
       ) : null}
@@ -289,22 +319,26 @@ const styles = StyleSheet.create({
   actionPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    borderRadius: 999,
+    gap: 4,
+    marginHorizontal: 8,
+    borderRadius: 28,
     backgroundColor: "rgba(24, 26, 30, 0.88)",
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   actionBtn: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    flexDirection: "row",
+    flexShrink: 1,
+    minWidth: 64,
+    minHeight: 52,
+    paddingHorizontal: 4,
     alignItems: "center",
-    gap: 8,
+    justifyContent: "center",
+    gap: 4,
   },
   actionLabel: {
     color: "#FFFFFF",
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: "500",
+    textAlign: "center",
   },
 });

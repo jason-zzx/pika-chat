@@ -1,40 +1,100 @@
 package io.github.jasonzzx.pikawebview
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.webkit.CookieManager
 import androidx.core.view.WindowCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
+import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
-private fun cookiesFor(origin: String): CookieManager =
+internal fun cookiesFor(origin: String): CookieManager =
   ProfileStore.getInstance().getOrCreateProfile(origin).cookieManager
 
 class PikaWebViewModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
   override fun definition() = ModuleDefinition {
     Name("PikaWebView")
 
+    Events("onNotificationTap")
+
     OnCreate {
-      PikaFileChooser.clearCameraCache(appContext.currentActivity)
-      (appContext.reactContext ?: appContext.currentActivity)?.let(PikaPreviewImage::clearCache)
+      listOf("camera", "preview", "open", "share", "download").forEach { PikaHttpFetch.clearCacheDir(context, it) }
+      PikaNotifications.createChannels(context)
+      // Left over when the app was swiped away or killed with a temporary chat open.
+      appContext.mainQueue.launch { PikaTemporaryTopic.flush(context) }
     }
 
-    // Prevent singleton ChatPage from retaining a destroyed Activity across
-    // locale/density configuration rebuilds.
+    OnActivityEntersForeground {
+      PikaRuntimeState.isActivityInForeground = true
+      GenerationKeepAliveService.stop(context)
+      McpOAuthRegistry.onCustomTabReturn()
+    }
+
+    OnActivityEntersBackground {
+      PikaRuntimeState.isActivityInForeground = false
+      ChatPage.flushCookies()
+      val activity = appContext.currentActivity ?: return@OnActivityEntersBackground
+      if (PikaRuntimeState.isGenerating && !activity.isChangingConfigurations && !activity.isFinishing) {
+        GenerationKeepAliveService.start(activity)
+      }
+    }
+
+    OnNewIntent { intent ->
+      if (intent.action == Intent.ACTION_VIEW) {
+        intent.dataString?.let(McpOAuthRegistry::receive)
+        return@OnNewIntent
+      }
+      // PikaWebViewPackage has stored the tap already. While JS is still starting, nobody listens and its first
+      // `takePendingNotification` finds the tap.
+      sendEvent("onNotificationTap")
+    }
+
+    // Prevent singleton ChatPage from retaining a destroyed Activity. Not sent when Android recreates the Activity,
+    // e.g. for a new locale or density; `ChatPage.open` handles that.
     OnActivityDestroys {
       PikaFileChooser.cancel()
-      PikaFileChooser.clearCameraCache(appContext.currentActivity)
       ChatPage.close()
     }
 
-    OnActivityResult { _, payload ->
+    OnActivityResult { activity, payload ->
       PikaFileChooser.onActivityResult(payload.requestCode, payload.resultCode, payload.data)
+      PikaFileTransfer.onActivityResult(activity, payload.requestCode, payload.data)
+    }
+
+    Function("isWebViewSupported") {
+      listOf(
+        WebViewFeature.WEB_MESSAGE_LISTENER,
+        WebViewFeature.DOCUMENT_START_SCRIPT,
+        WebViewFeature.MULTI_PROFILE,
+        WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER,
+      ).all(WebViewFeature::isFeatureSupported)
+    }
+
+    AsyncFunction("takePendingNotification") {
+      PikaNotifications.takePendingTap()?.let { mapOf("serverId" to it.serverId, "path" to it.path) }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("needsLanPermission") Coroutine { host: String ->
+      withContext(Dispatchers.IO) { PikaLanPermission.isNeeded(context, host) }
+    }
+
+    AsyncFunction("flushTemporaryTopic") Coroutine { ->
+      val request = withContext(Dispatchers.Main) { PikaTemporaryTopic.flush(context) }
+      withTimeoutOrNull(PikaTemporaryTopic.TIMEOUT_MS.toLong()) { request?.join() }
     }
 
     AsyncFunction("getCookie") { origin: String ->
@@ -51,7 +111,11 @@ class PikaWebViewModule : Module() {
     // clear its cookies and WebStorage instead, matching PikaHostPlugin.clearOriginData.
     AsyncFunction("clearProfile") { origin: String ->
       if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return@AsyncFunction
-      val profile = ProfileStore.getInstance().getProfile(origin) ?: return@AsyncFunction
+      val store = ProfileStore.getInstance()
+      // A server that was never connected has no profile, and for those `getProfile` may return an object that
+      // throws when used instead of null.
+      if (origin !in store.allProfileNames) return@AsyncFunction
+      val profile = store.getOrCreateProfile(origin)
       profile.cookieManager.removeAllCookies(null)
       profile.cookieManager.flush()
       profile.webStorage.deleteAllData()
@@ -62,11 +126,11 @@ class PikaWebViewModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("getPref") { key: String ->
-      PikaPrefs.get(appContext.reactContext ?: appContext.throwingActivity, key)
+      PikaPrefs.get(context, key)
     }
 
     AsyncFunction("setPref") { key: String, value: String? ->
-      PikaPrefs.set(appContext.reactContext ?: appContext.throwingActivity, key, value)
+      PikaPrefs.set(context, key, value)
     }
 
     AsyncFunction("resolveFileChooser") { requestId: Int, mode: String ->
@@ -92,22 +156,29 @@ class PikaWebViewModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("fetchPreviewImage") Coroutine { origin: String, url: String, filename: String ->
-      val ctx = appContext.reactContext ?: appContext.throwingActivity
       val cookie = withContext(Dispatchers.Main) { cookiesFor(origin).getCookie(origin) }
       withContext(Dispatchers.IO) {
-        PikaPreviewImage.fetch(ctx, origin, url, filename, cookie)
+        PikaHttpFetch.downloadToCache(context, origin, url, "preview", filename, cookie).file.absolutePath
       }
     }
 
-    AsyncFunction("copyImageToClipboard") { filePath: String, filename: String ->
-      val ctx = appContext.reactContext ?: appContext.throwingActivity
-      PikaPreviewImage.copyToClipboard(ctx, filePath, filename)
+    AsyncFunction("copyImageToClipboard") { filePath: String ->
+      PikaFileTransfer.copyImage(context, File(filePath))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("saveLocalFile") { filePath: String ->
+      PikaFileTransfer.saveLocalFile(appContext.throwingActivity, File(filePath))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("shareLocalFile") { filePath: String ->
+      PikaFileTransfer.share(appContext.throwingActivity, File(filePath))
     }.runOnQueue(Queues.MAIN)
 
     View(PikaWebView::class) {
       Events("onMessage", "onLocation", "onFail", "onFileChooserRequest")
       Prop("pageRole") { view: PikaWebView, role: String -> view.setRoleProp(role) }
       Prop("origin") { view: PikaWebView, origin: String -> view.setOriginProp(origin) }
+      Prop("serverId") { view: PikaWebView, serverId: String? -> view.serverId = serverId ?: "" }
       Prop("path") { view: PikaWebView, path: String -> view.setPathProp(path) }
       Prop("script") { view: PikaWebView, script: String -> view.script = script }
       Prop("topInsetColor") { view: PikaWebView, color: String? -> view.topInsetColor = color ?: "" }

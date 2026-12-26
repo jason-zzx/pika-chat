@@ -1,4 +1,4 @@
-import { requireNativeModule, requireNativeView } from "expo";
+import { NativeModule, requireNativeModule, requireNativeView } from "expo";
 import type { ReactNode, Ref } from "react";
 import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
@@ -11,7 +11,20 @@ export type FileChooserRequestEvent = {
   multiple: boolean;
 };
 
-type PikaWebViewModule = {
+export type NotificationTap = { serverId: string; path: string };
+
+type PikaWebViewModuleEvents = {
+  /** Only a reminder: pull the tap itself with `takePendingNotification`. */
+  onNotificationTap(): void;
+};
+
+declare class PikaWebViewModule extends NativeModule<PikaWebViewModuleEvents> {
+  isWebViewSupported(): boolean;
+  takePendingNotification(): Promise<NotificationTap | null>;
+  /** `false` below Android 17, once granted, and for hosts outside the local network. */
+  needsLanPermission(host: string): Promise<boolean>;
+  /** Deletes the open temporary chat from its server and waits for that at most 3 s. */
+  flushTemporaryTopic(): Promise<void>;
   getCookie(origin: string): Promise<string | null>;
   setCookies(origin: string, values: string[]): Promise<void>;
   clearProfile(origin: string): Promise<void>;
@@ -26,7 +39,10 @@ type PikaWebViewModule = {
     url: string,
     filename: string,
   ): Promise<string>;
-  copyImageToClipboard(filePath: string, filename: string): Promise<void>;
+  copyImageToClipboard(filePath: string): Promise<void>;
+  /** Starts saving and reports the result in a toast. */
+  saveLocalFile(filePath: string): Promise<void>;
+  shareLocalFile(filePath: string): Promise<void>;
 };
 
 export type PikaWebViewRef = {
@@ -40,6 +56,8 @@ export type PikaWebViewProps = ViewProps & {
   /** Named `pageRole` to avoid colliding with React Native's built-in ARIA `role` prop. */
   pageRole: PikaWebViewRole;
   origin: string;
+  /** Server the notifications of a `chat` page belong to. */
+  serverId?: string;
   path: string;
   script: string;
   /** 6-digit #RRGGBB color painted behind the status-bar top inset on chat/auth roles. */
