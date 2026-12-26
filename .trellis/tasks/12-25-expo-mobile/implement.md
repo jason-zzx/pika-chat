@@ -57,16 +57,18 @@ pnpm test
 
 ### 桌面端回归（触碰 `src/global.d.ts` 或共享 `pikaNative` 逻辑时必跑）
 ```bash
-pnpm -C native/desktop test
+pnpm --dir native/shell-ui test
+pnpm --dir native/desktop typecheck
+pnpm --dir native/desktop build
 ```
 
 ### 移动端构建与校验（P1–P5 按阶段执行）
 ```bash
 # P1–P4 并行目录（P5 后切换为 native/mobile）
-pnpm -C native/mobile-expo typecheck
-pnpm -C native/mobile-expo test
+pnpm --dir native/mobile-expo typecheck
+pnpm --dir native/mobile-expo test
 # 统一通过 prebuild 脚本（先将 theme-tokens.css oklch 转十六进制生成预设，再执行 expo prebuild）
-pnpm -C native/mobile-expo run prebuild -- --clean
+pnpm --dir native/mobile-expo run prebuild --clean
 cd native/mobile-expo/android && ./gradlew assembleDebug
 cd native/mobile-expo/android && ./gradlew assembleRelease
 ```

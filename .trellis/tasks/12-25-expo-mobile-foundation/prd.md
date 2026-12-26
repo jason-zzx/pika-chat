@@ -41,8 +41,8 @@
 
 ## Acceptance Criteria
 
-- [ ] `pnpm run prebuild -- --clean` + `assembleDebug` 编译通过，开发包名 `io.github.jasonzzx.pikachat.dev` 可与正式版共存，`android/` 与生成色板均未入库；`typecheck`、`test` 通过。
-- [ ] 在模拟器/真机通过两个非 3000 端口（如 `3101` 与 `3102`）验证：双端口 Profile 隔离、强杀保活、清空 Profile 不抛错、Activity 重建不崩、`fetch(credentials:"omit")` 成功调用 `/api/health`（`mobileApi: 1`）、`/api/assistants` 与 `GET /api/account/preferences`。
-- [ ] 在 P1 原生 `PikaSwipeDeck` 容器上真机实测：普通正文右滑原生跟手移动且不被 `touchcancel` 打断；宽代码块/表格横滚、Mermaid 拖拽、斜杠菜单/分享多选打开及长按选字下均不误触；返回键可正常关闭斜杠菜单与分享多选；键盘弹出时外层 `PikaWebView` 正确压缩高度使输入框露在键盘上方。
-- [ ] 验证 `chat`/`auth` 顶部状态栏安全区无遮挡且涂 `--sidebar` 色、`embed` 上方有原生顶栏时不出现双倍状态栏空白；`embed` 页无双顶栏/重复 `<h1>`/水合警告、不覆盖 `chat` 状态且不抛错、服务商详情与注册/2FA 页内返回正常；`onShowFileChooser` 在 `.md`/图片/`.zip` 场景分别弹出正确 `@expo/ui` 菜单或直达文件选择器，拍照无权限异常；`adoptedStyleSheets` 动态色与 7 套生成预设切换不闪烁、`refresh` 同步 `ThemeSync` 不回弹。
-- [ ] 根目录 `pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`（含 `overlay-dismiss`/斜杠菜单/分享栏单测）、桌面端 `test` 与现有 Capacitor `build` 全部回归通过。
+- [x] `pnpm run prebuild --clean` + `assembleDebug` 编译通过，开发包名 `io.github.jasonzzx.pikachat.dev` 可与正式版共存，`android/` 与生成色板均未入库；`typecheck`、`test` 通过。
+- [x] 在模拟器/真机通过两个非 3000 端口（如 `3101` 与 `3102`）验证：双端口 Profile 隔离、强杀保活、清空 Profile 不抛错、Activity 重建不崩、`fetch(credentials:"omit")` 成功调用 `/api/health`（`mobileApi: 1`）、`/api/assistants` 与 `GET /api/account/preferences`。
+- [x] 在 P1 原生 `PikaSwipeDeck` 容器上真机实测：普通正文右滑原生跟手移动且不被 `touchcancel` 打断；宽代码块/表格横滚、Mermaid 拖拽、斜杠菜单/分享多选打开及长按选字下均不误触；左滑取消下层 RN 按钮按压且动画中断不同步失灵；返回键可正常关闭斜杠菜单与分享多选；键盘弹出时外层 `PikaWebView` 正确压缩高度使输入框露在键盘上方。
+- [x] 验证 `chat`/`auth` 顶部状态栏安全区无遮挡且涂 `--sidebar` 色、`embed` 上方有原生顶栏时不出现双倍状态栏空白；`embed` 页无双顶栏/重复 `<h1>`/水合警告、系统字体生效、不覆盖 `chat` 状态且不抛错、服务商详情与注册/2FA 页内返回正常；渲染进程崩溃自动重建且断网恢复后支持重建；`onShowFileChooser` 在 `.md`/图片/`.zip` 场景分别弹出正确 `@expo/ui` 菜单或直达文件选择器，拍照无权限异常；`adoptedStyleSheets` 动态色与 7 套生成预设切换及整页重载后保持正确、`refresh` 同步 `ThemeSync` 不回弹。
+- [x] 根目录 `pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`（含 `overlay-dismiss`/斜杠菜单/分享栏单测）、`native/shell-ui` 测试 + `native/desktop` 类型检查与构建，以及现有 Capacitor `build` 全部回归通过。
