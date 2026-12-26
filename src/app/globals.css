@@ -266,3 +266,53 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
+
+/* Visual parity overrides when rendered inside the Expo mobile WebView shell. */
+html[data-embed="mobile"] {
+  /* Beat Next.js font's single-class variable rule regardless of CSS chunk order. */
+  --font-geist-sans: system-ui, -apple-system, "Roboto", "Noto Sans CJK SC", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+
+  body {
+    overscroll-behavior-y: contain;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"],
+  .chat-text,
+  .chat-markdown,
+  pre,
+  code {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
+  [data-slot="page-container"] {
+    padding: 0.5rem 1rem 2rem;
+    gap: 1rem;
+  }
+
+  [data-slot="page-header"] h1 {
+    display: none;
+  }
+
+  [data-slot="page-header"]:not([data-has-description]) {
+    display: none;
+  }
+
+  [data-slot="settings-card"] {
+    border-radius: 1.25rem;
+    box-shadow: none;
+    border-color: color-mix(in oklab, var(--border) 65%, transparent);
+  }
+}

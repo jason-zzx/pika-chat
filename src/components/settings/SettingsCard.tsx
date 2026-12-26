@@ -15,6 +15,7 @@ type SettingsCardProps = {
 export default function SettingsCard({ children, className }: SettingsCardProps) {
   return (
     <div
+      data-slot="settings-card"
       className={cn(
         "rounded-xl border border-border bg-card text-card-foreground shadow-xs",
         className,

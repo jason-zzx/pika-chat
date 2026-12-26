@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -11,6 +12,8 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Markdown from "@/components/chat/Markdown";
+import { useSlashMenu } from "@/components/chat/use-slash-menu";
+import ShareSelectionBar from "@/components/share/ShareSelectionBar";
 
 import {
   AlertDialog,
@@ -284,5 +287,148 @@ describe("overlay-dismiss", () => {
       stop();
       view.unmount();
     }
+  });
+
+  it("dismisses the slash command menu even while focus stays on the textarea", async () => {
+    const queryClient = new QueryClient();
+    function SlashHarness() {
+      const [draft, setDraft] = React.useState("");
+      const slash = useSlashMenu({
+        draft,
+        onDraftChange: setDraft,
+        onNewTopic: vi.fn(),
+      });
+      return h(
+        "div",
+        null,
+        slash.menu,
+        h("textarea", {
+          "aria-label": "Message",
+          value: draft,
+          ...slash.inputProps,
+          onKeyDown: slash.handleKeyDown,
+        }),
+      );
+    }
+
+    renderWithIntl(
+      h(QueryClientProvider, { client: queryClient }, h(SlashHarness)),
+    );
+    const textarea = screen.getByRole("textbox", { name: "Message" });
+    textarea.focus();
+    fireEvent.change(textarea, { target: { value: "/", selectionStart: 1 } });
+
+    await waitFor(() => expect(screen.getByRole("listbox")).not.toBeNull());
+    expect(document.activeElement).toBe(textarea);
+    expect(hasOpenOverlay()).toBe(true);
+
+    act(() => {
+      expect(dismissTopOverlay()).toBe(true);
+    });
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(hasOpenOverlay()).toBe(false);
+  });
+
+  it("closes a nested ShareSelectionBar menu before cancelling share selection", async () => {
+    const queryClient = new QueryClient();
+    const onCancel = vi.fn();
+    renderWithIntl(
+      h(
+        QueryClientProvider,
+        { client: queryClient },
+        h(ShareSelectionBar, {
+          messages: [
+            {
+              id: "m1",
+              role: "user",
+              parts: [{ type: "text", text: "Hello" }],
+            },
+          ],
+          topicId: "t1",
+          title: "Chat",
+          assistantName: "Assistant",
+          assistantIcon: "🤖",
+          includeAttachments: false,
+          onIncludeAttachmentsChange: vi.fn(),
+          onCancel,
+        }),
+      ),
+    );
+
+    expect(hasOpenOverlay()).toBe(true);
+
+    // Open the nested Export dropdown inside ShareSelectionBar
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-open][data-slot="dropdown-menu-content"]'),
+      ).not.toBeNull();
+    });
+
+    // First Back/Escape closes only the dropdown, not share selection
+    act(() => {
+      expect(dismissTopOverlay()).toBe(true);
+    });
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-open][data-slot="dropdown-menu-content"]'),
+      ).toBeNull();
+    });
+    expect(onCancel).not.toHaveBeenCalled();
+
+    // Second Back/Escape cancels share selection
+    act(() => {
+      expect(dismissTopOverlay()).toBe(true);
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes CreateShareLinkDialog inside ShareSelectionBar before cancelling share selection", async () => {
+    const queryClient = new QueryClient();
+    const onCancel = vi.fn();
+    renderWithIntl(
+      h(
+        QueryClientProvider,
+        { client: queryClient },
+        h(ShareSelectionBar, {
+          messages: [
+            {
+              id: "m1",
+              role: "user",
+              parts: [{ type: "text", text: "Hello" }],
+            },
+          ],
+          topicId: "t1",
+          title: "Chat",
+          assistantName: "Assistant",
+          assistantIcon: "🤖",
+          includeAttachments: false,
+          onIncludeAttachmentsChange: vi.fn(),
+          onCancel,
+        }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-open][role="dialog"]'),
+      ).not.toBeNull();
+    });
+
+    // First Back/Escape closes only CreateShareLinkDialog, not share selection
+    act(() => {
+      expect(dismissTopOverlay()).toBe(true);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-open][role="dialog"]')).toBeNull();
+    });
+    expect(onCancel).not.toHaveBeenCalled();
+
+    // Second Back/Escape cancels share selection
+    act(() => {
+      expect(dismissTopOverlay()).toBe(true);
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

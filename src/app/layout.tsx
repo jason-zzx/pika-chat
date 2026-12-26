@@ -10,6 +10,11 @@ import AppProviders from "@/components/providers/AppProviders";
 import { Toaster } from "@/components/ui/toast";
 import { CHAT_SIZE_COOKIE, parseChatSize } from "@/lib/chat-size";
 import {
+  EMBED_COOKIE_NAME,
+  EMBED_MOBILE_VALUE,
+  isMobileEmbedCookie,
+} from "@/lib/embed";
+import {
   parseThemeCookie,
   THEME_COOKIE_NAME,
   type ThemePreference,
@@ -65,6 +70,9 @@ export default async function RootLayout({
   // carries the client's resolved hint so the first paint is not wrong.
   const resolved =
     preference.mode === "system" ? themeCookie.resolved : preference.mode;
+  const mobileEmbed = isMobileEmbedCookie(
+    cookieStore.get(EMBED_COOKIE_NAME)?.value,
+  );
   const locale = await getLocale();
 
   return (
@@ -77,6 +85,7 @@ export default async function RootLayout({
         resolved === "dark" && "dark",
       )}
       data-chat-size={parseChatSize(cookieStore.get(CHAT_SIZE_COOKIE)?.value)}
+      data-embed={mobileEmbed ? EMBED_MOBILE_VALUE : undefined}
       data-theme={preference.preset === "default" ? undefined : preference.preset}
     >
       <body className="flex min-h-full flex-col">

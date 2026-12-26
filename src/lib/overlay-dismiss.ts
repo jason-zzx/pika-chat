@@ -7,6 +7,7 @@ const DISMISSIBLE_OVERLAY_SELECTOR = [
   '[data-open][data-slot="select-content"]',
   '[data-streamdown="table-fullscreen"]',
   '[data-streamdown="mermaid-fullscreen"]',
+  '[data-pika-overlay="open"]',
 ].join(", ");
 
 /** True when any dismissible Base UI modal/sheet/menu/popover/select or Streamdown fullscreen overlay is open. */
@@ -33,7 +34,7 @@ export function observeOpenOverlay(
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["data-open", "data-slot", "role"],
+    attributeFilter: ["data-open", "data-slot", "role", "data-pika-overlay"],
   });
   return () => observer.disconnect();
 }

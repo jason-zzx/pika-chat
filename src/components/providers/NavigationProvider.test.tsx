@@ -289,3 +289,96 @@ describe("NavigationProvider (standalone browser mode)", () => {
     expect(mockEnv.replace).toHaveBeenLastCalledWith("/assistant/a1");
   });
 });
+
+describe("NavigationProvider (mobile embed mode)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+    document.documentElement.dataset.embed = "mobile";
+    mockEnv.pathname = "/";
+    mockEnv.isMobile = false;
+  });
+
+  afterEach(() => {
+    delete document.documentElement.dataset.embed;
+    delete window.pikaNative;
+  });
+
+  it("ignores workspaceStack in chat zone while still dismissing open overlays", async () => {
+    const bridge = installNativeBridge();
+    const nav = renderNavigation({ withDialog: true });
+
+    act(() => nav.openTopic("a1", "t1"));
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(false);
+
+    mockEnv.replace.mockClear();
+    act(() => bridge.triggerBack());
+    expect(mockEnv.replace).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open modal" }));
+    await waitFor(() =>
+      expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(true),
+    );
+
+    act(() => bridge.triggerBack());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(false),
+    );
+  });
+
+  it("keeps provider-detail back in embed settings without ever stepping back to Home", () => {
+    const bridge = installNativeBridge();
+    mockEnv.pathname = "/settings/providers";
+    const nav = renderNavigation();
+
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(false);
+    act(() => bridge.triggerBack());
+    expect(mockEnv.replace).not.toHaveBeenCalled();
+
+    act(() => nav.openProviderDetail("cfg1"));
+    expect(mockEnv.replace).toHaveBeenLastCalledWith("/settings/providers/cfg1");
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(true);
+
+    act(() => bridge.triggerBack());
+    expect(mockEnv.replace).toHaveBeenLastCalledWith("/settings/providers");
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(false);
+
+    mockEnv.replace.mockClear();
+    act(() => bridge.triggerBack());
+    expect(mockEnv.replace).not.toHaveBeenCalled();
+  });
+
+  it("preserves auth sub-page back inside auth WebView", () => {
+    const bridge = installNativeBridge();
+    mockEnv.pathname = "/sign-in";
+    const nav = renderNavigation();
+
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(false);
+
+    act(() => nav.openAuthPage("/sign-up"));
+    expect(mockEnv.replace).toHaveBeenLastCalledWith("/sign-up");
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(true);
+
+    act(() => bridge.triggerBack());
+    expect(mockEnv.replace).toHaveBeenLastCalledWith("/sign-in");
+    expect(bridge.setCanGoBack).toHaveBeenLastCalledWith(false);
+  });
+
+  it("routes programmatic openSettings to native.mobile.openNativeRoute", () => {
+    installNativeBridge();
+    const openNativeRoute = vi.fn();
+    if (window.pikaNative) {
+      window.pikaNative.mobile = {
+        openHub: vi.fn(),
+        openNativeRoute,
+        onHostEvent: vi.fn(() => () => {}),
+      };
+    }
+    const nav = renderNavigation();
+
+    act(() => nav.openSettings("/settings/extensions?tab=mcp"));
+    expect(openNativeRoute).toHaveBeenCalledWith("/settings/extensions?tab=mcp");
+    expect(mockEnv.replace).not.toHaveBeenCalled();
+  });
+});

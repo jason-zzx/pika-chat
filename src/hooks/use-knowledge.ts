@@ -16,8 +16,9 @@ import type { AddKnowledge, KnowledgeAnchor, KnowledgeSources } from "@/lib/sche
 export type KnowledgeHitCall = { toolCallId: string; anchors: KnowledgeAnchor[] };
 type Source = NonNullable<KnowledgeSources[number]["sources"][number]>;
 
-const knowledgeKeys = {
-  assistant: (userId: string | null, id: string) => ["knowledge", userId, id] as const,
+export const knowledgeKeys = {
+  all: (userId: string | null) => ["knowledge", userId] as const,
+  assistant: (userId: string | null, id: string) => [...knowledgeKeys.all(userId), id] as const,
   list: (userId: string | null, id: string) => [...knowledgeKeys.assistant(userId, id), "list"] as const,
   sources: (userId: string | null, id: string) => [...knowledgeKeys.assistant(userId, id), "sources"] as const,
   card: (userId: string | null, id: string, topic: string, message: string, calls: KnowledgeHitCall[]) =>

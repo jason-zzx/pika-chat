@@ -14,6 +14,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usePikaNative } from "@/hooks/use-pika-native";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { assistantDraftHref, assistantTopicHref } from "@/lib/assistant-path";
+import { isMobileEmbedDocument } from "@/lib/embed";
 import {
   type AppNavState,
   canGoBack,
@@ -57,6 +58,12 @@ export type AppNavigation = {
 };
 
 const NavigationContext = createContext<AppNavigation | null>(null);
+
+function canStepInMobileEmbed(state: AppNavState): boolean {
+  return state.mode === "auth"
+    ? state.authStack.length > 1
+    : state.settingsStack !== null && state.settingsStack.length > 1;
+}
 
 function createRouterFallback(
   router: ReturnType<typeof useRouter>,
@@ -129,7 +136,7 @@ export default function NavigationProvider({
       stateRef.current = syncPathname(
         loadNavState() ?? openHomeState(),
         currentPathname,
-        { isMobile: mobile },
+        { isMobile: mobile || isMobileEmbedDocument() },
       );
     }
     return stateRef.current;
@@ -140,7 +147,11 @@ export default function NavigationProvider({
     if (!navBridge) {
       return;
     }
-    const nextCanGoBack = overlayOpenRef.current || canGoBack(getState());
+    const state = getState();
+    const canStepRoute = isMobileEmbedDocument()
+      ? canStepInMobileEmbed(state)
+      : canGoBack(state);
+    const nextCanGoBack = overlayOpenRef.current || canStepRoute;
     if (lastReportedCanGoBackRef.current === nextCanGoBack) {
       return;
     }
@@ -186,7 +197,11 @@ export default function NavigationProvider({
 
     const wasUninit = stateRef.current === null;
     const prev = getState();
-    const next = wasUninit ? prev : syncPathname(prev, pathname, { isMobile });
+    const next = wasUninit
+      ? prev
+      : syncPathname(prev, pathname, {
+          isMobile: isMobile || isMobileEmbedDocument(),
+        });
     if (wasUninit || next !== prev) {
       commitState(next);
     }
@@ -233,12 +248,16 @@ export default function NavigationProvider({
 
   const openSettings = useStableCallback(
     (tabHref: string = "/settings/general") => {
+      const { router: r, native: n } = envRef.current;
+      if (n?.mobile) {
+        n.mobile.openNativeRoute(tabHref);
+        return;
+      }
       const prev = getState();
       const wasInSettings = prev.settingsStack !== null;
       commitState(openSettingsState(prev, tabHref));
       providerDetailPushedRef.current = false;
 
-      const { router: r, native: n } = envRef.current;
       if (n === null && !wasInSettings) {
         settingsBrowserDepthRef.current = 1;
         r.push(tabHref);
@@ -252,7 +271,9 @@ export default function NavigationProvider({
     const { router: r, native: n, isMobile: mobile } = envRef.current;
     const href = `/settings/providers/${configId}`;
     commitState(
-      openProviderDetailState(getState(), configId, { isMobile: mobile }),
+      openProviderDetailState(getState(), configId, {
+        isMobile: mobile || isMobileEmbedDocument(),
+      }),
     );
     if (n === null && mobile) {
       providerDetailPushedRef.current = true;
@@ -286,6 +307,9 @@ export default function NavigationProvider({
 
   const goBack = useStableCallback(() => {
     const prev = getState();
+    if (isMobileEmbedDocument() && !canStepInMobileEmbed(prev)) {
+      return;
+    }
     const { state: next, target } = stepBack(prev);
     if (target === null) {
       return;

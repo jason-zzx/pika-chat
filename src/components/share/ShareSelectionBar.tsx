@@ -193,8 +193,17 @@ export default function ShareSelectionBar({
   return (
     <div
       role="toolbar"
+      tabIndex={-1}
+      data-pika-overlay="open"
       aria-label={t("barLabel")}
       className="flex shrink-0 flex-col gap-3 border-t border-border bg-background p-3"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
     >
       <div className="mx-auto flex w-full max-w-[52.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="flex items-center gap-4">
