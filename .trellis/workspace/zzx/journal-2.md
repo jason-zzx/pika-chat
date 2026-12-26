@@ -215,3 +215,28 @@
 - 用户离线备份更新签名的私钥和密码，正式发布前完成
 - v1.4.0 是否发布、何时发布由用户决定，更新日志到那时再提交
 - 发布 v1.4.0 之后的第一个版本时，验证从 1.4.0 的应用内更新，macOS 也要看
+
+
+## Session 84: Expo Mobile Migration Plan & P1 Foundation
+<!-- trellis-session: v=2 fp=43c013b9bdbdb11c -->
+
+**Date**: 2026-12-25
+**Task**: Expo Mobile Migration Plan & P1 Foundation
+**Branch**: `dev-v1.4`
+
+### Summary
+
+Completed Expo mobile migration UI spec & P1-P5 planning, implemented P1 foundation (mobileApi health check, preferences GET, web mobile embed contract & visual parity, Expo SDK 58 CNG workspace, Kotlin pika-webview & PikaSwipeDeck native module, @expo/ui attachment sheet), verified on Android 16 emulator and physical device, and applied ponytail-review cleanup.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9f5a435` | docs(trellis): add Expo mobile migration plan and P1 design |
+| `3fd01b4` | feat(mobile): add mobileApi health check, preferences GET, and web embed contract |
+| `08a287d` | feat(mobile-expo): bootstrap Expo foundation and native pika-webview module |
+| `7b6bc6b` | docs(trellis): record P1 acceptance and P2 follow-up notes |
+
+### Status
+
+[OK] **Completed**
