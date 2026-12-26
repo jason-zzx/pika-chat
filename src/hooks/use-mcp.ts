@@ -14,10 +14,16 @@ import type { McpOAuthStart } from "@/lib/schemas/mcp";
 const root = (userId: string | null) => ["mcp", userId] as const;
 const grants = (userId: string | null, id: string) => [...root(userId), "grants", id] as const;
 
+export const mcpKeys = {
+  all: root,
+  servers: (userId: string | null) => [...root(userId), "servers"] as const,
+  grants,
+};
+
 export function useMcpServers(enabled = true) {
   const userId = useAccountUserId();
   return useQuery({
-    queryKey: [...root(userId), "servers"],
+    queryKey: mcpKeys.servers(userId),
     queryFn: ({ signal }) => listMcpServers(signal),
     enabled: enabled && !!userId,
   });

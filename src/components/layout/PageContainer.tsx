@@ -11,6 +11,7 @@ export default function PageContainer({
 }) {
   return (
     <div
+      data-slot="page-container"
       className={cn(
         "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 p-6 pb-12",
         className,

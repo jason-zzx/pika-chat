@@ -64,6 +64,29 @@ declare global {
     data: ArrayBuffer;
   }
 
+  type MobileInvalidateDomain =
+    | "assistants"
+    | "topics"
+    | "models"
+    | "preferences"
+    | "memories"
+    | "knowledge"
+    | "mcp"
+    | "skills"
+    | "search"
+    | "files";
+
+  type MobileHostEvent =
+    | { type: "navigate"; path: string }
+    | { type: "invalidate"; domains: MobileInvalidateDomain[] }
+    | { type: "refresh" };
+
+  interface PikaNativeMobile {
+    openHub(): void;
+    openNativeRoute(href: string): void;
+    onHostEvent(listener: (event: MobileHostEvent) => void): () => void;
+  }
+
   interface PikaNative {
     serverName: string;
     appVersion?: string;
@@ -93,6 +116,8 @@ declare global {
     mcpOAuth?: PikaNativeMcpOAuth;
     navigation?: PikaNativeNavigation;
     desktop?: PikaNativeDesktop;
+    /** Expo mobile host extensions, injected only into the persistent chat WebView. */
+    mobile?: PikaNativeMobile;
   }
 
   interface Window {

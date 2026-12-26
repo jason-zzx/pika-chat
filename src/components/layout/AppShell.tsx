@@ -20,6 +20,7 @@ type AppShellProps = {
   };
   local?: boolean;
   demo?: boolean;
+  embedded?: boolean;
   themePreference: ThemePreference;
 };
 
@@ -29,11 +30,27 @@ export default function AppShell({
   user,
   local = false,
   demo = false,
+  embedded = false,
   themePreference,
 }: AppShellProps) {
+  if (embedded) {
+    return (
+      <IsGuestProvider value={user.isGuest}>
+        <InstanceModeProvider value={{ local, demo, embedded: true }}>
+          <main className="relative flex h-svh w-full flex-col overflow-hidden bg-background">
+            {user.isGuest ? <DemoBanner /> : null}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {children}
+            </div>
+          </main>
+        </InstanceModeProvider>
+      </IsGuestProvider>
+    );
+  }
+
   return (
     <IsGuestProvider value={user.isGuest}>
-      <InstanceModeProvider value={{ local, demo }}>
+      <InstanceModeProvider value={{ local, demo, embedded: false }}>
         <AppSidebarProvider
           defaultOpen={defaultSidebarOpen}
           className="h-svh overflow-hidden"

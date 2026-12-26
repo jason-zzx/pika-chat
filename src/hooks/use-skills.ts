@@ -10,6 +10,13 @@ const lists = (userId: string | null) => ["skills", userId, "lists"] as const;
 const detail = (userId: string | null, id: string) => ["skills", userId, "detail", id] as const;
 const bindings = (userId: string | null, assistantId?: string) => [...lists(userId), assistantId] as const;
 
+export const skillKeys = {
+  all: (userId: string | null) => ["skills", userId] as const,
+  lists,
+  detail,
+  bindings,
+};
+
 export function useSkills() {
   const userId = useAccountUserId();
   return useQuery({

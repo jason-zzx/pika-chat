@@ -1,7 +1,8 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { InstanceModeProvider } from "@/hooks/use-instance-mode";
 import { renderWithIntl } from "@/test-utils/render-with-intl";
 
 import InsetHeader from "./InsetHeader";
@@ -49,5 +50,33 @@ describe("InsetHeader", () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(heading.parentElement).toContainElement(subtitle);
+  });
+
+  afterEach(() => {
+    delete window.pikaNative;
+  });
+
+  it("renders a 48dp hub button in mobile embedded mode without SidebarProvider", () => {
+    const openHub = vi.fn();
+    window.pikaNative = {
+      serverName: "Home",
+      notify: vi.fn(),
+      showServerMenu: vi.fn(),
+      openServers: vi.fn(),
+      mobile: {
+        openHub,
+        openNativeRoute: vi.fn(),
+        onHostEvent: vi.fn(() => () => {}),
+      },
+    };
+    renderWithIntl(
+      <InstanceModeProvider value={{ local: false, demo: false, embedded: true }}>
+        <InsetHeader title="Chat" />
+      </InstanceModeProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Toggle Sidebar" });
+    expect(button).toHaveClass("size-12");
+    fireEvent.click(button);
+    expect(openHub).toHaveBeenCalledTimes(1);
   });
 });

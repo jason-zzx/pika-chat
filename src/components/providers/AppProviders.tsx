@@ -8,6 +8,7 @@ import { installClipboardPolyfill } from "@/lib/clipboard-polyfill";
 
 import AccountProvider from "./AccountProvider";
 import ChatPoolBridge from "./ChatPoolBridge";
+import MobileEmbedBridge from "./MobileEmbedBridge";
 import NavigationProvider from "./NavigationProvider";
 
 // Streamdown's built-in copy buttons call `navigator.clipboard` directly;
@@ -30,6 +31,7 @@ export default function AppProviders({
         <NavigationProvider>
           <TooltipProvider>
             <ChatPoolBridge />
+            <MobileEmbedBridge />
             {children}
             <SharedTooltipHost />
           </TooltipProvider>

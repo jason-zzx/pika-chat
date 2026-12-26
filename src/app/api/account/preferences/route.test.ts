@@ -2,19 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppError } from "@/server/errors";
 
-const { requireActor, updateUserThemePreference } = vi.hoisted(() => ({
-  requireActor: vi.fn(),
-  updateUserThemePreference: vi.fn(),
-}));
+const { requireActor, getUserThemePreference, updateUserThemePreference } =
+  vi.hoisted(() => ({
+    requireActor: vi.fn(),
+    getUserThemePreference: vi.fn(),
+    updateUserThemePreference: vi.fn(),
+  }));
 
 vi.mock("@/server/auth/actor", () => ({ requireActor }));
 vi.mock("@/server/services/user-preferences.service", () => ({
+  getUserThemePreference,
   updateUserThemePreference,
 }));
 
-import { PATCH } from "./route";
+import { GET, PATCH } from "./route";
 
 const actor = { userId: "u1", role: "user" as const, name: "User" };
+
+function getRequest(): Request {
+  return new Request("http://test/api/account/preferences", { method: "GET" });
+}
 
 function patchRequest(body: unknown): Request {
   return new Request("http://test/api/account/preferences", {
@@ -27,6 +34,34 @@ function patchRequest(body: unknown): Request {
 beforeEach(() => {
   vi.clearAllMocks();
   requireActor.mockResolvedValue(actor);
+});
+
+describe("GET /api/account/preferences", () => {
+  it("returns the signed-in user's theme preference", async () => {
+    getUserThemePreference.mockResolvedValue({
+      mode: "dark",
+      preset: "forest",
+    });
+    const response = await GET(getRequest());
+    expect(response.status).toBe(200);
+    expect(getUserThemePreference).toHaveBeenCalledWith("u1");
+    await expect(response.json()).resolves.toEqual({
+      themeMode: "dark",
+      themePreset: "forest",
+    });
+  });
+
+  it("401s when unauthenticated", async () => {
+    requireActor.mockRejectedValue(
+      new AppError("UNAUTHENTICATED", 401, "auth.required"),
+    );
+    const response = await GET(getRequest());
+    expect(response.status).toBe(401);
+    expect(getUserThemePreference).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "UNAUTHENTICATED", messageKey: "auth.required" },
+    });
+  });
 });
 
 describe("PATCH /api/account/preferences", () => {

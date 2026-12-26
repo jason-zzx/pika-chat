@@ -183,9 +183,17 @@ export function useSlashMenu({
         id={listId}
         role="listbox"
         tabIndex={-1}
+        data-pika-overlay="open"
         aria-label={t("menuLabel")}
         // Leave room for the textarea (100%) and toolbar on short keyboard viewports.
         className="thin-scrollbar absolute bottom-full left-0 z-30 mb-2 max-h-[min(20rem,40dvh,max(4rem,100dvh-100%-6rem))] w-full max-w-sm overflow-y-auto rounded-xl bg-popover p-1.5 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+        }}
         onPointerDown={(event) => event.preventDefault()}
         onMouseDown={(event) => event.preventDefault()}
       >
