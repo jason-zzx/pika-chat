@@ -39,7 +39,7 @@
    - 原生退出登录（非访客）调用 `POST /api/auth/sign-out`（由服务端 `Set-Cookie` 令会话失效并经 `apiFetch` 回写，**严禁调用 `clearProfile` 清空 Cookie** 以免误删 `pika_embed=mobile` 导致再登录出现网页侧边栏），关闭常驻 `ChatPage` 与查询缓存并退回登录页。（退出前清理临时对话归 P3 接通 `setTemporaryTopic` 时一并补齐。）
 3. **全屏原生导航页（[ui-spec.md §4.2](../12-25-expo-mobile/research/ui-spec.md#42-全屏原生导航页workspace-hub)）与全局搜索（[§4.3](../12-25-expo-mobile/research/ui-spec.md#43-全屏原生搜索页global-search)）**：
    - 顶栏（`60dp`）：左侧服务器切换胶囊、右侧搜索图标与返回聊天按钮（无常驻搜索框）。
-   - 横向助手胶囊栏：展示全部助手（Emoji 头像 + 名称，选中态 `primaryContainer`）；再次点击当前助手或长按任意助手弹助手操作 Sheet（P2 提供「删除助手」及二次确认，仅剩最后一个助手时禁止删除；删除当前打开助手时同步令聊天页切至剩余首个助手的新草稿）。
+   - 横向助手胶囊栏：展示全部助手（Emoji 头像 + 名称，选中态 `primaryContainer`）；再次点击当前助手或长按任意助手弹助手操作 Sheet（P2 提供「删除助手」及二次确认，仅剩最后一个助手时禁止删除；删除聊天页当前打开助手时在后台同步令聊天页切至当前浏览助手或剩余首个助手的新草稿，导航页不跳走）。
    - 主体区：访客 Demo 用量条（`GET /api/demo/usage`）+ 可折叠收藏分组 + 最近话题 keyset 分页列表（对接 `/api/assistants`、`/topics/favorites`、`/topics?cursor=...`、`/api/chat/generations?active=true`），状态优先级：**等待确认 > 生成中 > 草稿 > 相对时间**；含骨架屏/空态/错误重试与当前打开话题 `primaryContainer` 高亮；长按或 `⋯` 弹话题操作 Sheet（收藏/取消收藏、重命名弹窗、删除二次确认；**删除当前打开话题时同步令聊天 WebView 切回新对话草稿**）；右下角悬浮「新对话」Extended FAB（列表向下滚动收起；当前助手存在未发送新对话草稿时展示草稿角标）。
    - **聊天页 → 导航页同步刷新、草稿同步、前台刷新与活跃轮询**：
      - 在 [ChatView.tsx](../../../src/components/chat/ChatView.tsx) 接入 `pikaNative.mobile.reportChatState(...)`（上报 `assistantId`、`topicId`、`topicTitle`、`isTemporary`）；在 [MobileEmbedBridge.tsx](../../../src/components/providers/MobileEmbedBridge.tsx) 订阅 `useComposerStore` 非空非临时草稿键集合：**网页每次加载后必上报一次完整草稿键列表（为空时也上报 `[]` 以清除旧残留）**，后续仅在键集合变化时上报（不随每次击键发送）；
@@ -73,9 +73,9 @@
 
 ## Acceptance Criteria
 
-- [ ] 缺失 `mobileApi` 或 `< 1` 的旧服务端被明确拦截并提示升级；连接不可达在 5 秒超时后进入失败重试页；切换服务器保持原服务器登录态不退出，冷启动与重试不覆写 `connected_since`（草稿保留）；仅删服或改规范化 origin 时先关闭 `ChatPage` 再清 Profile；登录、退出登录（不删 `pika_embed`，再登录无网页侧边栏）、`401` 及聊天/嵌入页跳 `/sign-in` 同步切回原生登录流均通过。
-- [ ] 冷启动并发校验健康与会话、不阻塞等待助手列表或主题接口，严格遵循 `30 分钟内最后活跃非临时话题 > 上次助手草稿 > 首页默认草稿`；停在导航页等回复时 15s 轮询自动更新「等待确认 / 生成中 / 结束」并在结束时刷新话题与收藏；切回前台时导航页自动刷新；聊天页新建话题、自动生成标题与输入/清空草稿后导航页及时同步；导航页删当前话题或当前助手后聊天页安全切回新对话；聊天或嵌入页内 `/s/*` 分享链接由系统浏览器打开。
-- [ ] 聊天页失败或未就绪时右滑可直接拉出导航页，且从导航页选话题可重建页面并撤掉失败页；原地重试 `reload()` 可恢复；键盘弹起时右滑或点开导航页立即收起键盘不遮挡底栏/FAB；双向跟手侧滑无误触；切话题不闪旧页且后台持续流式。
-- [ ] 话题行严格按「等待确认 > 生成中 > 草稿 > 相对时间」展示状态；全局搜索高亮标题与片段，点击消息精确定位至 `?m=<groupId>` 并支持同话题命中「上一条 / 下一条」切换。
-- [ ] 聊天工具栏全部弹窗均唤起原生 M3 Sheet（模型紧凑单行 + 11 厂商 SVG 图标 + 灯泡推理图标；工具开关含技能/MCP 实时生效、关闭触发 `onClose` 无泄漏、下钻用 `AnimatedVisibility` + `animateContentSize` 带横向与高度动画；软键盘弹起时 Back 先收键盘，下钻时 Back 先退主视图；网页重载/崩溃自动关弹层）；系统状态栏与底部导航栏由单一控制器同步无冲突无白条；基础 `embed` 容器可打开 `/settings/*` 并保留子路由返回；单图预览支持缩放/下滑关闭/复制（切应用粘贴有效）/编辑此图且重定向不泄露 Cookie。
-- [ ] 根目录 `pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`，桌面端 `pnpm --dir native/shell-ui test`、`pnpm --dir native/desktop typecheck`，以及 `native/mobile-expo` `typecheck`、`test` 与 `assembleDebug` 全绿。
+- [x] 缺失 `mobileApi` 或 `< 1` 的旧服务端被明确拦截并提示升级；连接不可达在 5 秒超时后进入失败重试页；切换服务器保持原服务器登录态不退出，冷启动与重试不覆写 `connected_since`（草稿保留）；仅删服或改规范化 origin 时先关闭 `ChatPage` 再清 Profile；登录、退出登录（不删 `pika_embed`，再登录无网页侧边栏）、`401` 及聊天/嵌入页跳 `/sign-in` 同步切回原生登录流均通过。
+- [x] 冷启动并发校验健康与会话、不阻塞等待助手列表或主题接口，严格遵循 `30 分钟内最后活跃非临时话题 > 上次助手草稿 > 首页默认草稿`；停在导航页等回复时 15s 轮询自动更新「等待确认 / 生成中 / 结束」并在结束时刷新话题与收藏；切回前台时导航页自动刷新；聊天页新建话题、自动生成标题与输入/清空草稿后导航页及时同步；导航页删当前话题或当前助手后聊天页安全切回新对话；聊天或嵌入页内 `/s/*` 分享链接由系统浏览器打开。（注：真机验收按用户决定跳过 MCP 等待确认态与访客 Demo 模式实测。）
+- [x] 聊天页失败或未就绪时右滑可直接拉出导航页，且从导航页选话题可重建页面并撤掉失败页；原地重试 `reload()` 可恢复；键盘弹起时右滑或点开导航页立即收起键盘不遮挡底栏/FAB；双向跟手侧滑无误触；切话题不闪旧页且后台持续流式。
+- [x] 话题行严格按「等待确认 > 生成中 > 草稿 > 相对时间」展示状态；全局搜索高亮标题与片段，点击消息精确定位至 `?m=<groupId>` 并支持同话题命中「上一条 / 下一条」切换。
+- [x] 聊天工具栏全部弹窗均唤起原生 M3 Sheet（模型紧凑单行 + 11 厂商 SVG 图标 + 灯泡推理图标；工具开关含技能/MCP 实时生效、关闭触发 `onClose` 无泄漏、下钻用 `AnimatedVisibility` + `animateContentSize` 带横向与高度动画；软键盘弹起时 Back 先收键盘，下钻时 Back 先退主视图；网页重载/崩溃自动关弹层）；系统状态栏与底部导航栏由单一控制器同步无冲突无白条；基础 `embed` 容器可打开 `/settings/*` 并保留子路由返回；单图预览支持缩放/下滑关闭/复制（切应用粘贴有效）/编辑此图且重定向不泄露 Cookie。
+- [x] 根目录 `pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`，桌面端 `pnpm --dir native/shell-ui test`、`pnpm --dir native/desktop typecheck`，以及 `native/mobile-expo` `typecheck`、`test` 与 `assembleDebug` 全绿。
