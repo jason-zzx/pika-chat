@@ -138,10 +138,10 @@ RootLayout (SafeAreaProvider + QueryClientProvider[AppState->focusManager] + Pik
    - **三路会话失效检测**：任一原生 `apiFetch` 返回 `401`、`ChatHost` 的 `onLocation` 导航进入认证路径（`/sign-in`、`/sign-up`、`/setup`、`/two-factor`）、**或 `EmbedSettingsOverlay` 的 `onLocation` 导航进入认证路径** → 统一执行 `handleUnauthorized()`：关闭 `EmbedSettingsOverlay`（如有）、关闭 `ChatPage`、清空查询缓存与 `draftKeys`、关停所有弹层并切至 `auth` 态；
    - **认证成功**：`auth` WebView `onLocation` 离开认证路径 → 调 `getSession(origin)` 确认会话有效 → 切入 `workspace` 并后台同步 `GET /api/account/preferences`；
    - **原生退出登录（非访客）**：调用 `POST /api/auth/sign-out`（`apiFetch` 自动将服务端返回的过期 `Set-Cookie` 回写至当前 Profile，**严禁调用 `clearProfile`** 保留 `pika_embed=mobile`）→ `closeChatPage()` → `queryClient.clear()` → 清 `resume_topic` 与 `draftKeys` → 切至 `auth` 态。
-3. **服务器增删改与切换规则（先关页面再清 Profile）**：
-   - **切换服务器**：写 `lastServerId` + `connected_since = Date.now()` → `await closeChatPage()` → `queryClient.clear()` + 清 `draftKeys` → 进入 `connecting`（**绝不清 Profile**）；
-   - **删除服务器**：若删除的是**当前正在连接的服务器**，**先** `await closeChatPage()`、`queryClient.clear()`、清 `draftKeys` / `lastServerId` / `resume_topic`，**再** `await clearProfile(target.url)`，剩余服务器为空进 `welcome`，否则退至未连接态的 `servers` 列表；删除非当前服务器直接 `await clearProfile(target.url)`；
-   - **编辑服务器**：若编辑的是**当前正在连接的服务器**且规范化 origin 变化，**先** `await closeChatPage()`、`queryClient.clear()`、清 `draftKeys` / `resume_topic`，**再** `await clearProfile(oldOrigin)`、写入新 `connected_since = Date.now()` 并重连新地址；若编辑非当前服务器且 origin 变化，直接 `await clearProfile(oldOrigin)`；若仅改名则原地更新不重连、不清 Profile。
+3. **服务器增删改与切换规则（先卸载 Hub 防 401，先关页面再清 Profile）**：
+   - **切换服务器**：先切 `connecting`（卸载 Hub 避免清缓存时发多余 401）→ `await closeChatPage()` → `queryClient.clear()` + 清 `draftKeys`；待健康检查与会话均通过后再按 `lastServerId !== server.id` 统一写入新 `lastServerId` 与 `connected_since = Date.now()`（首连失败后重试仍能正确更新，**绝不清 Profile**）；
+   - **删除服务器**：若删除的是**当前正在连接的服务器**，**先**切目标界面（剩余服务器为空进 `welcome`，否则退至未连接态 `servers`，先卸载 Hub 防 401）→ `await closeChatPage()` → `queryClient.clear()`、清 `draftKeys` / `resume_topic` → **再** `await clearProfile(target.url)` 并清 `lastServerId`；删除非当前服务器直接 `await clearProfile(target.url)`；
+   - **编辑服务器**：若编辑的是**当前正在连接的服务器**且规范化 origin 变化，**先**切目标界面（`connecting` 或 `servers`）→ `await closeChatPage()` → `queryClient.clear()`、清 `draftKeys` / `resume_topic` → **再** `await clearProfile(oldOrigin)`；仅当被编辑的是 `prev.lastServerId` 且 origin 变化时才将 `lastServerId` 置空（避免修改未连上的其他服时误清原服务器草稿），由 `connectToServer` 成功时统一写入新 `lastServerId` 与 `connected_since = Date.now()`；若编辑非当前服务器且 origin 变化，直接 `await clearProfile(oldOrigin)`；若仅改名则原地更新不重连、不清 Profile。
 
 ### 4.3 导航页同步刷新、草稿与 15s 活跃轮询（`features/hub/useHubData.ts`）
 - QueryKey 均带 `(origin, userId)` 隔离；
