@@ -1,11 +1,17 @@
 package io.github.jasonzzx.pikawebview
 
+import android.graphics.Color
+import android.os.Build
 import android.webkit.CookieManager
+import androidx.core.view.WindowCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private fun cookiesFor(origin: String): CookieManager =
   ProfileStore.getInstance().getOrCreateProfile(origin).cookieManager
@@ -16,6 +22,7 @@ class PikaWebViewModule : Module() {
 
     OnCreate {
       PikaFileChooser.clearCameraCache(appContext.currentActivity)
+      (appContext.reactContext ?: appContext.currentActivity)?.let(PikaPreviewImage::clearCache)
     }
 
     // Prevent singleton ChatPage from retaining a destroyed Activity across
@@ -70,6 +77,33 @@ class PikaWebViewModule : Module() {
       PikaFileChooser.cancel(requestId)
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("setSystemBarsStyle") { dark: Boolean, backgroundColor: String ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction
+      val window = activity.window ?: return@AsyncFunction
+      val decor = window.decorView
+      runCatching { decor.setBackgroundColor(Color.parseColor(backgroundColor)) }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isNavigationBarContrastEnforced = false
+      }
+      WindowCompat.getInsetsController(window, decor).apply {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("fetchPreviewImage") Coroutine { origin: String, url: String, filename: String ->
+      val ctx = appContext.reactContext ?: appContext.throwingActivity
+      val cookie = withContext(Dispatchers.Main) { cookiesFor(origin).getCookie(origin) }
+      withContext(Dispatchers.IO) {
+        PikaPreviewImage.fetch(ctx, origin, url, filename, cookie)
+      }
+    }
+
+    AsyncFunction("copyImageToClipboard") { filePath: String, filename: String ->
+      val ctx = appContext.reactContext ?: appContext.throwingActivity
+      PikaPreviewImage.copyToClipboard(ctx, filePath, filename)
+    }.runOnQueue(Queues.MAIN)
+
     View(PikaWebView::class) {
       Events("onMessage", "onLocation", "onFail", "onFileChooserRequest")
       Prop("pageRole") { view: PikaWebView, role: String -> view.setRoleProp(role) }
@@ -82,6 +116,9 @@ class PikaWebViewModule : Module() {
       OnViewDestroys { view: PikaWebView -> view.release() }
       AsyncFunction("postMessage") { view: PikaWebView, message: String -> view.postMessage(message) }
       AsyncFunction("reload") { view: PikaWebView -> view.reload() }
+      AsyncFunction("navigate") { view: PikaWebView, path: String, searchHitQueueJson: String? ->
+        view.navigate(path, searchHitQueueJson)
+      }
     }
 
     View(PikaSwipeDeck::class) {
@@ -90,6 +127,14 @@ class PikaWebViewModule : Module() {
       Prop("swipeEnabled") { view: PikaSwipeDeck, enabled: Boolean? ->
         view.swipeEnabled = enabled ?: true
       }
+      Prop("requireWebSwipeOptIn") { view: PikaSwipeDeck, required: Boolean? ->
+        view.requireWebSwipeOptIn = required ?: true
+      }
+    }
+
+    View(PikaImageZoomView::class) {
+      Events("onTap", "onDismissDrag", "onDismiss", "onError")
+      Prop("filePath") { view: PikaImageZoomView, path: String -> view.setFilePathProp(path) }
     }
   }
 }

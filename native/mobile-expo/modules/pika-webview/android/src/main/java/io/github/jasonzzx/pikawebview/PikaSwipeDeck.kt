@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
+import android.view.inputmethod.InputMethodManager
 import com.facebook.react.uimanager.events.NativeGestureUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
@@ -41,6 +42,7 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
   private var isOpen = false
   private var hasAppliedInitialOpen = false
   var swipeEnabled = true
+  var requireWebSwipeOptIn = true
 
   private var progress = 0f // 0f = Chat visible, 1f = Hub visible
   private var webSwipeAllowed = false
@@ -127,7 +129,8 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
         val dy = y - downY
 
         if (!isOpen) {
-          if (downX > edgeExclusionPx && webSwipeAllowed && dx > touchSlop && dx > abs(dy) * 1.35f) {
+          val allowed = !requireWebSwipeOptIn || webSwipeAllowed
+          if (downX > edgeExclusionPx && allowed && dx > touchSlop && dx > abs(dy) * 1.35f) {
             beginDrag(x, ev)
             return true
           }
@@ -187,6 +190,9 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
   private fun beginDrag(currentX: Float, ev: MotionEvent) {
     animator?.cancel()
     animator = null
+    if (!isOpen) {
+      hideSoftKeyboard()
+    }
     isDragging = true
     dragStartX = currentX
     dragStartProgress = progress
@@ -197,6 +203,12 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
     parent?.requestDisallowInterceptTouchEvent(true)
   }
 
+  private fun hideSoftKeyboard() {
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+    val token = appContext.currentActivity?.currentFocus?.windowToken ?: windowToken ?: return
+    imm.hideSoftInputFromWindow(token, 0)
+  }
+
   private fun releaseVelocityTracker() {
     velocityTracker?.recycle()
     velocityTracker = null
@@ -205,6 +217,9 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
   private fun animateTo(targetOpen: Boolean, emitEvent: Boolean) {
     animator?.cancel()
     animator = null
+    if (targetOpen) {
+      hideSoftKeyboard()
+    }
     val endProgress = if (targetOpen) 1f else 0f
     val changed = targetOpen != isOpen
     isOpen = targetOpen

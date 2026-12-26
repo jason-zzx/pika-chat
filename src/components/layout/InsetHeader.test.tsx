@@ -67,6 +67,12 @@ describe("InsetHeader", () => {
         openHub,
         openNativeRoute: vi.fn(),
         onHostEvent: vi.fn(() => () => {}),
+        reportChatState: vi.fn(),
+        reportDraftKeys: vi.fn(),
+        openListSheet: vi.fn(),
+        openToolsSheet: vi.fn(),
+        openImageParamsSheet: vi.fn(),
+        previewImage: vi.fn(),
       },
     };
     renderWithIntl(

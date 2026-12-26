@@ -25,6 +25,8 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogOverlay, DialogPortal } from "@/components/ui/dialog";
 import { SharedTooltip } from "@/components/ui/tooltip";
+import { usePikaNative } from "@/hooks/use-pika-native";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { copyTextToClipboard } from "@/lib/clipboard";
 
 const ZOOM_STEP = 1.25;
@@ -143,6 +145,7 @@ export default function ImagePreviewDialog({
   const t = useTranslations("ImagePreview");
   const tFiles = useTranslations("Files");
   const tCommon = useTranslations("Common");
+  const native = usePikaNative();
   const [baseSize, setBaseSize] = useState<BaseSize | null>(null);
   const [scale, setScale] = useState(1);
   const [copied, setCopied] = useState(false);
@@ -172,6 +175,32 @@ export default function ImagePreviewDialog({
   );
 
   const hasNavigation = onPrev !== undefined && onNext !== undefined;
+  const mobile = !hasNavigation ? native?.mobile : undefined;
+  const nativeRequestedRef = useRef(false);
+  const stableOnEdit = useStableCallback(() => onEdit?.());
+  const stableOnOpenChange = useStableCallback(onOpenChange);
+
+  useEffect(() => {
+    if (!mobile || nativeRequestedRef.current) {
+      return;
+    }
+    nativeRequestedRef.current = true;
+    void mobile
+      .previewImage({
+        url: src,
+        filename,
+        canEdit: onEdit !== undefined,
+      })
+      .then((result) => {
+        if (result?.action === "edit") {
+          stableOnEdit();
+        }
+        stableOnOpenChange(false);
+      })
+      .finally(() => {
+        nativeRequestedRef.current = false;
+      });
+  }, [mobile, src, filename, onEdit, stableOnEdit, stableOnOpenChange]);
 
   useLayoutEffect(() => {
     scaleRef.current = scale;
@@ -414,6 +443,10 @@ export default function ImagePreviewDialog({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     }
+  }
+
+  if (mobile) {
+    return null;
   }
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useEffect, useRef } from "react";
 
 import {
   Dialog,
@@ -8,6 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { usePikaNative } from "@/hooks/use-pika-native";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ChatUIMessage } from "@/lib/schemas/chat";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +52,51 @@ export default function ChatMapDialog({
   onSelect,
 }: ChatMapDialogProps) {
   const t = useTranslations("Chat.Dialogs");
+  const native = usePikaNative();
+  const mobile = native?.mobile;
+  const openInFlightRef = useRef(false);
+  const stableOnSelect = useStableCallback(onSelect);
+  const stableOnOpenChange = useStableCallback(onOpenChange);
+
+  useEffect(() => {
+    if (!open) {
+      openInFlightRef.current = false;
+      return;
+    }
+    if (!mobile || openInFlightRef.current) {
+      return;
+    }
+    openInFlightRef.current = true;
+    const items = messages.map((message) => {
+      const preview = previewText(message);
+      const empty = preview.length === 0;
+      return {
+        value: message.metadata?.groupId ?? message.id,
+        role:
+          message.role === "user" ? ("user" as const) : ("assistant" as const),
+        preview: empty ? t("noText") : preview,
+        empty,
+      };
+    });
+    void mobile
+      .openListSheet({
+        kind: "chat-map",
+        title: t("chatMap"),
+        items,
+      })
+      .then((result) => {
+        openInFlightRef.current = false;
+        if (result?.value) {
+          stableOnSelect(result.value);
+        }
+        stableOnOpenChange(false);
+      });
+  }, [open, mobile, messages, t, stableOnSelect, stableOnOpenChange]);
+
+  if (mobile) {
+    return null;
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[70vh] flex-col sm:max-w-lg">

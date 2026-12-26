@@ -15,6 +15,9 @@ import { memoryKeys } from "@/hooks/use-memories";
 import { modelPreferencesKeys } from "@/hooks/use-model-preferences";
 import { skillKeys } from "@/hooks/use-skills";
 import { assistantKeys } from "@/lib/api/assistant-keys";
+import { consumeHitQueue } from "@/lib/search-hit-queue";
+import { useComposerStore } from "@/stores/composer-store";
+import { useTemporaryTopicStore } from "@/stores/temporary-topic-store";
 
 import MobileEmbedBridge from "./MobileEmbedBridge";
 
@@ -31,6 +34,7 @@ function installMobileBridge() {
   const listeners = new Set<(event: MobileHostEvent) => void>();
   const openHub = vi.fn();
   const openNativeRoute = vi.fn();
+  const reportDraftKeys = vi.fn();
   const onHostEvent = vi.fn((listener: (event: MobileHostEvent) => void) => {
     listeners.add(listener);
     return () => {
@@ -42,10 +46,21 @@ function installMobileBridge() {
     notify: vi.fn(),
     showServerMenu: vi.fn(),
     openServers: vi.fn(),
-    mobile: { openHub, openNativeRoute, onHostEvent },
+    mobile: {
+      openHub,
+      openNativeRoute,
+      onHostEvent,
+      reportChatState: vi.fn(),
+      reportDraftKeys,
+      openListSheet: vi.fn(),
+      openToolsSheet: vi.fn(),
+      openImageParamsSheet: vi.fn(),
+      previewImage: vi.fn(),
+    },
   };
   return {
     openNativeRoute,
+    reportDraftKeys,
     emit: (event: MobileHostEvent) => {
       for (const listener of listeners) {
         listener(event);
@@ -166,5 +181,83 @@ describe("MobileEmbedBridge", () => {
         `expected ${label} query to be invalidated`,
       ).toBe(true);
     }
+  });
+
+  it("writes searchHitQueue and leaves temporary chat when navigating to a draft", () => {
+    const bridge = installMobileBridge();
+    const queryClient = new QueryClient();
+    const beforeLeave = useTemporaryTopicStore.getState().leaveRequestCount;
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AccountUserIdContext.Provider value="u1">
+          <MobileEmbedBridge />
+        </AccountUserIdContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    act(() => {
+      bridge.emit({
+        type: "navigate",
+        path: "/assistant/a1/t9?m=g2",
+        searchHitQueue: { topicId: "t9", hits: ["g1", "g2"], current: "g2" },
+      });
+    });
+
+    expect(consumeHitQueue("t9", "g2")).toEqual({ hits: ["g1", "g2"], index: 1 });
+    expect(useTemporaryTopicStore.getState().leaveRequestCount).toBe(beforeLeave);
+
+    act(() => {
+      bridge.emit({ type: "navigate", path: "/assistant/a1" });
+    });
+
+    expect(useTemporaryTopicStore.getState().leaveRequestCount).toBe(
+      beforeLeave + 1,
+    );
+  });
+
+  it("reports draft keys on mount (including empty) and only when the key set changes", () => {
+    useComposerStore.setState({ drafts: {} });
+    const bridge = installMobileBridge();
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AccountUserIdContext.Provider value="u1">
+          <MobileEmbedBridge />
+        </AccountUserIdContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(bridge.reportDraftKeys).toHaveBeenCalledTimes(1);
+    expect(bridge.reportDraftKeys).toHaveBeenLastCalledWith([]);
+
+    act(() => {
+      useComposerStore.getState().setDraft("topic:t1", "h");
+    });
+    expect(bridge.reportDraftKeys).toHaveBeenCalledTimes(2);
+    expect(bridge.reportDraftKeys).toHaveBeenLastCalledWith(["topic:t1"]);
+
+    // Subsequent keystrokes on the same draft do not re-emit.
+    act(() => {
+      useComposerStore.getState().setDraft("topic:t1", "hello world");
+      useComposerStore.getState().setDraft("temp-draft:a1", "ignored");
+    });
+    expect(bridge.reportDraftKeys).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      useComposerStore.getState().setDraft("draft:a1", "new draft");
+    });
+    expect(bridge.reportDraftKeys).toHaveBeenCalledTimes(3);
+    expect(bridge.reportDraftKeys).toHaveBeenLastCalledWith([
+      "draft:a1",
+      "topic:t1",
+    ]);
+
+    act(() => {
+      useComposerStore.getState().setDraft("topic:t1", "   ");
+      useComposerStore.getState().setDraft("draft:a1", "");
+    });
+    expect(bridge.reportDraftKeys).toHaveBeenLastCalledWith([]);
   });
 });

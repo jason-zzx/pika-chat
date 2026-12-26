@@ -24,19 +24,26 @@ import {
   type GeneratedPresetName,
 } from "./presets.generated";
 
+type ColorTokenKey = keyof typeof PRESET_PALETTES.paper.light;
+export type PikaColorTokens = Record<ColorTokenKey, string>;
+
+const COLOR_TOKEN_KEYS = Object.keys(
+  PRESET_PALETTES.paper.light,
+) as ColorTokenKey[];
+
 export type PikaThemeValue = {
   mode: ThemeMode;
-  effectivePreset: "default" | GeneratedPresetName;
+  preset: string;
   resolvedScheme: "light" | "dark";
+  colors: PikaColorTokens;
   colorOverrides: Partial<MaterialColors> | undefined;
   /** CSS rule applied via WebView `adoptedStyleSheets`; empty string for named presets. */
   dynamicCss: string;
-  /** 6-digit `#rrggbb` color for the status-bar top safe area on chat/auth WebViews. */
-  topInsetColor: string;
-  surfaceColor: string;
-  onSurfaceColor: string;
-  primaryColor: string;
   setPreference: (next: { mode?: ThemeMode; preset?: string }) => Promise<void>;
+  setSystemBarOverride: (
+    override: { dark: boolean; backgroundColor: string } | null,
+  ) => void;
+  systemBarOverride: { dark: boolean; backgroundColor: string } | null;
 };
 
 const PikaThemeContext = createContext<PikaThemeValue | null>(null);
@@ -45,6 +52,10 @@ export function PikaThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
   const [mode, setMode] = useState<ThemeMode>("system");
   const [preset, setPreset] = useState<string>("default");
+  const [systemBarOverride, setSystemBarOverride] = useState<{
+    dark: boolean;
+    backgroundColor: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -75,36 +86,35 @@ export function PikaThemeProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<PikaThemeValue>(() => {
-    if (preset in PRESET_PALETTES) {
-      const name = preset as GeneratedPresetName;
-      const scheme = PRESET_PALETTES[name][resolvedScheme];
-      return {
-        mode,
-        effectivePreset: name,
-        resolvedScheme,
-        colorOverrides: scheme,
-        dynamicCss: "",
-        topInsetColor: scheme.surfaceContainer,
-        surfaceColor: scheme.surface,
-        onSurfaceColor: scheme.onSurface,
-        primaryColor: scheme.primary,
-        setPreference,
-      };
-    }
+    const presetColors =
+      preset in PRESET_PALETTES
+        ? PRESET_PALETTES[preset as GeneratedPresetName][resolvedScheme]
+        : undefined;
+    const colors: PikaColorTokens =
+      presetColors ??
+      (Object.fromEntries(
+        COLOR_TOKEN_KEYS.map((key) => [key, toRgbHex(materialColors[key])]),
+      ) as PikaColorTokens);
 
     return {
       mode,
-      effectivePreset: "default",
+      preset,
       resolvedScheme,
-      colorOverrides: undefined,
-      dynamicCss: buildDynamicCss(materialColors),
-      topInsetColor: toRgbHex(materialColors.surfaceContainer),
-      surfaceColor: toRgbHex(materialColors.surface),
-      onSurfaceColor: toRgbHex(materialColors.onSurface),
-      primaryColor: toRgbHex(materialColors.primary),
+      colors,
+      colorOverrides: presetColors,
+      dynamicCss: presetColors ? "" : buildDynamicCss(materialColors),
       setPreference,
+      systemBarOverride,
+      setSystemBarOverride,
     };
-  }, [mode, preset, resolvedScheme, materialColors, setPreference]);
+  }, [
+    mode,
+    preset,
+    resolvedScheme,
+    materialColors,
+    setPreference,
+    systemBarOverride,
+  ]);
 
   return (
     <PikaThemeContext.Provider value={value}>

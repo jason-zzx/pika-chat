@@ -1,12 +1,14 @@
+import { useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  AppState,
   BackHandler,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
+  ToastAndroid,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,227 +19,891 @@ import PikaWebViewModule, {
   type AttachmentMode,
   type FileChooserRequestEvent,
   type PikaWebViewRef,
-  type PikaWebViewRole,
 } from "../../modules/pika-webview";
 import { AttachmentMenuSheet } from "../components/AttachmentMenuSheet";
+import {
+  RefreshIcon,
+  ServerIcon,
+  WarningIcon,
+} from "../components/Icons";
+import { EmbedSettingsOverlay } from "../features/embed/EmbedSettingsOverlay";
+import { hubKeys } from "../features/hub/useHubData";
+import { WorkspaceHub } from "../features/hub/WorkspaceHub";
+import { GlobalSearchScreen } from "../features/search/GlobalSearchScreen";
+import {
+  ConnectingScreen,
+  ServerFormScreen,
+  ServerListScreen,
+  ServerSwitcherSheet,
+  WelcomeScreen,
+} from "../features/servers/ServerScreens";
+import { ImageParamsSheet } from "../features/sheets/ImageParamsSheet";
+import { ImagePreviewOverlay } from "../features/sheets/ImagePreviewOverlay";
+import { ListSheet } from "../features/sheets/ListSheet";
+import { ToolsSheet } from "../features/sheets/ToolsSheet";
 import { getMessages } from "../i18n";
 import {
   checkServerHealth,
+  CONNECT_TIMEOUT_MS,
   ensureMobileEmbedCookie,
   getAccountPreferences,
+  getSession,
   isServerCompatible,
+  setUnauthorizedHandler,
+  signOutServer,
+  updateAccountPreferences,
+  type SessionUser,
 } from "../lib/api";
 import {
   buildBridgeScript,
   type NativeToWebMessage,
   type WebToNativeMessage,
 } from "../lib/bridge-script";
-import { normalizeOrigin, type ThemeMode } from "../lib/storage";
+import { isAuthPath, resolveColdStartPath } from "../lib/cold-start";
+import {
+  readConnectedSince,
+  readLastAssistant,
+  readResumeTopic,
+  readServerState,
+  writeConnectedSince,
+  writeLastAssistant,
+  writeResumeTopic,
+  writeServerState,
+  type ServerEntry,
+  type StoredServerState,
+  type ThemeMode,
+} from "../lib/storage";
 import { usePikaTheme } from "../theme/PikaThemeProvider";
 
-const PRESETS = [
-  "default",
-  "paper",
-  "graphite",
-  "ocean",
-  "forest",
-  "rose",
-  "violet",
-  "teal",
-] as const;
+const APP_VERSION = Constants.expoConfig?.version ?? "1.3.0";
 
-const MODES: readonly ThemeMode[] = ["system", "light", "dark"];
+type AppPhase =
+  | { kind: "booting" }
+  | { kind: "welcome" }
+  | { kind: "servers" }
+  | { kind: "connecting"; server: ServerEntry }
+  | { kind: "incompatible"; server: ServerEntry; version?: string }
+  | { kind: "failed"; server: ServerEntry; detail?: string }
+  | { kind: "auth"; server: ServerEntry; connectedSince: number }
+  | {
+      kind: "workspace";
+      server: ServerEntry;
+      user: SessionUser;
+      connectedSince: number;
+      initialPath: string;
+    };
 
-type OverlayState = {
-  role: Extract<PikaWebViewRole, "embed" | "auth">;
-  path: string;
-} | null;
+type ServerOverlay =
+  | { kind: "list" }
+  | { kind: "form"; editing?: ServerEntry; returnToList: boolean };
 
-/**
- * P1 verification workspace mounting the real native `PikaSwipeDeck` (Hub +
- * persistent `ChatPage`) alongside ephemeral `embed` / `auth` overlays, theme
- * synchronization, profile checks, and `@expo/ui` attachment menu.
- * Replaced by the full Hub & workspace in P2.
- */
-export default function FoundationVerificationScreen() {
-  const theme = usePikaTheme();
+function createServerId(): string {
+  return `srv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getPhaseServer(phase: AppPhase): ServerEntry | null {
+  switch (phase.kind) {
+    case "connecting":
+    case "incompatible":
+    case "failed":
+    case "auth":
+    case "workspace":
+      return phase.server;
+    default:
+      return null;
+  }
+}
+
+function WebViewFailOverlay({
+  reason,
+  hint,
+  onRetry,
+  secondaryAction,
+}: {
+  reason: string;
+  hint?: string;
+  onRetry: () => void;
+  secondaryAction?: { label: string; onPress: () => void };
+}) {
+  const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages().debug;
-  const appVersion = Constants.expoConfig?.version ?? "1.3.0";
+  const t = getMessages();
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        styles.failOverlay,
+        {
+          backgroundColor: colors.surface,
+          paddingLeft: 28 + insets.left,
+          paddingRight: 28 + insets.right,
+        },
+      ]}
+    >
+      <WarningIcon size={40} color={colors.error} />
+      <Text style={[styles.failTitle, { color: colors.onSurface }]}>
+        {reason === "renderer"
+          ? t.chat.rendererCrashedTitle
+          : t.chat.loadFailedTitle}
+      </Text>
+      {hint ? (
+        <Text style={[styles.failHint, { color: colors.onSurfaceVariant }]}>
+          {hint}
+        </Text>
+      ) : null}
+      <View style={styles.failActions}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetry}
+          style={[styles.retryBtn, { backgroundColor: colors.primary }]}
+        >
+          <RefreshIcon size={18} color={colors.onPrimary} />
+          <Text style={[styles.retryText, { color: colors.onPrimary }]}>
+            {t.common.retry}
+          </Text>
+        </Pressable>
+        {secondaryAction ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={secondaryAction.onPress}
+            style={[styles.secondaryBtn, { borderColor: colors.outline }]}
+          >
+            <Text style={[styles.retryText, { color: colors.onSurface }]}>
+              {secondaryAction.label}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
-  const [originInput, setOriginInput] = useState("http://localhost:3101");
-  const [activeOrigin, setActiveOrigin] = useState<string | null>(null);
-  const [connectedSince, setConnectedSince] = useState(() => Date.now());
-  const [hubOpen, setHubOpen] = useState(true);
-  const [overlay, setOverlay] = useState<OverlayState>(null);
+export default function AppShell() {
+  const theme = usePikaTheme();
+  const { colors } = theme;
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const t = getMessages();
+
+  const [serverState, setServerState] = useState<StoredServerState>({
+    servers: [],
+    lastServerId: null,
+  });
+  const serverStateRef = useRef(serverState);
+  serverStateRef.current = serverState;
+
+  const [phase, setPhase] = useState<AppPhase>({ kind: "booting" });
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
+  const [serverOverlay, setServerOverlay] = useState<ServerOverlay | null>(
+    null,
+  );
+  const [serverSwitcherOpen, setServerSwitcherOpen] = useState(false);
+
+  // Workspace state
+  const [hubOpen, setHubOpen] = useState(false);
+  const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(
+    null,
+  );
+  const [chatState, setChatState] = useState<MobileChatState>({
+    assistantId: null,
+    topicId: null,
+    topicTitle: null,
+    isTemporary: false,
+  });
+  const chatStateRef = useRef(chatState);
+  chatStateRef.current = chatState;
+  const [draftKeys, setDraftKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [chatReady, setChatReady] = useState(false);
+  const [chatFailed, setChatFailed] = useState<string | null>(null);
   const [chatCanGoBack, setChatCanGoBack] = useState(false);
-  const [overlayCanGoBack, setOverlayCanGoBack] = useState(false);
+  const [authCanGoBack, setAuthCanGoBack] = useState(false);
+  const [authFailed, setAuthFailed] = useState<string | null>(null);
+
+  // Overlays & Plan C native sheets
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [embedRoute, setEmbedRoute] = useState<string | null>(null);
   const [fileChooser, setFileChooser] =
     useState<FileChooserRequestEvent | null>(null);
-  const [overlayFailed, setOverlayFailed] = useState<string | null>(null);
-  const [statusLog, setStatusLog] = useState("Ready");
+  const fileChooserSourceRef = useRef<"chat" | "embed" | "auth" | null>(null);
+
+  const [listSheet, setListSheet] = useState<{
+    reqId: number;
+    payload: MobileListSheetRequest;
+  } | null>(null);
+  const [toolsSession, setToolsSession] = useState<{
+    sessionId: number;
+    snapshot: MobileToolsSnapshot;
+  } | null>(null);
+  const [imageParamsSheet, setImageParamsSheet] = useState<{
+    reqId: number;
+    payload: MobileImageParamsRequest;
+  } | null>(null);
+  const [imagePreview, setImagePreview] = useState<{
+    reqId: number;
+    payload: MobileImagePreviewRequest;
+  } | null>(null);
 
   const chatRef = useRef<PikaWebViewRef>(null);
-  const overlayRef = useRef<PikaWebViewRef>(null);
-  const initialDynamicCssRef = useRef(theme.dynamicCss);
-  initialDynamicCssRef.current = theme.dynamicCss;
+  const authRef = useRef<PikaWebViewRef>(null);
+  const embedBackRef = useRef<(() => boolean) | null>(null);
+  const connectSeqRef = useRef(0);
+  const chatBootedOnceRef = useRef(false);
+  const authCompletingRef = useRef(false);
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
-  const sendToWeb = useCallback(
-    (ref: React.RefObject<PikaWebViewRef | null>, msg: NativeToWebMessage) => {
-      void ref.current?.postMessage(JSON.stringify(msg));
+  const sendToChat = useCallback((msg: NativeToWebMessage) => {
+    void chatRef.current?.postMessage(JSON.stringify(msg));
+  }, []);
+
+  const dismissOverlays = useCallback((all = false) => {
+    if (all) {
+      setSearchOpen(false);
+      setEmbedRoute(null);
+      setServerSwitcherOpen(false);
+    }
+    setListSheet(null);
+    setToolsSession(null);
+    setImageParamsSheet(null);
+    setImagePreview(null);
+    setFileChooser((prev) => {
+      if (prev && (all || fileChooserSourceRef.current === "chat")) {
+        fileChooserSourceRef.current = null;
+        void PikaWebViewModule.cancelFileChooser(prev.requestId);
+        return null;
+      }
+      return prev;
+    });
+  }, []);
+
+  const resetChatRuntime = useCallback(() => {
+    chatBootedOnceRef.current = false;
+    setChatReady(false);
+    setChatFailed(null);
+    setChatCanGoBack(false);
+    setHubOpen(false);
+    setDraftKeys(new Set());
+    setChatState({
+      assistantId: null,
+      topicId: null,
+      topicTitle: null,
+      isTemporary: false,
+    });
+  }, []);
+
+  const syncAccountThemeInBackground = useCallback(
+    (origin: string) => {
+      void getAccountPreferences(origin)
+        .then(async (prefs) => {
+          const currentPhase = phaseRef.current;
+          if (
+            currentPhase.kind !== "workspace" ||
+            currentPhase.server.url !== origin
+          ) {
+            return;
+          }
+          const currentTheme = themeRef.current;
+          if (
+            prefs.themeMode !== currentTheme.mode ||
+            prefs.themePreset !== currentTheme.preset
+          ) {
+            await currentTheme.setPreference({
+              mode: prefs.themeMode,
+              preset: prefs.themePreset,
+            });
+            sendToChat({ type: "hostEvent", event: { type: "refresh" } });
+          }
+        })
+        .catch(() => {
+          // Background theme sync is best-effort.
+        });
+    },
+    [sendToChat],
+  );
+
+  const enterWorkspace = useCallback(
+    async (
+      server: ServerEntry,
+      user: SessionUser,
+      connectedSince: number,
+      explicitPath?: string,
+    ) => {
+      const [resumeTopic, lastAssistantId] = await Promise.all([
+        readResumeTopic(),
+        readLastAssistant(server.id),
+      ]);
+      const initialPath =
+        explicitPath && explicitPath !== "/"
+          ? explicitPath
+          : resolveColdStartPath({
+              serverId: server.id,
+              resumeTopic,
+              lastAssistantId,
+              now: Date.now(),
+            });
+      resetChatRuntime();
+      setSelectedAssistantId(lastAssistantId);
+      setPhase({
+        kind: "workspace",
+        server,
+        user,
+        connectedSince,
+        initialPath,
+      });
+      syncAccountThemeInBackground(server.url);
+    },
+    [resetChatRuntime, syncAccountThemeInBackground],
+  );
+
+  const connectToServer = useCallback(
+    async (
+      server: ServerEntry,
+      options?: {
+        closeExistingChat?: boolean;
+      },
+    ) => {
+      const seq = ++connectSeqRef.current;
+      dismissOverlays(true);
+      setServerOverlay(null);
+      setPhase({ kind: "connecting", server });
+
+      if (options?.closeExistingChat) {
+        await PikaWebViewModule.closeChatPage();
+        queryClient.clear();
+        resetChatRuntime();
+      }
+
+      if (seq !== connectSeqRef.current) return;
+
+      // Ensure pika_embed=mobile exists in this server's isolated WebView Profile.
+      await ensureMobileEmbedCookie(server.url);
+
+      const [healthRes, sessionRes] = await Promise.allSettled([
+        checkServerHealth(server.url, { timeoutMs: CONNECT_TIMEOUT_MS }),
+        getSession(server.url, { timeoutMs: CONNECT_TIMEOUT_MS }),
+      ]);
+
+      if (seq !== connectSeqRef.current) return;
+
+      if (healthRes.status === "fulfilled") {
+        if (!healthRes.value.ok) {
+          setPhase({
+            kind: "failed",
+            server,
+            detail: getMessages().servers.notPikaError,
+          });
+          return;
+        }
+        if (!isServerCompatible(healthRes.value)) {
+          setPhase({
+            kind: "incompatible",
+            server,
+            version: healthRes.value.version,
+          });
+          return;
+        }
+      }
+
+      if (
+        healthRes.status === "rejected" ||
+        sessionRes.status === "rejected"
+      ) {
+        setPhase({ kind: "failed", server });
+        return;
+      }
+
+      // Only update connected_since when switching to a different server or reconnecting after an origin change.
+      const prevState = serverStateRef.current;
+      const isServerSwitch = prevState.lastServerId !== server.id;
+      if (isServerSwitch) {
+        const nextState: StoredServerState = {
+          servers: prevState.servers,
+          lastServerId: server.id,
+        };
+        setServerState(nextState);
+        await writeServerState(nextState);
+      }
+
+      const connectedSince = isServerSwitch
+        ? Date.now()
+        : await readConnectedSince();
+      if (isServerSwitch) {
+        await writeConnectedSince(connectedSince);
+      }
+
+      if (seq !== connectSeqRef.current) return;
+
+      const user = sessionRes.value;
+      if (!user) {
+        authCompletingRef.current = false;
+        setAuthCanGoBack(false);
+        setAuthFailed(null);
+        setPhase({ kind: "auth", server, connectedSince });
+        return;
+      }
+
+      await enterWorkspace(server, user, connectedSince);
+    },
+    [dismissOverlays, enterWorkspace, queryClient, resetChatRuntime],
+  );
+
+  // Boot once from SharedPreferences("pika").
+  useEffect(() => {
+    let active = true;
+    void readServerState().then((stored) => {
+      if (!active) return;
+      setServerState(stored);
+      if (stored.servers.length === 0) {
+        setPhase({ kind: "welcome" });
+        return;
+      }
+      const target = stored.lastServerId
+        ? stored.servers.find((s) => s.id === stored.lastServerId) ?? null
+        : null;
+      if (!target) {
+        setPhase({ kind: "servers" });
+        return;
+      }
+      void connectToServer(target);
+    });
+    return () => {
+      active = false;
+    };
+  }, [connectToServer]);
+
+  // Unified 3-way unauthorized handler (native 401, Chat WebView /sign-in, Embed WebView /sign-in).
+  const handleUnauthorized = useCallback(
+    async (origin: string) => {
+      const current = phaseRef.current;
+      if (current.kind !== "workspace" || current.server.url !== origin) {
+        return;
+      }
+      const { server, connectedSince } = current;
+      dismissOverlays(true);
+      authCompletingRef.current = false;
+      setAuthCanGoBack(false);
+      setAuthFailed(null);
+      setPhase({ kind: "auth", server, connectedSince });
+      await PikaWebViewModule.closeChatPage();
+      queryClient.clear();
+      resetChatRuntime();
+    },
+    [dismissOverlays, queryClient, resetChatRuntime],
+  );
+
+  useEffect(() => {
+    setUnauthorizedHandler((origin) => {
+      void handleUnauthorized(origin);
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [handleUnauthorized]);
+
+  // Persist resume_topic when app backgrounds during a non-temporary chat topic.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "background") return;
+      const current = phaseRef.current;
+      if (current.kind !== "workspace") return;
+      const cs = chatStateRef.current;
+      if (!cs.isTemporary && cs.assistantId && cs.topicId) {
+        void writeResumeTopic({
+          serverId: current.server.id,
+          assistantId: cs.assistantId,
+          topicId: cs.topicId,
+          backgroundedAt: Date.now(),
+        });
+      } else {
+        void writeResumeTopic(null);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Native sign-out: revoke session via API without clearing pika_embed cookie.
+  const handleSignOut = useCallback(async () => {
+    const current = phaseRef.current;
+    if (current.kind !== "workspace") return;
+    try {
+      await signOutServer(current.server.url);
+    } catch {
+      ToastAndroid.show(getMessages().hub.signOutFailed, ToastAndroid.SHORT);
+      return;
+    }
+    await writeResumeTopic(null);
+    await handleUnauthorized(current.server.url);
+  }, [handleUnauthorized]);
+
+  const handleSelectServer = useCallback(
+    (server: ServerEntry) => {
+      const currentServer = getPhaseServer(phaseRef.current);
+      if (
+        phaseRef.current.kind === "workspace" &&
+        currentServer?.id === server.id
+      ) {
+        setServerOverlay(null);
+        setServerSwitcherOpen(false);
+        return;
+      }
+      void writeResumeTopic(null);
+      void connectToServer(server, {
+        closeExistingChat: phaseRef.current.kind === "workspace",
+      });
+    },
+    [connectToServer],
+  );
+
+  const handleSaveServer = useCallback(
+    async (
+      input: { id?: string; name: string; url: string },
+      connectAfter: boolean,
+    ) => {
+      const prev = serverStateRef.current;
+      const existing = input.id
+        ? prev.servers.find((s) => s.id === input.id)
+        : undefined;
+      const entry: ServerEntry = existing
+        ? { id: existing.id, name: input.name, url: input.url }
+        : { id: createServerId(), name: input.name, url: input.url };
+
+      const nextServers = existing
+        ? prev.servers.map((s) => (s.id === entry.id ? entry : s))
+        : [...prev.servers, entry];
+
+      const activeServer = getPhaseServer(phaseRef.current);
+      const isEditingActive = activeServer?.id === entry.id;
+      const originChanged = existing ? existing.url !== entry.url : true;
+
+      if (isEditingActive && originChanged) {
+        // Unmount WorkspaceHub first to avoid refetches, then close chat page BEFORE clearing old profile.
+        setServerOverlay(null);
+        setPhase(
+          connectAfter
+            ? { kind: "connecting", server: entry }
+            : { kind: "servers" },
+        );
+        dismissOverlays(true);
+        await PikaWebViewModule.closeChatPage();
+        queryClient.clear();
+        await writeResumeTopic(null);
+        resetChatRuntime();
+      }
+      if (
+        existing &&
+        originChanged &&
+        !nextServers.some((s) => s.url === existing.url)
+      ) {
+        await PikaWebViewModule.clearProfile(existing.url);
+      }
+
+      // Clear lastServerId only when the previously connected server's origin changed so retries still refresh connected_since.
+      const nextLastServerId =
+        prev.lastServerId === entry.id && originChanged
+          ? null
+          : prev.lastServerId;
+      const nextState: StoredServerState = {
+        servers: nextServers,
+        lastServerId: nextLastServerId,
+      };
+      setServerState(nextState);
+      await writeServerState(nextState);
+
+      if (isEditingActive && !originChanged) {
+        // Name-only edit on active server: keep WebView & session alive.
+        setPhase((cur) =>
+          getPhaseServer(cur)?.id === entry.id
+            ? { ...cur, server: entry }
+            : cur,
+        );
+        setServerOverlay(null);
+        return;
+      }
+
+      if (connectAfter) {
+        await connectToServer(entry, {
+          closeExistingChat:
+            phaseRef.current.kind === "workspace" && !isEditingActive,
+        });
+        return;
+      }
+
+      // Saved offline without connecting.
+      setServerOverlay(null);
+      if (phaseRef.current.kind === "welcome") {
+        setPhase({ kind: "servers" });
+      }
+    },
+    [connectToServer, dismissOverlays, queryClient, resetChatRuntime],
+  );
+
+  const handleDeleteServer = useCallback(
+    async (target: ServerEntry) => {
+      const prev = serverStateRef.current;
+      const nextServers = prev.servers.filter((s) => s.id !== target.id);
+      const activeServer = getPhaseServer(phaseRef.current);
+      const isDeletingActive = activeServer?.id === target.id;
+
+      if (isDeletingActive) {
+        // Cancel in-flight connects and unmount Hub first so clearing cache/profile triggers zero 401 refetches.
+        connectSeqRef.current++;
+        setServerOverlay(null);
+        setPhase(
+          nextServers.length === 0 ? { kind: "welcome" } : { kind: "servers" },
+        );
+        dismissOverlays(true);
+        await PikaWebViewModule.closeChatPage();
+        queryClient.clear();
+        await writeResumeTopic(null);
+        resetChatRuntime();
+      } else if (
+        nextServers.length === 0 &&
+        phaseRef.current.kind === "servers"
+      ) {
+        setPhase({ kind: "welcome" });
+      }
+
+      if (!nextServers.some((s) => s.url === target.url)) {
+        await PikaWebViewModule.clearProfile(target.url);
+      }
+
+      const nextLastId =
+        prev.lastServerId === target.id ? null : prev.lastServerId;
+      const nextState: StoredServerState = {
+        servers: nextServers,
+        lastServerId: nextLastId,
+      };
+      setServerState(nextState);
+      await writeServerState(nextState);
+    },
+    [dismissOverlays, queryClient, resetChatRuntime],
+  );
+
+  // Navigate ChatPage imperatively (handles closed, loading, and booted states).
+  const navigateChat = useCallback(
+    (
+      path: string,
+      searchHitQueue?: MobileSearchHitQueue,
+      options?: { closeHub?: boolean },
+    ) => {
+      setChatFailed(null);
+      if (options?.closeHub !== false) {
+        setHubOpen(false);
+      }
+      void chatRef.current?.navigate(
+        path,
+        searchHitQueue ? JSON.stringify(searchHitQueue) : null,
+      );
     },
     [],
   );
 
-  const chatScript = useMemo(() => {
-    if (!activeOrigin) return "";
-    return buildBridgeScript({
-      role: "chat",
-      serverName: new URL(activeOrigin).host,
-      appVersion,
-      connectedSince,
-      initialDynamicCss: initialDynamicCssRef.current,
-    });
-  }, [activeOrigin, appVersion, connectedSince]);
-
-  const overlayScript = useMemo(() => {
-    if (!activeOrigin || !overlay) return "";
-    return buildBridgeScript({
-      role: overlay.role,
-      serverName: new URL(activeOrigin).host,
-      appVersion,
-      connectedSince,
-      initialDynamicCss: initialDynamicCssRef.current,
-    });
-  }, [activeOrigin, overlay, appVersion, connectedSince]);
-
-  const connectOrigin = useCallback(
-    async (raw: string) => {
-      const normalized = normalizeOrigin(raw);
-      if (!normalized) {
-        setStatusLog(`Invalid URL: ${raw}`);
-        return;
+  // Chat WebView message dispatcher.
+  const handleChatMessage = useCallback(
+    (raw: string) => {
+      const msg = JSON.parse(raw) as WebToNativeMessage;
+      switch (msg.type) {
+        case "ready": {
+          setChatReady(true);
+          setChatFailed(null);
+          if (chatBootedOnceRef.current) {
+            dismissOverlays();
+          }
+          chatBootedOnceRef.current = true;
+          break;
+        }
+        case "canGoBack":
+          setChatCanGoBack(msg.value);
+          break;
+        case "openHub":
+          setHubOpen(true);
+          break;
+        case "openNativeRoute":
+          if (msg.href) {
+            setEmbedRoute(msg.href);
+          }
+          break;
+        case "openServers":
+          setServerOverlay(
+            msg.screen === "add"
+              ? { kind: "form", returnToList: false }
+              : { kind: "list" },
+          );
+          break;
+        case "showServerMenu":
+          setServerSwitcherOpen(true);
+          break;
+        case "chatState": {
+          const prev = chatStateRef.current;
+          const next = msg.state;
+          setChatState(next);
+          const currentPhase = phaseRef.current;
+          if (currentPhase.kind === "workspace") {
+            const { server, user } = currentPhase;
+            if (next.assistantId && next.assistantId !== prev.assistantId) {
+              setSelectedAssistantId(next.assistantId);
+              void writeLastAssistant(server.id, next.assistantId);
+            }
+            const topicCreatedOrRenamed =
+              !next.isTemporary &&
+              next.topicId !== null &&
+              (prev.topicId !== next.topicId ||
+                prev.topicTitle !== next.topicTitle);
+            if (topicCreatedOrRenamed && next.assistantId) {
+              void queryClient.invalidateQueries({
+                queryKey: hubKeys.topics(server.url, user.id, next.assistantId),
+              });
+              void queryClient.invalidateQueries({
+                queryKey: hubKeys.favorites(
+                  server.url,
+                  user.id,
+                  next.assistantId,
+                ),
+              });
+              if (prev.topicId !== next.topicId) {
+                void queryClient.invalidateQueries({
+                  queryKey: hubKeys.assistants(server.url, user.id),
+                });
+              }
+            }
+          }
+          break;
+        }
+        case "draftKeys":
+          setDraftKeys(new Set(msg.keys));
+          break;
+        case "listSheet":
+          setListSheet({ reqId: msg.reqId, payload: msg.payload });
+          break;
+        case "toolsSheetOpen":
+          setToolsSession({ sessionId: msg.sessionId, snapshot: msg.snapshot });
+          break;
+        case "toolsSheetUpdate":
+          setToolsSession((prev) =>
+            prev && prev.sessionId === msg.sessionId
+              ? { sessionId: msg.sessionId, snapshot: msg.snapshot }
+              : prev,
+          );
+          break;
+        case "toolsSheetClose":
+          setToolsSession((prev) =>
+            prev && prev.sessionId === msg.sessionId ? null : prev,
+          );
+          break;
+        case "imageParamsSheet":
+          setImageParamsSheet({ reqId: msg.reqId, payload: msg.payload });
+          break;
+        case "previewImage":
+          setImagePreview({ reqId: msg.reqId, payload: msg.payload });
+          break;
       }
-      setOriginInput(normalized);
-      await ensureMobileEmbedCookie(normalized);
-      setConnectedSince(Date.now());
-      if (activeOrigin === normalized) {
-        void chatRef.current?.reload();
-      } else {
-        setActiveOrigin(normalized);
-      }
-      setOverlay(null);
-      setOverlayFailed(null);
-      setChatCanGoBack(false);
-      setHubOpen(false);
-      setStatusLog(`Connected ${normalized}`);
     },
-    [activeOrigin],
+    [dismissOverlays, queryClient],
   );
 
-  const handleCheckHealth = useCallback(async () => {
-    const normalized = normalizeOrigin(originInput);
-    if (!normalized) return setStatusLog("Invalid URL");
-    try {
-      const health = await checkServerHealth(normalized);
-      setStatusLog(
-        `health ok=${health.ok} v=${health.version ?? "?"} mobileApi=${health.mobileApi ?? "none"} compatible=${isServerCompatible(health)}`,
-      );
-    } catch (err) {
-      setStatusLog(`health failed: ${String(err)}`);
-    }
-  }, [originInput]);
-
-  const handleReadPrefs = useCallback(async () => {
-    const target = activeOrigin ?? normalizeOrigin(originInput);
-    if (!target) return;
-    try {
-      const prefs = await getAccountPreferences(target);
-      setStatusLog(
-        `prefs mode=${prefs.themeMode} preset=${prefs.themePreset}`,
-      );
-    } catch (err) {
-      setStatusLog(`prefs failed: ${String(err)}`);
-    }
-  }, [activeOrigin, originInput]);
-
-  const handleClearProfile = useCallback(async () => {
-    const target = activeOrigin ?? normalizeOrigin(originInput);
-    if (!target) return;
-    await PikaWebViewModule.closeChatPage();
-    await PikaWebViewModule.clearProfile(target);
-    setActiveOrigin(null);
-    setOverlay(null);
-    setStatusLog(`Cleared profile for ${target}`);
-  }, [activeOrigin, originInput]);
-
-  const handleChatMessage = useCallback((raw: string) => {
-    let msg: WebToNativeMessage;
-    try {
-      msg = JSON.parse(raw) as WebToNativeMessage;
-    } catch {
-      return;
-    }
-    if (msg.type === "canGoBack") {
-      setChatCanGoBack(msg.value);
-      return;
-    }
-    if (msg.type === "openHub") {
-      setHubOpen(true);
-      return;
-    }
-    if (msg.type === "openNativeRoute") {
-      setOverlayCanGoBack(false);
-      setOverlayFailed(null);
-      setOverlay({ role: "embed", path: msg.href });
-      setStatusLog(`openNativeRoute -> ${msg.href}`);
-      return;
-    }
-    setStatusLog(`chat msg: ${msg.type}`);
-  }, []);
-
-  const handleOverlayMessage = useCallback((raw: string) => {
-    let msg: WebToNativeMessage;
-    try {
-      msg = JSON.parse(raw) as WebToNativeMessage;
-    } catch {
-      return;
-    }
-    if (msg.type === "canGoBack") {
-      setOverlayCanGoBack(msg.value);
-      return;
-    }
-    setStatusLog(`overlay msg: ${msg.type}`);
-  }, []);
-
-  // Hardware Back stack for P1 verification:
-  // Overlay (in-page sub-route first, then close) -> Hub -> Chat overlays -> Exit
+  // Single layered hardware BackHandler for RN layers.
+  // (Compose ModalBottomSheets & AlertDialogs handle back via their own Dialog window.)
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (overlay) {
-        if (overlayCanGoBack) {
-          sendToWeb(overlayRef, { type: "back" });
+      if (imagePreview) {
+        const reqId = imagePreview.reqId;
+        setImagePreview(null);
+        sendToChat({ type: "rpcResult", reqId, result: null });
+        return true;
+      }
+      if (embedRoute) {
+        return embedBackRef.current ? embedBackRef.current() : true;
+      }
+      if (serverOverlay) {
+        if (serverOverlay.kind === "form" && serverOverlay.returnToList) {
+          setServerOverlay({ kind: "list" });
         } else {
-          setOverlay(null);
-          setOverlayCanGoBack(false);
+          setServerOverlay(null);
         }
         return true;
       }
-      if (hubOpen && activeOrigin) {
+      if (searchOpen) {
+        setSearchOpen(false);
+        return true;
+      }
+      if (phase.kind === "workspace" && hubOpen) {
         setHubOpen(false);
         return true;
       }
-      if (chatCanGoBack) {
-        sendToWeb(chatRef, { type: "back" });
+      if (phase.kind === "auth" && authCanGoBack) {
+        void authRef.current?.postMessage(JSON.stringify({ type: "back" }));
+        return true;
+      }
+      if (phase.kind === "workspace" && chatCanGoBack) {
+        sendToChat({ type: "back" });
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [overlay, overlayCanGoBack, hubOpen, activeOrigin, chatCanGoBack, sendToWeb]);
+  }, [
+    imagePreview,
+    embedRoute,
+    serverOverlay,
+    searchOpen,
+    phase.kind,
+    hubOpen,
+    authCanGoBack,
+    chatCanGoBack,
+    sendToChat,
+  ]);
+
+  const handleSelectThemeMode = useCallback(
+    (mode: ThemeMode) => {
+      const current = phaseRef.current;
+      void themeRef.current.setPreference({ mode });
+      if (current.kind === "workspace") {
+        void updateAccountPreferences(current.server.url, {
+          mode,
+          preset: themeRef.current.preset,
+        })
+          .then(() => {
+            sendToChat({ type: "hostEvent", event: { type: "refresh" } });
+          })
+          .catch(() => {
+            // Local preference already persisted; server sync is best-effort.
+          });
+      }
+    },
+    [sendToChat],
+  );
+
+  const initialDynamicCssRef = useRef(theme.dynamicCss);
+  initialDynamicCssRef.current = theme.dynamicCss;
+
+  const activeServer = getPhaseServer(phase);
+
+  const bridgeScript = useMemo(() => {
+    if (phase.kind !== "workspace" && phase.kind !== "auth") return "";
+    return buildBridgeScript({
+      role: phase.kind === "workspace" ? "chat" : "auth",
+      serverName: phase.server.name,
+      appVersion: APP_VERSION,
+      connectedSince: phase.connectedSince,
+      initialDynamicCss: initialDynamicCssRef.current,
+    });
+  }, [
+    phase.kind,
+    phase.kind === "workspace" || phase.kind === "auth"
+      ? phase.server.name
+      : "",
+    phase.kind === "workspace" || phase.kind === "auth"
+      ? phase.connectedSince
+      : 0,
+  ]);
 
   const handleAttachmentSelect = useCallback(
     (requestId: number, mode: AttachmentMode) => {
+      fileChooserSourceRef.current = null;
       setFileChooser(null);
       void PikaWebViewModule.resolveFileChooser(requestId, mode);
     },
@@ -245,340 +911,423 @@ export default function FoundationVerificationScreen() {
   );
 
   const handleAttachmentCancel = useCallback((requestId: number) => {
+    fileChooserSourceRef.current = null;
     setFileChooser(null);
     void PikaWebViewModule.cancelFileChooser(requestId);
   }, []);
 
-  const cardBg = theme.topInsetColor;
+  const swipeBlocked =
+    searchOpen ||
+    embedRoute !== null ||
+    serverOverlay !== null ||
+    serverSwitcherOpen ||
+    imagePreview !== null;
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.surfaceColor }]}>
-      <PikaSwipeDeck
-        style={StyleSheet.absoluteFill}
-        open={hubOpen || !activeOrigin}
-        swipeEnabled={Boolean(activeOrigin) && !overlay}
-        onOpenChange={(e) => setHubOpen(e.nativeEvent.open)}
-      >
-        {/* Child 0: P1 Verification Hub */}
-        <ScrollView
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: theme.surfaceColor },
-          ]}
-          contentContainerStyle={{
-            paddingTop: insets.top + 16,
-            paddingBottom: insets.bottom + 24,
-            paddingHorizontal: 16,
-            gap: 12,
-          }}
-        >
-          <Text style={[styles.title, { color: theme.onSurfaceColor }]}>
-            {t.hubTitle}
-          </Text>
-
-          <View style={[styles.card, { backgroundColor: cardBg }]}>
-            <TextInput
-              value={originInput}
-              onChangeText={setOriginInput}
-              placeholder={t.originPlaceholder}
-              placeholderTextColor="#888"
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[
-                styles.input,
-                {
-                  color: theme.onSurfaceColor,
-                  borderColor: theme.primaryColor,
-                },
-              ]}
-            />
-            <View style={styles.row}>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => void connectOrigin(originInput)}
-              >
-                <Text style={styles.btnText}>{t.connect}</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => void connectOrigin("http://localhost:3101")}
-              >
-                <Text style={styles.btnText}>:3101</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => void connectOrigin("http://localhost:3102")}
-              >
-                <Text style={styles.btnText}>:3102</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={[styles.card, { backgroundColor: cardBg }]}>
-            <Text style={[styles.label, { color: theme.onSurfaceColor }]}>
-              {t.themeLabel}: {theme.mode} / {theme.effectivePreset}
-            </Text>
-            <View style={styles.row}>
-              {MODES.map((m) => (
-                <Pressable
-                  key={m}
-                  style={[
-                    styles.chip,
-                    {
-                      borderColor: theme.primaryColor,
-                      backgroundColor:
-                        theme.mode === m ? theme.primaryColor : "transparent",
-                    },
-                  ]}
-                  onPress={() => void theme.setPreference({ mode: m })}
-                >
-                  <Text
-                    style={{
-                      color: theme.mode === m ? "#fff" : theme.onSurfaceColor,
-                      fontSize: 13,
-                    }}
-                  >
-                    {m}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            {/* Horizontal ScrollView tests that left-swiping a horizontal rail inside Hub does not close Hub. */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.row}
-            >
-              {PRESETS.map((p) => (
-                <Pressable
-                  key={p}
-                  style={[
-                    styles.chip,
-                    {
-                      borderColor: theme.primaryColor,
-                      backgroundColor:
-                        theme.effectivePreset === p
-                          ? theme.primaryColor
-                          : "transparent",
-                    },
-                  ]}
-                  onPress={() => void theme.setPreference({ preset: p })}
-                >
-                  <Text
-                    style={{
-                      color:
-                        theme.effectivePreset === p
-                          ? "#fff"
-                          : theme.onSurfaceColor,
-                      fontSize: 13,
-                    }}
-                  >
-                    {p}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-
-          <View style={[styles.card, { backgroundColor: cardBg }]}>
-            <View style={styles.row}>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => void handleCheckHealth()}
-              >
-                <Text style={styles.btnText}>{t.checkHealth}</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => void handleReadPrefs()}
-              >
-                <Text style={styles.btnText}>{t.readPrefs}</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => void handleClearProfile()}
-              >
-                <Text style={styles.btnText}>{t.clearProfile}</Text>
-              </Pressable>
-            </View>
-            {activeOrigin ? (
-              <View style={styles.row}>
-                <Pressable
-                  style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                  onPress={() => setHubOpen(false)}
-                >
-                  <Text style={styles.btnText}>{t.openChat}</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                  onPress={() => {
-                    setOverlayCanGoBack(false);
-                    setOverlayFailed(null);
-                    setOverlay({ role: "embed", path: "/settings/providers" });
-                  }}
-                >
-                  <Text style={styles.btnText}>{t.openEmbed}</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                  onPress={() => {
-                    setOverlayCanGoBack(false);
-                    setOverlayFailed(null);
-                    setOverlay({ role: "auth", path: "/sign-in" });
-                  }}
-                >
-                  <Text style={styles.btnText}>{t.openAuth}</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                  onPress={() =>
-                    sendToWeb(chatRef, {
-                      type: "hostEvent",
-                      event: { type: "refresh" },
-                    })
-                  }
-                >
-                  <Text style={styles.btnText}>{t.refreshWeb}</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={[styles.card, { backgroundColor: cardBg }]}>
-            <Text style={[styles.label, { color: theme.onSurfaceColor }]}>
-              {t.lastEvent}: {statusLog}
-            </Text>
-          </View>
-        </ScrollView>
-
-        {/* Child 1: Persistent Chat PikaWebView */}
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: theme.surfaceColor },
-          ]}
-        >
-          {activeOrigin ? (
-            <PikaWebView
-              ref={chatRef}
-              style={StyleSheet.absoluteFill}
-              pageRole="chat"
-              origin={activeOrigin}
-              path="/"
-              script={chatScript}
-              topInsetColor={theme.topInsetColor}
-              dynamicCss={theme.dynamicCss}
-              onMessage={(e) => handleChatMessage(e.nativeEvent.data)}
-              onLocation={(e) => setStatusLog(`chat loc: ${e.nativeEvent.path}`)}
-              onFail={(e) => {
-                setStatusLog(`chat fail: ${e.nativeEvent.reason}`);
-                setHubOpen(true);
-              }}
-              onFileChooserRequest={(e) => setFileChooser(e.nativeEvent)}
-            />
-          ) : null}
+    <View style={[styles.root, { backgroundColor: colors.surface }]}>
+      {phase.kind === "booting" ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={colors.primary} />
         </View>
-      </PikaSwipeDeck>
+      ) : null}
 
-      {/* Ephemeral embed / auth WebView overlay */}
-      {activeOrigin && overlay ? (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: theme.surfaceColor },
-          ]}
-        >
-          {overlay.role === "embed" ? (
-            <View
-              style={[
-                styles.embedTopBar,
-                {
-                  paddingTop: insets.top,
-                  height: 60 + insets.top,
-                  backgroundColor: theme.topInsetColor,
-                },
-              ]}
-            >
-              <Pressable
-                style={styles.backBtn}
-                onPress={() => {
-                  if (overlayCanGoBack) {
-                    sendToWeb(overlayRef, { type: "back" });
-                  } else {
-                    setOverlay(null);
-                    setOverlayCanGoBack(false);
-                  }
-                }}
-              >
-                <Text style={{ color: theme.onSurfaceColor, fontSize: 16 }}>
-                  {t.closeOverlay}
-                </Text>
-              </Pressable>
-              <Text
-                numberOfLines={1}
-                style={[styles.embedTitle, { color: theme.onSurfaceColor }]}
-              >
-                {overlay.path}
-              </Text>
-            </View>
-          ) : null}
+      {phase.kind === "welcome" ? (
+        <WelcomeScreen
+          onAddServer={() =>
+            setServerOverlay({ kind: "form", returnToList: false })
+          }
+        />
+      ) : null}
+
+      {phase.kind === "servers" ? (
+        <ServerListScreen
+          servers={serverState.servers}
+          activeServerId={null}
+          onSelect={handleSelectServer}
+          onAdd={() => setServerOverlay({ kind: "form", returnToList: false })}
+          onEdit={(srv) =>
+            setServerOverlay({
+              kind: "form",
+              editing: srv,
+              returnToList: false,
+            })
+          }
+          onDelete={(srv) => {
+            void handleDeleteServer(srv);
+          }}
+        />
+      ) : null}
+
+      {phase.kind === "connecting" ||
+      phase.kind === "incompatible" ||
+      phase.kind === "failed" ? (
+        <ConnectingScreen
+          mode={phase.kind}
+          server={phase.server}
+          version={phase.kind === "incompatible" ? phase.version : undefined}
+          errorDetail={phase.kind === "failed" ? phase.detail : undefined}
+          onRetry={() => {
+            void connectToServer(phase.server);
+          }}
+          onManageServers={() => setServerOverlay({ kind: "list" })}
+        />
+      ) : null}
+
+      {phase.kind === "auth" ? (
+        <View style={styles.root}>
           <PikaWebView
-            ref={overlayRef}
-            style={styles.flex1}
-            pageRole={overlay.role}
-            origin={activeOrigin}
-            path={overlay.path}
-            script={overlayScript}
-            topInsetColor={
-              overlay.role === "auth" ? theme.topInsetColor : undefined
-            }
+            ref={authRef}
+            style={StyleSheet.absoluteFill}
+            pageRole="auth"
+            origin={phase.server.url}
+            path="/sign-in"
+            script={bridgeScript}
+            topInsetColor={colors.surfaceContainer}
             dynamicCss={theme.dynamicCss}
-            onMessage={(e) => handleOverlayMessage(e.nativeEvent.data)}
-            onLocation={(e) => {
-              const loc = e.nativeEvent.path;
-              setOverlayFailed(null);
-              setStatusLog(`${overlay.role} loc: ${loc}`);
-              const isAuthRoute =
-                loc.startsWith("/sign-") ||
-                loc.startsWith("/two-factor") ||
-                loc.startsWith("/setup");
-              if (overlay.role === "auth" && !isAuthRoute) {
-                setOverlay(null);
-                setHubOpen(false);
+            onMessage={(e) => {
+              const msg = JSON.parse(e.nativeEvent.data) as {
+                type?: string;
+                value?: boolean;
+              };
+              if (msg.type === "canGoBack") {
+                setAuthCanGoBack(Boolean(msg.value));
               }
             }}
-            onFail={(e) => {
-              setStatusLog(`overlay fail: ${e.nativeEvent.reason}`);
-              setOverlayFailed(e.nativeEvent.reason);
+            onLocation={(e) => {
+              const loc = e.nativeEvent.path;
+              setAuthFailed(null);
+              if (isAuthPath(loc) || authCompletingRef.current) return;
+              authCompletingRef.current = true;
+              const { server, connectedSince } = phase;
+              void getSession(server.url, { timeoutMs: CONNECT_TIMEOUT_MS })
+                .then(async (user) => {
+                  const cur = phaseRef.current;
+                  if (cur.kind !== "auth" || cur.server.id !== server.id) {
+                    return;
+                  }
+                  if (!user) {
+                    authCompletingRef.current = false;
+                    return;
+                  }
+                  await enterWorkspace(server, user, connectedSince, loc);
+                })
+                .catch(() => {
+                  authCompletingRef.current = false;
+                });
             }}
-            onFileChooserRequest={(e) => setFileChooser(e.nativeEvent)}
+            onFail={(e) => {
+              setAuthCanGoBack(false);
+              setAuthFailed(e.nativeEvent.reason);
+            }}
+            onFileChooserRequest={(e) => {
+              fileChooserSourceRef.current = "auth";
+              setFileChooser(e.nativeEvent);
+            }}
           />
-          {overlayFailed ? (
-            <View
-              style={[
-                styles.retryBanner,
-                {
-                  bottom: insets.bottom + 24,
-                  backgroundColor: cardBg,
-                },
-              ]}
+
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            onPress={() => setServerSwitcherOpen(true)}
+            style={({ pressed }) => [
+              styles.authSwitchPill,
+              {
+                top: insets.top + 8,
+                right: 12 + insets.right,
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.outlineVariant,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <ServerIcon size={16} color={colors.onSurface} />
+            <Text
+              style={[styles.authSwitchText, { color: colors.onSurface }]}
             >
-              <Text style={[styles.label, { color: theme.onSurfaceColor }]}>
-                {overlayFailed}
-              </Text>
-              <Pressable
-                style={[styles.btn, { backgroundColor: theme.primaryColor }]}
-                onPress={() => {
-                  setOverlayFailed(null);
-                  void overlayRef.current?.reload();
-                }}
-              >
-                <Text style={styles.btnText}>Retry</Text>
-              </Pressable>
-            </View>
+              {t.servers.switchServer}
+            </Text>
+          </Pressable>
+
+          {authFailed ? (
+            <WebViewFailOverlay
+              reason={authFailed}
+              onRetry={() => {
+                setAuthFailed(null);
+                void authRef.current?.reload();
+              }}
+              secondaryAction={{
+                label: t.servers.manageServers,
+                onPress: () => setServerOverlay({ kind: "list" }),
+              }}
+            />
           ) : null}
         </View>
       ) : null}
+
+      {phase.kind === "workspace" ? (
+        <View style={styles.root}>
+          <PikaSwipeDeck
+            style={StyleSheet.absoluteFill}
+            open={hubOpen}
+            swipeEnabled={!swipeBlocked}
+            requireWebSwipeOptIn={chatReady && !chatFailed}
+            onOpenChange={(e) => setHubOpen(e.nativeEvent.open)}
+          >
+            {/* Child 0: Fullscreen Native Workspace Hub */}
+            <WorkspaceHub
+              server={phase.server}
+              user={phase.user}
+              hubOpen={hubOpen}
+              selectedAssistantId={selectedAssistantId}
+              activeAssistantId={chatState.assistantId}
+              activeTopicId={
+                chatState.isTemporary ? null : chatState.topicId
+              }
+              draftKeys={draftKeys}
+              onSelectAssistant={(aid) => {
+                setSelectedAssistantId(aid);
+                void writeLastAssistant(phase.server.id, aid);
+              }}
+              onOpenTopic={(aid, tid) => {
+                setSelectedAssistantId(aid);
+                void writeLastAssistant(phase.server.id, aid);
+                navigateChat(
+                  `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}`,
+                );
+              }}
+              onNewChat={(aid) => {
+                setSelectedAssistantId(aid);
+                void writeLastAssistant(phase.server.id, aid);
+                navigateChat(`/assistant/${encodeURIComponent(aid)}`);
+              }}
+              onBackToChat={() => setHubOpen(false)}
+              onOpenSearch={() => setSearchOpen(true)}
+              onOpenServerSwitcher={() => setServerSwitcherOpen(true)}
+              onOpenEmbed={(href) => setEmbedRoute(href)}
+              onSelectThemeMode={handleSelectThemeMode}
+              onSignOut={() => {
+                void handleSignOut();
+              }}
+              onCurrentTopicDeleted={(aid) => {
+                navigateChat(
+                  aid ? `/assistant/${encodeURIComponent(aid)}` : "/",
+                  undefined,
+                  { closeHub: false },
+                );
+              }}
+              onCurrentAssistantDeleted={(fallbackAid) => {
+                void writeLastAssistant(phase.server.id, fallbackAid);
+                navigateChat(
+                  fallbackAid
+                    ? `/assistant/${encodeURIComponent(fallbackAid)}`
+                    : "/",
+                  undefined,
+                  { closeHub: false },
+                );
+              }}
+              onInvalidateChat={(domains: MobileInvalidateDomain[]) => {
+                sendToChat({
+                  type: "hostEvent",
+                  event: { type: "invalidate", domains },
+                });
+              }}
+            />
+
+            {/* Child 1: Persistent Chat WebView + In-place Failure Retry */}
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: colors.surface },
+              ]}
+            >
+              <PikaWebView
+                ref={chatRef}
+                style={StyleSheet.absoluteFill}
+                pageRole="chat"
+                origin={phase.server.url}
+                path={phase.initialPath}
+                script={bridgeScript}
+                topInsetColor={colors.surfaceContainer}
+                dynamicCss={theme.dynamicCss}
+                onMessage={(e) => handleChatMessage(e.nativeEvent.data)}
+                onLocation={(e) => {
+                  const loc = e.nativeEvent.path;
+                  if (isAuthPath(loc)) {
+                    void handleUnauthorized(phase.server.url);
+                  }
+                }}
+                onFail={(e) => {
+                  chatBootedOnceRef.current = false;
+                  setChatReady(false);
+                  setChatCanGoBack(false);
+                  setChatFailed(e.nativeEvent.reason);
+                  dismissOverlays();
+                }}
+                onFileChooserRequest={(e) => {
+                  fileChooserSourceRef.current = "chat";
+                  setFileChooser(e.nativeEvent);
+                }}
+              />
+
+              {chatFailed ? (
+                <WebViewFailOverlay
+                  reason={chatFailed}
+                  hint={t.chat.loadFailedHint}
+                  onRetry={() => {
+                    setChatFailed(null);
+                    void chatRef.current?.reload();
+                  }}
+                />
+              ) : null}
+            </View>
+          </PikaSwipeDeck>
+
+          {searchOpen ? (
+            <GlobalSearchScreen
+              origin={phase.server.url}
+              userId={phase.user.id}
+              onClose={() => setSearchOpen(false)}
+              onSelectTopic={(aid, tid) => {
+                setSearchOpen(false);
+                setSelectedAssistantId(aid);
+                void writeLastAssistant(phase.server.id, aid);
+                navigateChat(
+                  `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}`,
+                );
+              }}
+              onSelectMessage={(aid, tid, groupId, hitQueue) => {
+                setSearchOpen(false);
+                setSelectedAssistantId(aid);
+                void writeLastAssistant(phase.server.id, aid);
+                navigateChat(
+                  `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}?m=${encodeURIComponent(groupId)}`,
+                  hitQueue,
+                );
+              }}
+            />
+          ) : null}
+
+          {embedRoute ? (
+            <EmbedSettingsOverlay
+              origin={phase.server.url}
+              serverName={phase.server.name}
+              appVersion={APP_VERSION}
+              connectedSince={phase.connectedSince}
+              href={embedRoute}
+              onClose={() => setEmbedRoute(null)}
+              onUnauthorized={() => {
+                void handleUnauthorized(phase.server.url);
+              }}
+              onFileChooserRequest={(ev) => {
+                fileChooserSourceRef.current = "embed";
+                setFileChooser(ev);
+              }}
+              backHandlerRef={embedBackRef}
+            />
+          ) : null}
+
+          {/* Plan C Native Sheets & Fullscreen Image Preview */}
+          <ListSheet
+            request={listSheet?.payload ?? null}
+            onResolve={(result) => {
+              if (!listSheet) return;
+              const reqId = listSheet.reqId;
+              setListSheet(null);
+              sendToChat({ type: "rpcResult", reqId, result });
+            }}
+          />
+
+          <ToolsSheet
+            snapshot={toolsSession?.snapshot ?? null}
+            onAction={(action) => {
+              if (!toolsSession) return;
+              sendToChat({
+                type: "toolsSheetAction",
+                sessionId: toolsSession.sessionId,
+                action,
+              });
+            }}
+            onOpenEmbed={setEmbedRoute}
+            onClose={() => {
+              if (!toolsSession) return;
+              const sid = toolsSession.sessionId;
+              setToolsSession(null);
+              sendToChat({ type: "toolsSheetClosed", sessionId: sid });
+            }}
+          />
+
+          <ImageParamsSheet
+            request={imageParamsSheet?.payload ?? null}
+            onResolve={(result) => {
+              if (!imageParamsSheet) return;
+              const reqId = imageParamsSheet.reqId;
+              setImageParamsSheet(null);
+              sendToChat({ type: "rpcResult", reqId, result });
+            }}
+          />
+
+          <ImagePreviewOverlay
+            origin={phase.server.url}
+            request={imagePreview?.payload ?? null}
+            onResolve={(result) => {
+              if (!imagePreview) return;
+              const reqId = imagePreview.reqId;
+              setImagePreview(null);
+              sendToChat({ type: "rpcResult", reqId, result });
+            }}
+          />
+        </View>
+      ) : null}
+
+      {/* Fullscreen Server Management Overlay (accessible from any phase) */}
+      {serverOverlay ? (
+        <View style={[StyleSheet.absoluteFill, styles.serverOverlay]}>
+          {serverOverlay.kind === "list" ? (
+            <ServerListScreen
+              servers={serverState.servers}
+              activeServerId={activeServer?.id ?? null}
+              onBack={() => setServerOverlay(null)}
+              onSelect={handleSelectServer}
+              onAdd={() =>
+                setServerOverlay({ kind: "form", returnToList: true })
+              }
+              onEdit={(srv) =>
+                setServerOverlay({
+                  kind: "form",
+                  editing: srv,
+                  returnToList: true,
+                })
+              }
+              onDelete={(srv) => {
+                void handleDeleteServer(srv);
+              }}
+            />
+          ) : (
+            <ServerFormScreen
+              initial={serverOverlay.editing}
+              onBack={() =>
+                setServerOverlay(
+                  serverOverlay.returnToList ? { kind: "list" } : null,
+                )
+              }
+              onSaveAndConnect={(input) => handleSaveServer(input, true)}
+              onSaveOnly={(input) => handleSaveServer(input, false)}
+            />
+          )}
+        </View>
+      ) : null}
+
+      <ServerSwitcherSheet
+        open={serverSwitcherOpen}
+        servers={serverState.servers}
+        activeServerId={activeServer?.id ?? null}
+        onClose={() => setServerSwitcherOpen(false)}
+        onSelect={handleSelectServer}
+        onAddServer={() =>
+          setServerOverlay({ kind: "form", returnToList: false })
+        }
+        onManageServers={() => setServerOverlay({ kind: "list" })}
+      />
 
       <AttachmentMenuSheet
         request={fileChooser}
@@ -590,74 +1339,73 @@ export default function FoundationVerificationScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  flex1: { flex: 1 },
-  title: { fontSize: 20, fontWeight: "600" },
-  label: { fontSize: 14, fontWeight: "500" },
-  card: {
-    borderRadius: 20,
-    padding: 14,
-    gap: 10,
+  root: {
+    flex: 1,
   },
-  input: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-  },
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+  center: {
+    flex: 1,
     alignItems: "center",
-  },
-  btn: {
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    minHeight: 44,
     justifyContent: "center",
   },
-  btnText: {
-    color: "#ffffff",
+  serverOverlay: {
+    zIndex: 40,
+  },
+  authSwitchPill: {
+    position: "absolute",
+    right: 12,
+    height: 36,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    zIndex: 10,
+  },
+  authSwitchText: {
     fontSize: 13,
     fontWeight: "600",
   },
-  chip: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 40,
+  failOverlay: {
+    alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 28,
+    gap: 14,
   },
-  embedTopBar: {
+  failTitle: {
+    fontSize: 19,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  failHint: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+    maxWidth: 300,
+  },
+  failActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 4,
+  },
+  retryBtn: {
+    minHeight: 48,
+    borderRadius: 999,
+    paddingHorizontal: 22,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
     gap: 8,
   },
-  backBtn: {
-    minWidth: 48,
+  secondaryBtn: {
     minHeight: 48,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-  embedTitle: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  retryBanner: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    borderRadius: 16,
-    padding: 14,
-    flexDirection: "row",
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 20,
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
+    justifyContent: "center",
+  },
+  retryText: {
+    fontSize: 15,
+    fontWeight: "600",
   },
 });

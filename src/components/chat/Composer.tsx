@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SharedTooltip } from "@/components/ui/tooltip";
+import { usePikaNative } from "@/hooks/use-pika-native";
 import { attachmentLimitFor } from "@/lib/files/constants";
 import { SUPPORTED_FILE_ACCEPT } from "@/lib/files/media-types";
 import {
@@ -49,7 +50,7 @@ import AttachmentChip from "./AttachmentChip";
 import AssistantPicker from "./AssistantPicker";
 import ComposerPickerContent from "./ComposerPickerContent";
 import { stagedAttachmentSlotCount } from "./use-composer-attachments";
-import ComposerSelectTrigger from "./ComposerSelectTrigger";
+import ComposerSelectTrigger, { TOGGLE_ACTIVE_CLASS } from "./ComposerSelectTrigger";
 import ImageParamsPicker from "./ImageParamsPicker";
 import { findAvailableModel } from "./model-pick";
 import ModelPicker from "./ModelPicker";
@@ -495,6 +496,53 @@ function ReasoningEffortSelect({
   disabled: boolean;
 }) {
   const t = useTranslations("Chat.Composer");
+  const mobile = usePikaNative()?.mobile;
+  const active = value !== null && value !== "none";
+
+  if (mobile) {
+    const handleClick = () => {
+      void mobile
+        .openListSheet({
+          kind: "select",
+          title: t("reasoningEffort"),
+          selectedValue: value ?? AUTO_EFFORT,
+          items: [
+            { value: AUTO_EFFORT, label: t("auto") },
+            ...options.map((option) => ({ value: option, label: option })),
+          ],
+        })
+        .then((result) => {
+          if (!result) return;
+          onChange(
+            result.value === null || result.value === AUTO_EFFORT
+              ? null
+              : result.value,
+          );
+        });
+    };
+    return (
+      <SharedTooltip
+        payload={value ?? t("auto")}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("reasoningEffort")}
+            disabled={disabled}
+            className={cn(
+              "size-9 bg-transparent text-base md:size-7 md:text-sm [&_svg]:size-5 md:[&_svg]:size-4",
+              active && TOGGLE_ACTIVE_CLASS,
+            )}
+            onClick={handleClick}
+          />
+        }
+      >
+        <BrainIcon aria-hidden="true" />
+      </SharedTooltip>
+    );
+  }
+
   return (
     <Select
       // Non-modal: an outside tap closes this popup and activates the tapped
@@ -512,7 +560,7 @@ function ReasoningEffortSelect({
       <ComposerSelectTrigger
         label={t("reasoningEffort")}
         tooltip={value ?? t("auto")}
-        active={value !== null && value !== "none"}
+        active={active}
       >
         <BrainIcon aria-hidden="true" />
       </ComposerSelectTrigger>

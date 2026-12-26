@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SharedTooltip } from "@/components/ui/tooltip";
+import { usePikaNative } from "@/hooks/use-pika-native";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { ChatMetadata } from "@/lib/schemas/chat";
 import {
@@ -96,6 +97,7 @@ export default function MessageActions({
   onCopyFeedbackChange,
 }: MessageActionsProps) {
   const t = useTranslations("Chat.Actions");
+  const native = usePikaNative();
   const availability = use(MessageAvailabilityContext);
   const onShare = availability.canShare ? onShareProp : undefined;
   const onTranslate = availability.canTranslate ? onTranslateProp : undefined;
@@ -139,6 +141,33 @@ export default function MessageActions({
       : copyState === "success"
         ? t("copied")
         : t("copyFailed");
+
+  async function openNativeTranslateSheet() {
+    const mobile = native?.mobile;
+    if (!mobile || !onTranslate) return;
+    onMenuOpenChange?.(true);
+    try {
+      const result = await mobile.openListSheet({
+        kind: "select",
+        title: t("translate"),
+        selectedValue: null,
+        items: TRANSLATE_TARGET_LANGUAGES.map((language) => ({
+          value: language.code,
+          label: language.nativeName,
+          checked: Boolean(translatedLangs?.includes(language.code)),
+        })),
+      });
+      if (!result?.value) return;
+      const matched = TRANSLATE_TARGET_LANGUAGES.find(
+        (language) => language.code === result.value,
+      );
+      if (matched) {
+        onTranslate(matched.code);
+      }
+    } finally {
+      onMenuOpenChange?.(false);
+    }
+  }
 
   return (
     <div className="flex h-8 shrink-0 select-none items-center gap-1 md:h-6">
@@ -254,48 +283,66 @@ export default function MessageActions({
           </SharedTooltip>
         )}
         {onTranslate ? (
-          <DropdownMenu onOpenChange={onMenuOpenChange}>
+          native?.mobile ? (
             <SharedTooltip
               payload={t("translate")}
               render={
-                <DropdownMenuTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={t("translate")}
-                      className={ACTION_BUTTON_CLASS}
-                    />
-                  }
+                <button
+                  type="button"
+                  aria-label={t("translate")}
+                  onClick={() => {
+                    void openNativeTranslateSheet();
+                  }}
+                  className={ACTION_BUTTON_CLASS}
                 />
               }
             >
               <LanguagesIcon aria-hidden="true" className={ACTION_ICON_CLASS} />
             </SharedTooltip>
-            <DropdownMenuContent align="start" side="top" className="w-auto">
-              {TRANSLATE_TARGET_LANGUAGES.map((language) => {
-                const translated = translatedLangs?.includes(language.code);
-                return (
-                  <DropdownMenuItem
-                    key={language.code}
-                    className="whitespace-nowrap"
-                    onClick={() => onTranslate(language.code)}
-                  >
-                    {/* Fixed-width slot keeps the labels aligned whether or
-                        not the language is already translated. */}
-                    <CheckIcon
-                      aria-hidden="true"
-                      className={
-                        translated
-                          ? "size-4 text-muted-foreground md:size-3.5"
-                          : "invisible size-4 md:size-3.5"
-                      }
-                    />
-                    {language.nativeName}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          ) : (
+            <DropdownMenu onOpenChange={onMenuOpenChange}>
+              <SharedTooltip
+                payload={t("translate")}
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={t("translate")}
+                        className={ACTION_BUTTON_CLASS}
+                      />
+                    }
+                  />
+                }
+              >
+                <LanguagesIcon aria-hidden="true" className={ACTION_ICON_CLASS} />
+              </SharedTooltip>
+              <DropdownMenuContent align="start" side="top" className="w-auto">
+                {TRANSLATE_TARGET_LANGUAGES.map((language) => {
+                  const translated = translatedLangs?.includes(language.code);
+                  return (
+                    <DropdownMenuItem
+                      key={language.code}
+                      className="whitespace-nowrap"
+                      onClick={() => onTranslate(language.code)}
+                    >
+                      {/* Fixed-width slot keeps the labels aligned whether or
+                          not the language is already translated. */}
+                      <CheckIcon
+                        aria-hidden="true"
+                        className={
+                          translated
+                            ? "size-4 text-muted-foreground md:size-3.5"
+                            : "invisible size-4 md:size-3.5"
+                        }
+                      />
+                      {language.nativeName}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
         ) : null}
         <DropdownMenu onOpenChange={onMenuOpenChange}>
           <SharedTooltip

@@ -18,6 +18,20 @@ import { usePikaNative } from "@/hooks/use-pika-native";
 import { skillKeys } from "@/hooks/use-skills";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { assistantKeys } from "@/lib/api/assistant-keys";
+import { parseAssistantPath } from "@/lib/assistant-path";
+import { writeHitQueue } from "@/lib/search-hit-queue";
+import { TEMP_DRAFT_PREFIX, useComposerStore } from "@/stores/composer-store";
+import { useTemporaryTopicStore } from "@/stores/temporary-topic-store";
+
+function activeDraftKeys(drafts: Record<string, string>): string[] {
+  return Object.entries(drafts)
+    .filter(
+      ([key, value]) =>
+        !key.startsWith(TEMP_DRAFT_PREFIX) && value.trim().length > 0,
+    )
+    .map(([key]) => key)
+    .sort();
+}
 
 /**
  * Bridges Expo mobile host events (navigate / invalidate / refresh) and
@@ -33,6 +47,12 @@ export default function MobileEmbedBridge() {
 
   const handleHostEvent = useStableCallback((event: MobileHostEvent) => {
     if (event.type === "navigate") {
+      if (event.searchHitQueue) {
+        writeHitQueue(event.searchHitQueue);
+      }
+      if (parseAssistantPath(event.path).topicId === undefined) {
+        useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
+      }
       router.replace(event.path);
       return;
     }
@@ -103,8 +123,24 @@ export default function MobileEmbedBridge() {
     };
 
     document.addEventListener("click", handleClick, true);
+
+    let lastDraftKeys = activeDraftKeys(useComposerStore.getState().drafts);
+    mobile.reportDraftKeys(lastDraftKeys);
+    const unsubscribeDrafts = useComposerStore.subscribe((state) => {
+      const nextKeys = activeDraftKeys(state.drafts);
+      if (
+        lastDraftKeys.length === nextKeys.length &&
+        lastDraftKeys.every((key, index) => key === nextKeys[index])
+      ) {
+        return;
+      }
+      lastDraftKeys = nextKeys;
+      mobile.reportDraftKeys(nextKeys);
+    });
+
     return () => {
       document.removeEventListener("click", handleClick, true);
+      unsubscribeDrafts();
       unsubscribe();
     };
   }, [native, handleHostEvent]);

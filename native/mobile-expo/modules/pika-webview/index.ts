@@ -20,11 +20,19 @@ type PikaWebViewModule = {
   setPref(key: string, value: string | null): Promise<void>;
   resolveFileChooser(requestId: number, mode: AttachmentMode): Promise<void>;
   cancelFileChooser(requestId: number): Promise<void>;
+  setSystemBarsStyle(dark: boolean, backgroundColor: string): Promise<void>;
+  fetchPreviewImage(
+    origin: string,
+    url: string,
+    filename: string,
+  ): Promise<string>;
+  copyImageToClipboard(filePath: string, filename: string): Promise<void>;
 };
 
 export type PikaWebViewRef = {
   postMessage(message: string): Promise<void>;
   reload(): Promise<void>;
+  navigate(path: string, searchHitQueueJson?: string | null): Promise<void>;
 };
 
 export type PikaWebViewProps = ViewProps & {
@@ -49,8 +57,17 @@ export type PikaWebViewProps = ViewProps & {
 export type PikaSwipeDeckProps = ViewProps & {
   open: boolean;
   swipeEnabled?: boolean;
+  requireWebSwipeOptIn?: boolean;
   onOpenChange?: (event: NativeSyntheticEvent<{ open: boolean }>) => void;
   children: ReactNode;
+};
+
+export type PikaImageZoomViewProps = ViewProps & {
+  filePath: string;
+  onTap?: () => void;
+  onDismissDrag?: (event: NativeSyntheticEvent<{ progress: number }>) => void;
+  onDismiss?: () => void;
+  onError?: () => void;
 };
 
 export default requireNativeModule<PikaWebViewModule>("PikaWebView");
@@ -61,4 +78,8 @@ export const PikaWebView = requireNativeView<PikaWebViewProps>(
 export const PikaSwipeDeck = requireNativeView<PikaSwipeDeckProps>(
   "PikaWebView",
   "PikaSwipeDeck",
+);
+export const PikaImageZoomView = requireNativeView<PikaImageZoomViewProps>(
+  "PikaWebView",
+  "PikaImageZoomView",
 );
