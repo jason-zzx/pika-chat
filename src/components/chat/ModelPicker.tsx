@@ -13,10 +13,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SharedTooltip } from "@/components/ui/tooltip";
+import { usePikaNative } from "@/hooks/use-pika-native";
 import { isImageGenerationModel } from "@/lib/image-capabilities";
 import {
   formatContextTokens,
   modelHasVision,
+  resolvedVendorKey,
 } from "@/lib/model-vendor";
 import { cn } from "@/lib/utils";
 import type { ComposerModelPick } from "@/stores/composer-store";
@@ -51,6 +53,7 @@ export default function ModelPicker({
   iconOnly = false,
 }: ModelPickerProps) {
   const t = useTranslations("Chat.Pickers");
+  const native = usePikaNative();
   const models = useAvailableModels();
   const available = localOnly
     ? (models.data ?? []).filter((model) => model.provenance === "own")
@@ -63,10 +66,128 @@ export default function ModelPicker({
   const pickerDisabled = disabled || models.isPending;
   const triggerLabel = selected?.modelId ?? t(localOnly ? "automatic" : "selectModel");
 
+  const mobile = native?.mobile;
+
   function closeAndSelect(next: ComposerModelPick | null) {
     onChange(next);
     setOpen(false);
     setQuery("");
+  }
+
+  const triggerContent = (
+    <>
+      {iconOnly ? (
+        <ModelVendorIcon
+          modelId={selected?.modelId ?? ""}
+          vendorKey={selected?.vendorKey ?? null}
+        />
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5 truncate">
+          {selected ? (
+            <>
+              <ModelVendorIcon
+                modelId={selected.modelId}
+                vendorKey={selected.vendorKey}
+              />
+              <span className="truncate">{selected.modelId}</span>
+            </>
+          ) : (
+            triggerLabel
+          )}
+        </span>
+      )}
+      {!iconOnly ? (
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+      ) : null}
+    </>
+  );
+
+  const triggerClassName = cn(
+    "max-w-full bg-transparent font-normal",
+    iconOnly
+      ? "size-9 md:size-7 [&_svg]:size-5 md:[&_svg]:size-4"
+      : "justify-between gap-1.5",
+  );
+
+  const tooltipPayload = iconOnly
+    ? selected
+      ? `${selected.modelId} · ${selected.configName}`
+      : triggerLabel
+    : undefined;
+
+  if (mobile) {
+    const handleClick = () => {
+      void mobile
+        .openListSheet({
+          kind: "models",
+          title: t("selectModel"),
+          searchPlaceholder: t("searchModels"),
+          allowClear,
+          clearLabel: allowClear
+            ? t(localOnly ? "automatic" : "noDefaultModel")
+            : undefined,
+          selectedValue: selected
+            ? `${selected.configId}\0${selected.modelId}`
+            : null,
+          emptyLabel: t("noModelsAvailable"),
+          noMatchLabel: t("noMatchingModels"),
+          groups: groups.map((group) => {
+            const heading = modelGroupHeading(group);
+            return {
+              configId: group.configId,
+              heading:
+                heading.kind === "shared"
+                  ? t("sharedConfig", { configName: heading.configName })
+                  : heading.configName,
+              items: group.models.map((model) => ({
+                value: `${model.configId}\0${model.modelId}`,
+                modelId: model.modelId,
+                vendorKey: resolvedVendorKey(model.vendorKey, model.modelId),
+                contextLabel: formatContextTokens(model.contextTokens),
+                hasVision: modelHasVision(model.inputModalities),
+                reasoning: model.reasoning,
+                generatesImages: isImageGenerationModel(model.outputModalities),
+              })),
+            };
+          }),
+        })
+        .then((result) => {
+          if (!result) return;
+          if (result.value === null) {
+            onChange(null);
+            return;
+          }
+          const picked = available.find(
+            (model) => `${model.configId}\0${model.modelId}` === result.value,
+          );
+          if (picked) {
+            onChange({ configId: picked.configId, modelId: picked.modelId });
+          }
+        });
+    };
+    return (
+      <SharedTooltip
+        id={id}
+        disabled={!iconOnly}
+        payload={tooltipPayload}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size={iconOnly ? "icon-sm" : "sm"}
+            disabled={pickerDisabled}
+            aria-label={iconOnly ? triggerLabel : undefined}
+            className={triggerClassName}
+            onClick={handleClick}
+          />
+        }
+      >
+        {triggerContent}
+      </SharedTooltip>
+    );
   }
 
   return (
@@ -82,13 +203,7 @@ export default function ModelPicker({
       <SharedTooltip
         id={id}
         disabled={!iconOnly}
-        payload={
-          iconOnly
-            ? selected
-              ? `${selected.modelId} · ${selected.configName}`
-              : triggerLabel
-            : undefined
-        }
+        payload={tooltipPayload}
         render={
           <PopoverTrigger
             disabled={pickerDisabled}
@@ -100,43 +215,13 @@ export default function ModelPicker({
                 size={iconOnly ? "icon-sm" : "sm"}
                 // bg-transparent matches the Select-based pickers on the muted
                 // composer container (outline variant defaults to bg-background).
-                className={cn(
-                  "max-w-full bg-transparent font-normal",
-                  iconOnly
-                    ? "size-9 md:size-7 [&_svg]:size-5 md:[&_svg]:size-4"
-                    : "justify-between gap-1.5",
-                )}
+                className={triggerClassName}
               />
             }
           />
         }
       >
-        {iconOnly ? (
-          <ModelVendorIcon
-            modelId={selected?.modelId ?? ""}
-            vendorKey={selected?.vendorKey ?? null}
-          />
-        ) : (
-          <span className="flex min-w-0 items-center gap-1.5 truncate">
-            {selected ? (
-              <>
-                <ModelVendorIcon
-                  modelId={selected.modelId}
-                  vendorKey={selected.vendorKey}
-                />
-                <span className="truncate">{selected.modelId}</span>
-              </>
-            ) : (
-              triggerLabel
-            )}
-          </span>
-        )}
-        {!iconOnly ? (
-          <ChevronDownIcon
-            aria-hidden="true"
-            className="size-4 text-muted-foreground"
-          />
-        ) : null}
+        {triggerContent}
       </SharedTooltip>
       <ComposerPickerContent
         side={iconOnly ? "top" : "bottom"}

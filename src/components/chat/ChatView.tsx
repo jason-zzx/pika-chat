@@ -40,6 +40,7 @@ import {
   useActiveGenerations,
 } from "@/hooks/use-active-generations";
 import { useAccountUserId } from "@/hooks/use-account-user";
+import { useInstanceMode } from "@/hooks/use-instance-mode";
 import { useIsGuest } from "@/hooks/use-is-guest";
 import { assistantKeys } from "@/lib/api/assistant-keys";
 import { auxiliaryModel, prepareGuestTurn, type LocalTurn } from "@/lib/demo/selection";
@@ -273,7 +274,9 @@ export default function ChatView({
   const tCommon = useTranslations("Common");
   const tFiles = useTranslations("Files");
   const tErrors = useTranslations("Errors");
-  const isNative = usePikaNative() !== null;
+  const native = usePikaNative();
+  const isNative = native !== null;
+  const { embedded } = useInstanceMode();
   const tree = useAssistantTree();
   const models = useAvailableModels();
   const modelPreferences = useModelPreferences();
@@ -525,10 +528,10 @@ export default function ChatView({
     });
   }
   // Once a session-created topic exists the topic's assistant is fixed; the
-  // picker only belongs on a fresh draft. createdTopicId resets when the URL
-  // leaves the topic, which restores the picker for the next draft.
+  // picker only belongs on a fresh draft (and never in mobile embed mode, where
+  // the native Workspace Hub owns assistant switching).
   const showAssistantPicker =
-    assistantId === undefined && activeTopicId === undefined;
+    !embedded && assistantId === undefined && activeTopicId === undefined;
   // The home draft keeps the bare default tab title; every other chat route
   // (assistant draft, existing or session-created topic) gets a titled tab.
   const showDocumentTitle = !showAssistantPicker || isTemporary;
@@ -538,6 +541,19 @@ export default function ChatView({
   const headerSubtitle = pickedModelEntry
     ? `${pickedModelEntry.modelId} · ${pickedModelEntry.configName}`
     : null;
+  const reportedTopicId = isTemporary ? null : (activeTopicId ?? null);
+  const reportedTopicTitle = isTemporary
+    ? null
+    : (topicDetail.data?.title ?? topicTitle ?? null);
+
+  useEffect(() => {
+    native?.mobile?.reportChatState({
+      assistantId: resolvedAssistantId ?? null,
+      topicId: reportedTopicId,
+      topicTitle: reportedTopicTitle,
+      isTemporary,
+    });
+  }, [native, resolvedAssistantId, reportedTopicId, reportedTopicTitle, isTemporary]);
 
   const poolEntry = acquireChat(chatId);
   const {

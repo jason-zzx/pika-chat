@@ -26,6 +26,9 @@ import { SharedTooltip } from "@/components/ui/tooltip";
 import { useIsGuest } from "@/hooks/use-is-guest";
 import { useMcpGrants, useMcpServers } from "@/hooks/use-mcp";
 import { usePikaNative } from "@/hooks/use-pika-native";
+import { useAssistantSkills } from "@/hooks/use-skills";
+import { useStableCallback } from "@/hooks/use-stable-callback";
+import { apiErrorMessage } from "@/lib/api/error-message";
 import type { SearchMode } from "@/lib/schemas/search-provider";
 import { cn } from "@/lib/utils";
 import { useComposerStore } from "@/stores/composer-store";
@@ -113,7 +116,9 @@ export default function SearchModePicker({
   const tMemory = useTranslations("Chat.Memory");
   const tSkills = useTranslations("Chat.Skills");
   const t = useTranslations("Chat.Pickers");
-  const isNative = usePikaNative() !== null;
+  const native = usePikaNative();
+  const isNative = native !== null;
+  const mobile = native?.mobile;
   const mode = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   const setSearchMode = useComposerStore((state) => state.setSearchMode);
   const isGuest = useIsGuest();
@@ -212,6 +217,68 @@ export default function SearchModePicker({
     handleOpenChange(false);
   }
 
+  const triggerClassName = cn(
+    "relative size-9 bg-transparent md:size-7 [&_svg]:size-5 md:[&_svg]:size-4",
+    active && TOGGLE_ACTIVE_CLASS,
+  );
+  const triggerContent = (
+    <>
+      <WrenchIcon
+        aria-hidden="true"
+        className={active ? undefined : "text-icon"}
+      />
+      {mcpNeedsReauth && (
+        <span
+          aria-hidden="true"
+          className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive"
+        />
+      )}
+    </>
+  );
+
+  if (mobile) {
+    return (
+      <>
+        <SharedTooltip
+          payload={t("tools.label")}
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={t("tools.label")}
+              disabled={disabled}
+              className={triggerClassName}
+              onClick={() => setOpen(true)}
+            />
+          }
+        >
+          {triggerContent}
+        </SharedTooltip>
+        {open ? (
+          <NativeToolsSession
+            openToolsSheet={mobile.openToolsSheet}
+            disabled={disabled}
+            isGuest={isGuest}
+            mode={mode}
+            modeLabel={modeLabel}
+            toolAvailable={toolAvailable}
+            setSearchMode={setSearchMode}
+            memory={memory}
+            knowledge={knowledge}
+            skills={skills}
+            mcp={mcp}
+            mcpServersQuery={mcpServersQuery}
+            mcpGrantsQuery={mcpGrantsQuery}
+            mcpEnabledCount={mcpEnabledCount}
+            mcpNeedsReauth={mcpNeedsReauth}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <SharedTooltip
@@ -225,22 +292,13 @@ export default function SearchModePicker({
                 type="button"
                 variant="outline"
                 size="icon-sm"
-                className={cn(
-                  "relative size-9 bg-transparent md:size-7 [&_svg]:size-5 md:[&_svg]:size-4",
-                  active && TOGGLE_ACTIVE_CLASS,
-                )}
+                className={triggerClassName}
               />
             }
           />
         }
       >
-        <WrenchIcon aria-hidden="true" className={active ? undefined : "text-icon"} />
-        {mcpNeedsReauth && (
-          <span
-            aria-hidden="true"
-            className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive"
-          />
-        )}
+        {triggerContent}
       </SharedTooltip>
       <ComposerPickerContent
         className="w-80 gap-0 overflow-x-hidden p-0 sm:w-84"
@@ -401,6 +459,281 @@ export default function SearchModePicker({
       </ComposerPickerContent>
     </Popover>
   );
+}
+
+function NativeToolsSession({
+  openToolsSheet,
+  disabled,
+  isGuest,
+  mode,
+  modeLabel,
+  toolAvailable,
+  setSearchMode,
+  memory,
+  knowledge,
+  skills,
+  mcp,
+  mcpServersQuery,
+  mcpGrantsQuery,
+  mcpEnabledCount,
+  mcpNeedsReauth,
+  onClose,
+}: {
+  openToolsSheet: PikaNativeMobile["openToolsSheet"];
+  disabled: boolean;
+  isGuest: boolean;
+  mode: SearchMode;
+  modeLabel: string;
+  toolAvailable: boolean;
+  setSearchMode: (mode: SearchMode) => void;
+  memory?: AssistantToolToggle;
+  knowledge?: AssistantToolToggle;
+  skills?: Pick<SkillMenu, "assistantId" | "onToggle">;
+  mcp?: { assistantId: string };
+  mcpServersQuery: ReturnType<typeof useMcpServers>;
+  mcpGrantsQuery: ReturnType<typeof useMcpGrants>;
+  mcpEnabledCount: number;
+  mcpNeedsReauth: boolean;
+  onClose: () => void;
+}) {
+  const t = useTranslations("Chat.Pickers");
+  const tKnowledge = useTranslations("Chat.Knowledge");
+  const tMemory = useTranslations("Chat.Memory");
+  const tSkills = useTranslations("Chat.Skills");
+  const tSettingsSkills = useTranslations("Settings.Skills");
+  const tMcp = useTranslations("Settings.Mcp");
+  const tErrors = useTranslations("Errors");
+
+  const skillsQuery = useAssistantSkills(
+    skills?.assistantId ?? "",
+    Boolean(skills && !disabled),
+  );
+
+  const servers = mcp ? (mcpServersQuery.data ?? []) : [];
+  const grants = mcp ? (mcpGrantsQuery.query.data ?? []) : [];
+  const grantsByServer = new Map(grants.map((grant) => [grant.serverId, grant]));
+
+  const toolsSnapshot: MobileToolsSnapshot = {
+    title: t("tools.label"),
+    memory: {
+      label: tMemory("memory"),
+      hint: tMemory(memory?.temporary ? "temporary" : "memoryHint"),
+      enabled: Boolean(memory?.enabled && !memory.temporary),
+      disabled: disabled || Boolean(memory?.temporary) || !memory?.onChange,
+    },
+    knowledge: {
+      label: tKnowledge("title"),
+      hint: tKnowledge(knowledge?.temporary ? "temporary" : "hint"),
+      enabled: Boolean(knowledge?.enabled),
+      disabled: disabled || !knowledge?.onChange,
+    },
+    webSearch: {
+      label: tMemory("web"),
+      valueLabel: modeLabel,
+      mode,
+      toolAvailable,
+      settingsHref: isGuest ? undefined : SEARCH_SETTINGS_HREF,
+      settingsLabel: isGuest ? undefined : t("tools.settings"),
+      noProvidersHint: t("searchMode.noProviders"),
+      addProviderLabel: t("searchMode.addProvider"),
+      options: SEARCH_MODE_OPTIONS.map((option) => ({
+        value: option.value,
+        label: t(option.labelKey),
+        description: t(option.descriptionKey),
+        disabled: option.value === "tool" && !toolAvailable,
+      })),
+    },
+    skills:
+      skills && !disabled
+        ? {
+            label: tSkills("title"),
+            valueLabel: tSkills("automatic"),
+            hint: tSkills("hint"),
+            manageHref: SKILLS_SETTINGS_HREF,
+            manageLabel: t("tools.manage"),
+            loading: skillsQuery.isPending,
+            error: skillsQuery.isError
+              ? apiErrorMessage(skillsQuery.error, tErrors, "actions.loadSkills")
+              : undefined,
+            retryLabel: tSettingsSkills("retry"),
+            emptyLabel: tSkills("empty"),
+            toggleDisabled: !skills.onToggle,
+            items: skillsQuery.data ?? [],
+          }
+        : undefined,
+    mcp:
+      mcp && !disabled
+        ? {
+            label: t("tools.mcp"),
+            valueLabel:
+              mcpEnabledCount > 0
+                ? t("tools.mcpEnabled", { count: mcpEnabledCount })
+                : t("tools.mcpNone"),
+            needsReauth: mcpNeedsReauth,
+            manageHref: MCP_SETTINGS_HREF,
+            manageLabel: t("tools.manage"),
+            loading: mcpServersQuery.isPending,
+            error: mcpServersQuery.isError
+              ? apiErrorMessage(mcpServersQuery.error, tErrors, "mcp.action")
+              : undefined,
+            retryLabel: tMcp("retry"),
+            emptyLabel: t("tools.mcpEmpty"),
+            addLabel: t("tools.mcpAdd"),
+            reauthorizeHint: t("tools.mcpReauthorizeHint"),
+            reauthorizeActionLabel: t("tools.mcpReauthorizeAction"),
+            searchPlaceholder: t("tools.mcpSearch"),
+            readOnlyShortLabel: t("tools.mcpReadOnlyShort"),
+            allShortLabel: t("tools.mcpAllShort"),
+            noneShortLabel: t("tools.mcpNoneShort"),
+            autoRunHint: t("tools.mcpAutoRunHint"),
+            noReadOnlyHint: tMcp("noReadOnly"),
+            noMatchLabel: t("tools.mcpNoMatch"),
+            saving: mcpGrantsQuery.save.isPending,
+            saveError: mcpGrantsQuery.save.isError
+              ? apiErrorMessage(mcpGrantsQuery.save.error, tErrors, "mcp.action")
+              : undefined,
+            servers: servers.map((server) => {
+              const grant = grantsByServer.get(server.id);
+              const validNames = new Set(server.tools.map((tool) => tool.name));
+              const enabledSet = new Set(
+                grant && grant.revision === server.revision
+                  ? grant.names.filter((name) => validNames.has(name))
+                  : [],
+              );
+              const needsReauth = server.oauthStatus === "reauthorize";
+              const grantsError = mcpGrantsQuery.query.error
+                ? apiErrorMessage(
+                    mcpGrantsQuery.query.error,
+                    tErrors,
+                    "mcp.action",
+                  )
+                : !mcpGrantsQuery.query.isPending &&
+                    grant?.revision !== server.revision
+                  ? tErrors("mcp.stale")
+                  : undefined;
+              const selectedLabel = tMcp("selected", {
+                count: enabledSet.size,
+                total: server.tools.length,
+              });
+              return {
+                id: server.id,
+                name: server.name,
+                needsReauth,
+                subtitle: needsReauth ? tMcp("oauthExpired") : selectedLabel,
+                grantsPending: mcpGrantsQuery.query.isPending,
+                grantsError,
+                selectedLabel,
+                tools: server.tools.map((tool) => ({
+                  name: tool.name,
+                  description: tool.description ?? undefined,
+                  accessLabel: tMcp(
+                    tool.readOnly
+                      ? "readOnly"
+                      : tool.readOnly === false
+                        ? "writable"
+                        : "unspecified",
+                  ),
+                  readOnly: tool.readOnly ?? null,
+                  excludedNote:
+                    tool.excludedFormats.length > 0
+                      ? tMcp("excluded", {
+                          formats: tool.excludedFormats
+                            .map((format) => tMcp(format))
+                            .join(", "),
+                        })
+                      : undefined,
+                  enabled: enabledSet.has(tool.name),
+                })),
+              };
+            }),
+          }
+        : undefined,
+  };
+
+  const handleAction = useStableCallback((action: MobileToolsAction) => {
+    switch (action.type) {
+      case "toggleMemory":
+        if (!memory?.temporary) {
+          memory?.onChange?.(action.enabled);
+        }
+        return;
+      case "toggleKnowledge":
+        knowledge?.onChange?.(action.enabled);
+        return;
+      case "selectSearchMode":
+        setSearchMode(action.mode);
+        return;
+      case "toggleSkill":
+        skills?.onToggle?.({ skillId: action.skillId, enabled: action.enabled });
+        return;
+      case "retrySkills":
+        void skillsQuery.refetch();
+        return;
+      case "setMcpTools": {
+        if (!mcp) return;
+        const grant = grantsByServer.get(action.serverId);
+        if (grant) {
+          mcpGrantsQuery.save.mutate({
+            ...grant,
+            assistantId: mcp.assistantId,
+            names: action.names,
+          });
+        }
+        return;
+      }
+      case "retryMcp":
+        void mcpServersQuery.refetch();
+        void mcpGrantsQuery.query.refetch();
+        return;
+    }
+  });
+
+  const closedByHostRef = useRef(false);
+  const handleClose = useStableCallback(() => {
+    closedByHostRef.current = true;
+    onClose();
+  });
+
+  const sessionRef = useRef<ReturnType<
+    PikaNativeMobile["openToolsSheet"]
+  > | null>(null);
+  const serialized = JSON.stringify(toolsSnapshot);
+  const latestSnapshotRef = useRef(toolsSnapshot);
+  const lastSentRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestSnapshotRef.current = toolsSnapshot;
+  });
+
+  useEffect(() => {
+    closedByHostRef.current = false;
+    lastSentRef.current = serialized;
+    const session = openToolsSheet(
+      latestSnapshotRef.current,
+      handleAction,
+      handleClose,
+    );
+    sessionRef.current = session;
+    return () => {
+      sessionRef.current = null;
+      lastSentRef.current = null;
+      if (!closedByHostRef.current) {
+        session.close();
+      }
+    };
+    // Mount-scoped session: subsequent snapshot changes flow through `update()`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot changes are synced by the update effect below
+  }, [openToolsSheet, handleAction, handleClose]);
+
+  useEffect(() => {
+    if (lastSentRef.current === serialized) {
+      return;
+    }
+    lastSentRef.current = serialized;
+    sessionRef.current?.update(latestSnapshotRef.current);
+  }, [serialized]);
+
+  return null;
 }
 
 function AnimatedToolsPanel({

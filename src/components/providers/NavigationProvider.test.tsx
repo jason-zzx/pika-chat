@@ -373,6 +373,12 @@ describe("NavigationProvider (mobile embed mode)", () => {
         openHub: vi.fn(),
         openNativeRoute,
         onHostEvent: vi.fn(() => () => {}),
+        reportChatState: vi.fn(),
+        reportDraftKeys: vi.fn(),
+        openListSheet: vi.fn(),
+        openToolsSheet: vi.fn(),
+        openImageParamsSheet: vi.fn(),
+        previewImage: vi.fn(),
       };
     }
     const nav = renderNavigation();

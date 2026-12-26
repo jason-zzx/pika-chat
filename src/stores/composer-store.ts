@@ -92,7 +92,7 @@ type PersistedComposerState = {
   searchMode: SearchMode;
 };
 
-const TEMP_DRAFT_PREFIX = "temp-";
+export const TEMP_DRAFT_PREFIX = "temp-";
 
 export function composerDraftKey(
   topicId: string | undefined,

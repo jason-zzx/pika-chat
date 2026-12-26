@@ -146,6 +146,25 @@ class PikaWebView(context: Context, appContext: AppContext) : ExpoView(context, 
     update()
   }
 
+  /**
+   * Imperatively navigates the WebView to `targetPath` across all 3 lifecycle states:
+   * 1. `page == null` (closed after failure/crash): rebuilds via `update()` at `targetPath` (drops queue).
+   * 2. `!page.booted` (initial load still in flight): loads `targetPath` directly via `webView.loadUrl`.
+   * 3. `page.booted` on `chat`: always dispatches `hostEvent: navigate` (never skips on matching prop/URL).
+   */
+  fun navigate(targetPath: String, searchHitQueueJson: String?) {
+    path = targetPath
+    resumePath = null
+    val current = page
+    if (current == null) {
+      appliedPathProp = null
+      update()
+      return
+    }
+    appliedPathProp = targetPath
+    current.go(targetPath, searchHitQueueJson, force = true)
+  }
+
   internal fun onPageClosed(closedPage: ManagedWebPage, preservePath: Boolean) {
     if (page === closedPage) {
       if (preservePath) {
@@ -338,29 +357,30 @@ sealed class ManagedWebPage(
     parent.endViewTransition(webView)
   }
 
-  open fun go(path: String) {
+  fun go(path: String, searchHitQueueJson: String? = null, force: Boolean = false) {
     lastVisitedPath = path
     val targetUrl = origin + path
     if (!booted) {
       webView.loadUrl(targetUrl)
       return
     }
-    if (webView.url == targetUrl) return
-    if (role == "chat") {
-      val payload = JSONObject().apply {
-        put("type", "hostEvent")
-        put(
-          "event",
-          JSONObject().apply {
-            put("type", "navigate")
-            put("path", path)
-          },
-        )
-      }.toString()
-      postToWeb(payload)
-    } else {
+    if (!force && webView.url == targetUrl) return
+    if (role != "chat") {
       webView.loadUrl(targetUrl)
+      return
     }
+    val event = JSONObject().apply {
+      put("type", "navigate")
+      put("path", path)
+      if (!searchHitQueueJson.isNullOrEmpty()) {
+        put("searchHitQueue", JSONObject(searchHitQueueJson))
+      }
+    }
+    val payload = JSONObject().apply {
+      put("type", "hostEvent")
+      put("event", event)
+    }.toString()
+    postToWeb(payload)
   }
 
   open fun close(preservePath: Boolean = false) {
@@ -389,7 +409,9 @@ sealed class ManagedWebPage(
   private inner class Client : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       val url = request.url
-      if ("${url.scheme}://${url.encodedAuthority}" == origin) return false
+      val sameOrigin = "${url.scheme}://${url.encodedAuthority}" == origin
+      val sharePath = url.path == "/s" || url.path?.startsWith("/s/") == true
+      if (sameOrigin && !sharePath) return false
       if (request.hasGesture()) {
         runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
       }
@@ -437,6 +459,14 @@ sealed class ManagedWebPage(
       "setTemporaryTopic",
       "openHub",
       "openNativeRoute",
+      "chatState",
+      "draftKeys",
+      "listSheet",
+      "toolsSheetOpen",
+      "toolsSheetUpdate",
+      "toolsSheetClose",
+      "imageParamsSheet",
+      "previewImage",
     )
   }
 }

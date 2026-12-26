@@ -13,6 +13,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { usePikaNative } from "@/hooks/use-pika-native";
 import {
   formatRatioBound,
   freeformRules,
@@ -97,6 +98,7 @@ export default function ImageParamsPicker({
   disabled = false,
 }: ImageParamsPickerProps) {
   const t = useTranslations("Chat.Composer");
+  const native = usePikaNative();
   // The popup unmounts on close, so this re-syncs from `value` on each open.
   const [customSize, setCustomSize] = useState(() =>
     value.size !== undefined && !capability.sizes.includes(value.size)
@@ -148,6 +150,46 @@ export default function ImageParamsPicker({
       // Invalid text stays local (flagged below) and never reaches a send.
       onChange({ ...value, size: trimmed });
     }
+  }
+
+  const mobile = native?.mobile;
+  if (mobile) {
+    return (
+      <SharedTooltip
+        payload={t("imageParams")}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("imageParams")}
+            disabled={disabled}
+            className="size-9 bg-transparent md:size-7 [&_svg]:size-5 md:[&_svg]:size-4"
+            onClick={() => {
+              void mobile
+                .openImageParamsSheet({
+                  title: t("imageParams"),
+                  sizeLabel: t("imageSize"),
+                  customSizeLabel: t("imageCustomSize"),
+                  customSizeInvalidLabel: t("imageCustomSizeInvalid"),
+                  sizeRulesHint:
+                    sizeRulesText.length > 0 ? sizeRulesText : undefined,
+                  countLabel: t("imageCount"),
+                  qualityLabel: t("imageQuality"),
+                  resolutionLabel: t("imageResolution"),
+                  capability,
+                  value,
+                })
+                .then((result) => {
+                  if (result) onChange(result);
+                });
+            }}
+          />
+        }
+      >
+        <ImageIcon aria-hidden="true" />
+      </SharedTooltip>
+    );
   }
 
   return (

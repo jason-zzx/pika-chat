@@ -13,29 +13,51 @@ export type WebToNativeMessage =
   | { type: "ready" }
   | { type: "canGoBack"; value: boolean }
   | { type: "notify"; title: string; body: string; path: string }
-  | { type: "showServerMenu"; anchor: { x: number; y: number } }
+  | { type: "showServerMenu" }
   | { type: "openServers"; screen: "list" | "add" }
   | { type: "openHub" }
   | { type: "openNativeRoute"; href: string }
-  | { type: "swipeAllow"; allowed: boolean };
+  | { type: "chatState"; state: MobileChatState }
+  | { type: "draftKeys"; keys: string[] }
+  | { type: "listSheet"; reqId: number; payload: MobileListSheetRequest }
+  | { type: "toolsSheetOpen"; sessionId: number; snapshot: MobileToolsSnapshot }
+  | {
+      type: "toolsSheetUpdate";
+      sessionId: number;
+      snapshot: MobileToolsSnapshot;
+    }
+  | { type: "toolsSheetClose"; sessionId: number }
+  | {
+      type: "imageParamsSheet";
+      reqId: number;
+      payload: MobileImageParamsRequest;
+    }
+  | {
+      type: "previewImage";
+      reqId: number;
+      payload: MobileImagePreviewRequest;
+    };
 
 export type NativeToWebMessage =
   | { type: "back" }
-  | { type: "applyDynamicTheme"; css: string }
-  | { type: "hostEvent"; event: MobileHostEvent };
+  | { type: "hostEvent"; event: MobileHostEvent }
+  | { type: "rpcResult"; reqId: number; result: unknown }
+  | { type: "toolsSheetAction"; sessionId: number; action: MobileToolsAction }
+  | { type: "toolsSheetClosed"; sessionId: number };
 
 /**
  * Builds the document-start JavaScript injected into the main frame of a
  * `PikaWebView`. Runs before any page script executes.
  *
- * Role contract (P1):
+ * Role contract (P2):
  * - All 3 roles (`chat` | `embed` | `auth`) receive required base `pikaNative`
  *   methods so shared components (e.g. ChatPoolBridge calling `notify`) never
- *   throw TypeError; Kotlin filters non-chat `notify` silently.
+ *   throw TypeError; Kotlin filters non-chat messages silently.
  * - Optional P3 capabilities (`setGenerating`, `setTemporaryTopic`, `shareLink`,
- *   `shareFile`, `saveFile`, `mcpOAuth`) are deliberately omitted in P1.
+ *   `shareFile`, `saveFile`, `mcpOAuth`) remain omitted until P3.
  * - Only `role === "chat"` receives `window.pikaNative.mobile` (with queued
- *   host events) and the 4-condition opt-in swipe guard.
+ *   host events, single-flight modal RPCs, live tools sheet session, draft/chat
+ *   state reporters) and the 4-condition opt-in swipe guard.
  */
 export function buildBridgeScript(options: BridgeScriptOptions): string {
   return `(function(){
@@ -45,6 +67,10 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
   var hostEventListeners = new Set();
   var pendingHostEvents = [];
   var chatHasOverlay = false;
+  var nextReqId = 1;
+  var activeRpc = null;
+  var nextSessionId = 1;
+  var activeToolsSession = null;
 
   // Dynamic theme sheet via adoptedStyleSheets: sits after page <link> rules
   // in the cascade and avoids first-frame flicker.
@@ -79,7 +105,39 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
       } else {
         hostEventListeners.forEach(function(fn) { fn(msg.event); });
       }
+      return;
     }
+    if (msg.type === "rpcResult") {
+      if (activeRpc && activeRpc.reqId === msg.reqId) {
+        var resolver = activeRpc.resolve;
+        activeRpc = null;
+        resolver(msg.result);
+      }
+      return;
+    }
+    if (msg.type === "toolsSheetAction") {
+      if (activeToolsSession && activeToolsSession.id === msg.sessionId) {
+        activeToolsSession.onAction(msg.action);
+      }
+      return;
+    }
+    if (msg.type === "toolsSheetClosed") {
+      if (activeToolsSession && activeToolsSession.id === msg.sessionId) {
+        var onClose = activeToolsSession.onClose;
+        activeToolsSession = null;
+        onClose();
+      }
+    }
+  };
+
+  var startModalRpc = function(type, payload) {
+    // Modals block background clicks; single-flight guard drops rapid double-taps.
+    if (activeRpc) return Promise.resolve(null);
+    var reqId = nextReqId++;
+    return new Promise(function(resolve) {
+      activeRpc = { reqId: reqId, resolve: resolve };
+      post({ type: type, reqId: reqId, payload: payload });
+    });
   };
 
   var base = {
@@ -89,8 +147,8 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
     notify: function(input) {
       post({ type: "notify", title: String(input && input.title || ""), body: String(input && input.body || ""), path: String(input && input.path || "/") });
     },
-    showServerMenu: function(anchor) {
-      post({ type: "showServerMenu", anchor: { x: Number(anchor && anchor.x || 0), y: Number(anchor && anchor.y || 0) } });
+    showServerMenu: function() {
+      post({ type: "showServerMenu" });
     },
     openServers: function(screen) {
       post({ type: "openServers", screen: screen === "add" ? "add" : "list" });
@@ -118,6 +176,44 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
           for (var i = 0; i < queued.length; i++) listener(queued[i]);
         }
         return function() { hostEventListeners.delete(listener); };
+      },
+      reportChatState: function(state) {
+        post({ type: "chatState", state: state });
+      },
+      reportDraftKeys: function(keys) {
+        post({ type: "draftKeys", keys: Array.isArray(keys) ? keys : [] });
+      },
+      openListSheet: function(payload) {
+        return startModalRpc("listSheet", payload);
+      },
+      openImageParamsSheet: function(payload) {
+        return startModalRpc("imageParamsSheet", payload);
+      },
+      previewImage: function(payload) {
+        return startModalRpc("previewImage", payload);
+      },
+      openToolsSheet: function(snapshot, onAction, onClose) {
+        if (activeToolsSession) {
+          var prev = activeToolsSession;
+          activeToolsSession = null;
+          post({ type: "toolsSheetClose", sessionId: prev.id });
+        }
+        var sessionId = nextSessionId++;
+        activeToolsSession = { id: sessionId, onAction: onAction, onClose: onClose };
+        post({ type: "toolsSheetOpen", sessionId: sessionId, snapshot: snapshot });
+        return {
+          update: function(next) {
+            if (activeToolsSession && activeToolsSession.id === sessionId) {
+              post({ type: "toolsSheetUpdate", sessionId: sessionId, snapshot: next });
+            }
+          },
+          close: function() {
+            if (activeToolsSession && activeToolsSession.id === sessionId) {
+              activeToolsSession = null;
+              post({ type: "toolsSheetClose", sessionId: sessionId });
+            }
+          }
+        };
       }
     });
 

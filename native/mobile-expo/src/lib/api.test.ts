@@ -11,6 +11,7 @@ vi.mock("../../modules/pika-webview", () => ({
 
 import {
   apiFetch,
+  getSession,
   isServerCompatible,
   setUnauthorizedHandler,
   splitSetCookieHeader,
@@ -89,6 +90,49 @@ describe("api client helpers", () => {
     expect(on401).toHaveBeenCalledWith("http://localhost:3101");
 
     setUnauthorizedHandler(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("parses getSession responses for authenticated, guest, banned, and null sessions", async () => {
+    nativeMock.getCookie.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("null", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            user: {
+              id: "u1",
+              username: "alice",
+              role: "admin",
+              isAnonymous: false,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ user: { id: "u2", name: "Banned", banned: true } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await getSession("http://localhost:3101")).toBeNull();
+    expect(await getSession("http://localhost:3101")).toEqual({
+      id: "u1",
+      name: "alice",
+      role: "admin",
+      isGuest: false,
+    });
+    expect(await getSession("http://localhost:3101")).toBeNull();
+
     vi.unstubAllGlobals();
   });
 });

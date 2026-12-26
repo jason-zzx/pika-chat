@@ -1,20 +1,17 @@
+import { Column, Icon, ListItem, Text } from "@expo/ui/jetpack-compose";
 import {
-  Column,
-  Host,
-  Icon,
-  ListItem,
-  ModalBottomSheet,
-  Text,
-} from "@expo/ui/jetpack-compose";
-import { clickable, padding } from "@expo/ui/jetpack-compose/modifiers";
+  clickable,
+  padding,
+  verticalScroll,
+} from "@expo/ui/jetpack-compose/modifiers";
 import type { ImageSourcePropType } from "react-native";
 
 import type {
   AttachmentMode,
   FileChooserRequestEvent,
 } from "../../modules/pika-webview";
+import { BottomSheet } from "../features/sheets/sheet-layout";
 import { getMessages } from "../i18n";
-import { usePikaTheme } from "../theme/PikaThemeProvider";
 
 const MODE_ICONS: Record<AttachmentMode, ImageSourcePropType> = {
   camera: require("../../assets/icons/camera.xml"),
@@ -33,50 +30,36 @@ export function AttachmentMenuSheet({
   onSelect,
   onCancel,
 }: AttachmentMenuSheetProps) {
-  const theme = usePikaTheme();
   const t = getMessages().attachment;
-
   if (!request) return null;
 
-  const labels: Record<AttachmentMode, string> = {
-    camera: t.camera,
-    photo: t.photo,
-    file: t.file,
-  };
-
   return (
-    <Host
-      matchContents
-      colorScheme={theme.resolvedScheme}
-      colorOverrides={theme.colorOverrides}
-    >
-      <ModalBottomSheet onDismissRequest={() => onCancel(request.requestId)}>
-        <Column modifiers={[padding(0, 0, 0, 24)]}>
-          <Text
-            modifiers={[padding(20, 4, 20, 8)]}
-            style={{ typography: "titleMedium" }}
+    <BottomSheet onDismiss={() => onCancel(request.requestId)}>
+      <Column modifiers={[verticalScroll(), padding(0, 0, 0, 24)]}>
+        <Text
+          modifiers={[padding(20, 4, 20, 8)]}
+          style={{ typography: "titleMedium" }}
+        >
+          {t.title}
+        </Text>
+        {request.modes.map((mode) => (
+          <ListItem
+            key={mode}
+            modifiers={[clickable(() => onSelect(request.requestId, mode))]}
           >
-            {t.title}
-          </Text>
-          {request.modes.map((mode) => (
-            <ListItem
-              key={mode}
-              modifiers={[clickable(() => onSelect(request.requestId, mode))]}
-            >
-              <ListItem.LeadingContent>
-                <Icon
-                  source={MODE_ICONS[mode]}
-                  size={24}
-                  contentDescription={labels[mode]}
-                />
-              </ListItem.LeadingContent>
-              <ListItem.HeadlineContent>
-                <Text>{labels[mode]}</Text>
-              </ListItem.HeadlineContent>
-            </ListItem>
-          ))}
-        </Column>
-      </ModalBottomSheet>
-    </Host>
+            <ListItem.LeadingContent>
+              <Icon
+                source={MODE_ICONS[mode]}
+                size={24}
+                contentDescription={t[mode]}
+              />
+            </ListItem.LeadingContent>
+            <ListItem.HeadlineContent>
+              <Text>{t[mode]}</Text>
+            </ListItem.HeadlineContent>
+          </ListItem>
+        ))}
+      </Column>
+    </BottomSheet>
   );
 }
