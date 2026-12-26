@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 85
+- **Total Sessions**: 86
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~266 | Active |
+| `journal-2.md` | ~294 | Active |
 | `journal-1.md` | ~2000 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 86 | 2026-12-26 | P3 Expo Android system capabilities | `a7c4a2c`, `6513e7f`, `d678b30` | `dev-v1.4` |
 | 85 | 2026-12-26 | P2 Expo mobile core navigation, native chat sheets, and image preview | `f6246b1`, `4df7557`, `f69e450` | `dev-v1.4` |
 | 84 | 2026-12-25 | Expo Mobile Migration Plan & P1 Foundation | `9f5a435`, `3fd01b4`, `08a287d`, `7b6bc6b` | `dev-v1.4` |
 | 83 | 2026-12-24 | 桌面端完整版迁移到 Tauri | `2aea6eb`, `114d77c`, `1bb0e7f`, `4737303`, `317bf3a`, `e3c96ea`, `0b50539`, `a52cf3f`, `661b041`, `59b85ca`, `02e1609`, `9d2df00`, `14d1087`, `03b76f6`, `8368437`, `f93615b`, `64df5b5`, `991f3b6` | `dev-v1.4` |
