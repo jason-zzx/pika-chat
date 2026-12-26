@@ -39,7 +39,7 @@
 | --- | --- |
 | **M1（P1 结束）** | Expo CNG 并行工程（开发包名 `io.github.jasonzzx.pikachat.dev`，`pnpm-workspace.yaml` 配 `nodeLinker: hoisted`，`pnpm run prebuild` 生成十六进制预设表与 `android/` 且均不提交）可编译 Debug 包；自研 Kotlin 模块通过多端口 Profile 隔离、三角色安全注入与过滤、崩溃重建/外链/加载失败、`SharedPreferences("pika")` 读写、附件 `onShowFileChooser` 与 4 条件网页确认式侧滑真机验证；`health.mobileApi: 1`、`GET /api/account/preferences`、Web `data-embed="mobile"` 兼容层、网页侧 `/settings/*` 拦截与 `NavigationProvider` 分区返回合入，Web/桌面/Capacitor 回归全绿 |
 | **M2（P2 结束）** | `mobileApi` 能力门禁与 5 秒连接超时生效；服务器管理（切服不清 Profile，冷启动/重试不覆写 `connected_since`，删服/改 origin 先关 `ChatPage` 再清 Profile）、登录与三路会话失效同步、全屏导航页（含「等待确认 > 生成中 > 草稿 > 相对时间」态、前台刷新、可见且有活跃任务时 15s 轮询及聊天→原生刷新）、双向跟手侧滑（`-20%` 视差，失败/未就绪放行，打开导航页原生收键盘）、全局搜索（含同话题命中切换）、快速冷启动恢复（并发 health + get-session，30 分钟内原话题 > 上次助手 > 首页草稿）、分层返回栈（IME → Compose `BackHandler` → 页面栈）、基础临时 `embed` 设置容器（`60dp` 顶栏+返回+承载 `/settings/*`）全部跑通；11 厂商矢量图标、方案 C 全部输入框弹层（含 `onClose`、重载/崩溃自动关弹层与 `AnimatedVisibility` + `animateContentSize` 下钻动画）与单图预览（缩放/复制/编辑此图）验收通过 |
-| **M3（P3 结束）** | `notify` + `setGenerating` + `GenerationKeepAliveService` 通知保活（应用在前台时不发系统通知）、LAN 权限接入服务器管理、切服/删服临时对话清理、带登录附件与知识库原文下载/打开（含 API 36/37 LAN 直下）、`saveFile`/`shareFile`/`shareLink`（接通 P2 图片预览的保存相册与系统分享）、MCP OAuth（通过 P2 基础 `embed` 容器打开 `/settings/extensions` 实测）全部回归通过 |
+| **M3（P3 结束）** | `notify` + `setGenerating` + `GenerationKeepAliveService` 通知保活（应用在前台时不发系统通知，冷/热点击防丢失与防重放）、WebView 门禁与 API 37 LAN 权限接入服务器管理（Release 包实测）、切服/删服/退登临时对话清理、统一应用内带登录附件与知识库原文打开/下载（API 36/37 LAN 与公网直下并入 MediaStore）、`saveFile`/`shareFile`/`shareLink`（接通 P2 图片预览的保存相册与系统分享）、MCP OAuth（通过 P2 基础 `embed` 容器打开 `/settings/extensions` 实测）全部回归通过 |
 | **M4（P4 结束）** | 原生设置中心 + 5 个原生二级页、助手编辑、**原生助手记忆（来源直跳聊天）与知识库（代理上传 & S3 POST 表单直传 + 复用 P3 打开原文）**、5 个嵌入 WebView 设置页（含服务商详情页内返回）视觉消痕走查与关闭后的三端 `invalidate` 缓存同步全部通过 |
 | **M5（P5 结束）** | 替换 `native/mobile`、移除 Capacitor 并将 `mobile` 移出 `native/pnpm-workspace.yaml`、包名切回 `io.github.jasonzzx.pikachat`；旧 Capacitor 签名 APK 覆盖安装无损沿用 `SharedPreferences("pika")`；R8 + 资源压缩 + `useLegacyPackaging` 产出 **`arm64-v8a` 与 `armeabi-v7a` 双架构签名 APK**；CI/Release 工作流、`native-shell.md` 与双语 README 更新完毕 |
 
@@ -77,7 +77,7 @@ cd native/mobile-expo/android && ./gradlew assembleRelease
 1. **能力门禁与冷启动优先级**：缺失 `mobileApi` 的旧服务端被阻断；通知启动 > 30 分钟内强杀重开恢复原话题 > 超时新对话；切服保持登录不退出，删服清 Profile。
 2. **手势与返回栈**：网页确认式右滑在宽代码块/表格与流式输出下不误触；助手栏横滑不误触回聊天；模型搜索弹键盘时 Back 先收键盘；工具下钻时 Back 先退主视图；设置内服务商详情与注册/2FA 页内返回正常；顶层页面链走 `细分设置 → 设置页 → 导航页 → 聊天页（先关浮层）→ 退出桌面`。
 3. **三端双向同步与完整功能**：聊天新建话题/生成标题后导航页刷新；嵌入服务商/MCP/搜索修改后聊天页缓存刷新且不覆写临时对话/生成态、切后台遇待审批不抛错；聊天点 MCP 重新授权链接由原生打开；图片预览缩放/复制/编辑此图/保存/分享正常；原生记忆来源跳消息、知识库普通与 S3 POST 直传上传及原文打开正常。
-4. **系统能力与双架构发布**：API 36/37 LAN 权限与 `downloadLan`；MCP OAuth 外部浏览器授权/取消/晚返回；后台保活与通知点击；旧 Capacitor APK 覆盖安装与 `arm64-v8a` + `armeabi-v7a` 双签名包验证。
+4. **系统能力与双架构发布**：API 36/37 LAN 权限与应用内直下保存（Release 包验证）；MCP OAuth 外部浏览器授权/取消/晚返回；后台保活与通知冷/热点击防丢失/防重放；旧 Capacitor APK 覆盖安装与 `arm64-v8a` + `armeabi-v7a` 双签名包验证。
 
 ---
 

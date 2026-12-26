@@ -98,7 +98,7 @@ Android Activity (Edge-to-Edge, singleTask)
 | **`SharedPreferences("pika")` 直接读写** | P1 | 原样读写 Capacitor 既有键名（`state`、`appearance_mode`、`appearance_preset`、`connected_since`、`temporary_topic`），零迁移代码、零额外存储库 |
 | **附件选择与拍照** | P1 | `WebChromeClient.onShowFileChooser` 将扩展名转为 MIME（未知放宽至 `*/*`）；不含图片时直接调 `OpenDocument`；含图片时向 RN 发事件由 `@expo/ui` 弹出跟随主题的附件 Sheet（拍照无需声明 `CAMERA` 权限 / Photo Picker / 文件选择器），零 Web 改动 |
 | **安全单图拉取与剪贴板复制** | P2 | 单跳带 Profile Cookie 拉取 `/api/files/<id>`（3xx 重定向丢弃 Cookie）缓存至 `cacheDir/preview`；支持 `FileProvider` URI 写入 `ClipboardManager` 复制图片 |
-| **后台保活、下载/打开、MediaStore 保存与 LAN 权限** | P3 | 原样移植 `GenerationKeepAliveService.kt`（沿用 `notify` + `setGenerating`，**前台静默由 Android 原生端按 Activity 前台生命周期判断**，绝不依赖网页 `document.hasFocus()`，因为原生弹层/导航页/设置页会夺走 WebView 焦点导致网页误判应用在后台）；移植 `HEAD` 探测 + 去 Cookie 重定向 + API 37+ `downloadLan` + `DownloadManager` + `FileProvider` `ACTION_VIEW`（放行 `/api/files/<id>` 与 `/api/assistants/<id>/knowledge/<docId>/file`）；移植 `saveFile` 写 MediaStore 与 `isLanHost`/`ACCESS_LOCAL_NETWORK` 检查 |
+| **后台保活、打开/下载、MediaStore 保存与 LAN 权限** | P3 | 原样移植 `GenerationKeepAliveService.kt`（沿用 `notify` + `setGenerating`，**前台静默由 Android 原生端按 Activity 前台生命周期判断**，绝不依赖网页 `document.hasFocus()`，因为原生弹层/导航页/设置页会夺走 WebView 焦点导致网页误判应用在后台；`ReactActivityLifecycleListener` 承接冷/热通知防丢失与 `onCreate` 去重）；复用公共应用内 `PikaHttpFetch`（单跳 Cookie + 3xx 去 Cookie + `Accept-Encoding: identity` + `Content-Length` 校验）承接受鉴权文件 `FileProvider` `ACTION_VIEW` 打开（`/api/files/<id>` 与 `/api/assistants/<id>/knowledge/<docId>/file`）与 `embed` `a[download]` 保存至 MediaStore/SAF（天然复用 API 37 LAN 权限，无需 `HEAD`/`DownloadManager`/`downloadLan`）；移植 `saveFile`/`shareFile`/`shareLink`、`isWebViewSupported` 门禁、`isLanHost`/`ACCESS_LOCAL_NETWORK` 与仅 `embed` 放行的 `CustomTabsIntent` MCP OAuth |
 
 ---
 
@@ -112,7 +112,7 @@ Android Activity (Edge-to-Edge, singleTask)
 ### 4.2 `window.pikaNative.mobile` 可选接口（仅 `chat` 实例注入，追加至 `src/global.d.ts`）
 
 - P1 基础成员：`openHub`、`openNativeRoute`、`onHostEvent`（见 [native-expo.md](../../spec/guides/native-expo.md)）。
-- P2 完整扩展签名（`reportChatState` 含 `isTemporary`、`reportDraftKeys`、`openListSheet` 返回 `{ value: string | null } | null`、`openToolsSheet`、`openImageParamsSheet`、`previewImage` 及 `navigate` 可选 `searchHitQueue`）统一以 **[P2 design.md §3.1](../12-25-expo-mobile-core-nav-chat/design.md#31-srcglobaldts-新增类型零-any)** 为唯一权威定义，此处不再重复拷贝类型片段以免漂移。
+- P2 完整扩展签名（`reportChatState` 含 `isTemporary`、`reportDraftKeys`、`openListSheet` 返回 `{ value: string | null } | null`、`openToolsSheet`、`openImageParamsSheet`、`previewImage` 及 `navigate` 可选 `searchHitQueue`）统一以 **[P2 design.md §3.1](../archive/2026-12/12-25-expo-mobile-core-nav-chat/design.md#31-srcglobaldts-新增类型零-any)** 为唯一权威定义，此处不再重复拷贝类型片段以免漂移。
 
 ### 4.3 原生资产与接口对齐细节
 - **11 个厂商矢量图标（P2）**：对齐 [src/components/provider/vendor-icons/marks.tsx](../../../src/components/provider/vendor-icons/marks.tsx) 的 11 个厂商标志，在 Expo 端使用 `react-native-svg` 提供同源矢量组件供紧凑模型列表与默认模型页复用。

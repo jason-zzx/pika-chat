@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify full Android capability parity: no cookies forwarded on redirects, Accept-Encoding identity + Content-Length & MediaStore IS_PENDING atomicity, MCP OAuth JavaScriptReplyProxy isolation, WebView gate + LAN permission flow, notification lifecycle dedup, and foreground service timeout/stop safety"}
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Verify P3 extensions preserve P1/P2 Expo invariants, SharedPreferences(pika) compatibility, role filtering, and 4-edge safe-area / 48dp touch targets"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Verify Profile cookie isolation across ports, no cookie leakage on 3xx redirects, and temporary-topic DELETE before sign-out"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify TypeScript strictness (no any), Vitest & JUnit coverage, bilingual i18n copy, and zero unintended edits outside native/mobile-expo"}
