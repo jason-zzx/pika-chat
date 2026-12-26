@@ -1,44 +1,87 @@
 # P3 · Expo 移动端 Android 系统能力完整平替
 
 > 所属总任务：[12-25-expo-mobile](../12-25-expo-mobile/prd.md)
-> 现有能力契约基线：[.trellis/spec/guides/native-shell.md](../../spec/guides/native-shell.md)（Android 章节）
-> 前置依赖：P2（[12-25-expo-mobile-core-nav-chat](../12-25-expo-mobile-core-nav-chat/prd.md)）
+> 现有能力契约基线：[native-shell.md](../../spec/guides/native-shell.md)（Android 章节）· [native-expo.md](../../spec/guides/native-expo.md)
+> 前置依赖：P2（已归档 [12-25-expo-mobile-core-nav-chat](../archive/2026-12/12-25-expo-mobile-core-nav-chat/prd.md)）
 
 ## Goal
 
-完整移植现有 Capacitor Android 客户端的所有系统级原生能力，接通 P2 服务器管理（LAN 权限、切服临时对话清理）与单图预览器（保存相册、系统分享），并为 P4 原生知识库与分享页准备好鉴权打开原文和系统分享能力。
+在 `native/mobile-expo/` 中完整移植现役 Capacitor Android 客户端（`native/mobile/`）的全部系统级原生能力，接通 P2 服务器管理（WebView 能力检查、API 37+ LAN 权限、切服/删服/退出登录临时对话清理）与单图全屏预览器（保存相册、系统分享），并备好受鉴权文件打开与系统分享能力供 P4 复用。整个 P3 变更严格收敛于 `native/mobile-expo/`，零改动 Web/服务端/桌面端代码。
+
+## Confirmed Facts
+
+- **Web 与服务端契约已完全就绪**：`ChatPoolBridge.tsx`（`notify`、`setGenerating`）、`TemporaryTopicGuard.tsx` 与 `sign-out.ts`（`setTemporaryTopic`）、`delivery.ts`（`shareLink`、`shareFile`、`saveFile`）、`McpEditor.tsx` / `use-mcp.ts`（`mcpOAuth`）以及 `/api/files/[id]` 和 `/api/assistants/[id]/knowledge/[documentId]/file` 均已在线运行，P3 无需修改 `src/`。
+- **Android 17（API 37）目标版本**：Expo SDK 58 默认 `compileSdk = 37`、`targetSdk = 36`；须把 `targetSdk` 提到 `37`（对齐 Capacitor 9），才能完整启用并实测 `ACCESS_LOCAL_NETWORK`。
+- **全站文件打开与下载入口分布**：
+  - 知识库原文（`KnowledgeOriginal.tsx`）与非图片附件（`FilesList.tsx`、聊天附件卡片）只有打开原文的链接，没有下载链接；
+  - 全站仅 `ImagePreviewDialog.tsx` 有指向 `/api/files/<id>` 的下载链接；聊天页已改用原生单图预览，因此实际只有 `/settings/files` 的图片预览会触发下载。导出长图/HTML/ZIP 与技能 ZIP 均走 `saveFile`。
+- **MCP OAuth 归属与回调地址**：仅 `/settings/extensions` 使用 `mcpOAuth`；服务端 `mcp-oauth.service.ts:76-77` 硬编码 Android 回调地址 `io.github.jasonzzx.pikachat://mcp/oauth/return`，不随开发版 `.dev` 包名变化；`app.config.ts` 已注册该地址。
+- **存储兼容**：`SharedPreferences("pika")` 既有键 `temporary_topic`（字符串 JSON）与 `asked_notif`（布尔值）须保持原键名与类型，以实现 P5 覆盖安装无缝兼容。
 
 ## Requirements
 
-1. **后台生成保活与通知（沿用成熟机制，不做后台 JS 轮询）**：
-   - 原样移植 `GenerationKeepAliveService.kt`（API 34+ `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE`，3 分钟窗口、`onTimeout`/`onTaskRemoved` 自停、切回前台/结束/切服即停，静默低优先级渠道 `streaming`），并在 P3 正式向 `chat` 实例注入可选的 `setGenerating` 与 `setTemporaryTopic`（与 `shareLink`/`shareFile`/`saveFile`/`mcpOAuth` 一并注入）。
-   - 沿用现有 `window.pikaNative.notify` + `setGenerating`（仅 `chat` 实例放行）：申请 `POST_NOTIFICATIONS`、`replies` 通知渠道、标题 UTF-16 长度校验、不泄露工具参数；**前台静默必须由 Android 原生端按 Activity 前台生命周期判断**（绝不依赖网页 `document.hasFocus()`，因为原生弹层/导航页/设置页会拿走 WebView 焦点导致误判），应用处于前台时无论停留在聊天页、导航页还是设置页一律不发系统通知，仅在后台/锁屏期间推送；点击通知携带 `serverId` + `path`，触发最高优先级直达对应话题（热启动 `onNewIntent` 同理，仅当仍连接同一服务器时跳转）。
-2. **Android API 37+ LAN 局域网权限（接入 P2 服务器管理）**：
-   - 移植 `isLanHost`（`.local` 及 DNS 解析私网/链路本地/IPv6 ULA，排除公网与 loopback）与 `ACCESS_LOCAL_NETWORK` 权限申请；集成进 P2 添加/编辑与自动连接服务器的健康检查流程，拒绝后展示清晰引导与跳转系统应用详情页入口。
-3. **带登录附件与知识库原文下载/打开**：
-   - 移植 `PikaHostPlugin.kt` 的 `HEAD` 探测逻辑（带当前 origin Profile Cookie，关闭重定向）；3xx 时取 `Location` 且**严禁转发 Cookie**（哪怕跳回同 URL）。
-   - API 37+ 对最终目标做 `isLanHost` 分类：局域网目标走 `downloadLan`（`Accept-Encoding: identity`、校验 `Content-Length`、HTTP 200 才写入 `MediaStore.Downloads` 并用 `IS_PENDING` 原子发布、失败删行）；其余走 `DownloadManager` + 完成广播。
-   - 同源 `/api/files/<id>` 与 `/api/assistants/<id>/knowledge/<docId>/file` 打开走单跳带 Cookie 下载到 `cacheDir/open`（启动清理）+ `FileProvider` `ACTION_VIEW`（同时暴露给 P4 原生知识库页复用）；捕获 `a[download]` 走下载路径。
-4. **系统分享与生成文件保存（`shareLink` / `shareFile` / `saveFile`）**：
-   - `shareLink` 校验 `originOf(url) == connected origin` 后调起系统 `ACTION_SEND text/plain`（同时暴露给 P4 我的分享页复用）。
-   - `shareFile` / `saveFile` 通过 `WEB_MESSAGE_ARRAY_BUFFER` 二段协议传输：Android 10+ `saveFile` 写 `MediaStore.Images`（`Pictures/Pika Chat`）或 `MediaStore.Downloads`（`Download/Pika Chat`），MIME 由扩展名推断；Android 8–9 走 SAF `CreateDocument`；`shareFile` 写 `cacheDir/share` + `FileProvider` 分享。
-   - **接通 P2 原生单图预览器的「保存相册」与「系统分享」按钮并完成验收**。
-5. **MCP OAuth 外部授权（通过 P2 基础 `embed` 容器打开 `/settings/extensions` 验收）**：
-   - 实现 `window.pikaNative.mcpOAuth`（`prepare` 返回 `{ kind: "android" }`、`open` 通过 `expo-web-browser` Custom Tabs 打开并监听 `io.github.jasonzzx.pikachat://mcp/oauth/return?ticket=...&requestId=...`、`cancel` 幂等清理）。
-   - 新增 `src/app/+native-intent.tsx`（`redirectSystemPath`），对 `io.github.jasonzzx.pikachat://mcp/oauth/return` 返回 `null`，防止 `expo-router` 将授权返回链接当成应用内路由跳到 404 页面。
-   - 严禁导出 Pika Cookie、严禁导航 WebView 至 intent URI、严禁向已切换的页面/站点投递晚返回结果。开发期包名 `io.github.jasonzzx.pikachat.dev` 也注册同一 scheme，真机测试 MCP OAuth 时设备上只保留一份应用以免回调进错应用。
-6. **临时对话退出清理（`setTemporaryTopic`）**：
-   - 持久化至 `SharedPreferences("pika")` `temporary_topic`；在冷启动、P2 切服、删服（清除 Profile 前）、改 URL、**原生退出登录（调用 `POST /api/auth/sign-out` 之前，对齐网页 `signOutAndReset`）**与退出时读取该 Profile Cookie 异步发送 `DELETE <origin>/api/topics/<id>`；切后台（`onStop`）不清理。
+> 实现方式、接口与各页面的能力放行矩阵见 [design.md](design.md)。
+
+### R1 · 后台生成保活、通知与点击直达
+- **后台保活**：沿用现役客户端的前台服务机制，不做后台 JS 轮询。生成中离开应用时启动静默、低优先级的保活服务，最长使用系统允许的 3 分钟窗口；回到前台、生成结束、聊天页整页导航或关闭、窗口超时、任务被划掉时立即停止；配置变更与退出应用不触发保活。
+- **登录状态**：离开应用时须把当前服务器的登录 Cookie 落盘。
+- **通知内容**：回复完成与 MCP 待审批时推送，与保活通知分属两个本地化渠道；只接受聊天页发出的请求，标题、正文与路径须通过长度和格式校验，不得泄露工具参数。
+- **通知权限**：Android 13+ 仅在聊天页首次加载完成后申请一次，不重复询问。
+- **前台静默**：应用在前台时，无论停留在聊天页、导航页、搜索页、设置页还是原生弹层，一律不发系统通知，仅在后台/锁屏期间推送；以原生前后台状态为准，不以网页焦点为准。
+- **点击通知冷/热启动直达与防重放/防丢失**：
+  - 每条通知记录所属服务器与目标路径并使用独立 ID，后到的通知不得改写先到通知的跳转目标；
+  - **不丢失**：React Native 就绪前收到的点击（进程被系统回收但任务仍在时点击通知）必须保留并在启动后直达；启动、连接中、连接失败、登录等尚未进入工作区的阶段收到的点击同样保留，进入工作区时再处理；
+  - **不重放**：系统重开任务时重送的旧启动通知必须忽略，包括「通知 A 冷启动 → 热点击 B → 进程回收后从桌面打开」；进入任一工作区时一律清空待处理点击，防止以后切回旧服时滞后跳转；
+  - **跳转规则**：冷启动按 `通知直达（服务器匹配） > 30 分钟内退后台非临时话题 > 上次助手草稿 > /` 的优先级进入目标话题；已在工作区时，服务器匹配则立即关闭所有覆盖层/弹层与导航页并跳转，不匹配则忽略。
+
+### R2 · 系统 WebView 检查与 Android API 37+ 局域网权限
+- **系统 WebView 检查**：每次连接前先检查必需的 WebView 特性；不满足时直接进入失败态并提示更新 Android System WebView，不得卡在「连接中」。
+- **局域网权限**：API 37+ 连接局域网服务器前须取得 `ACCESS_LOCAL_NETWORK`（系统显示为「附近的设备」），API 36 及以下不申请。`.local` 域名以及解析到私网、链路本地或 IPv6 ULA（`fc00::/7`）的地址算局域网；公网、`localhost` 与回环地址不算；域名解析失败按非局域网处理。
+- **局域网权限的覆盖范围**：添加/编辑服务器、手动连接、切服、冷启动自动连接与重试。
+  - 页面已离开或地址已改变时静默丢弃结果，绝不弹出过期权限框；
+  - 权限被拒后进入独立的 `lan-denied` 状态，展示双语引导、「重试」与「前往系统设置」，**绝不退化为「无法连接」或显示「仍然保存」**；重试必须重新检测权限；公网服务器在局域网权限被拒时完全不受影响。
+
+### R3 · 受鉴权附件与知识库原文的打开、下载
+- **统一拉取**：打开原文、下载与 P2 单图预览共用同一套应用内拉取，API 36/37 与局域网/公网行为一致。
+  - **Cookie 边界**：仅首跳且目标为当前服务器 origin 时附带该服务器的登录 Cookie；重定向后一律不带，**即使跳回同一 URL**；
+  - **完整性**：只接受 HTTP 200，已知长度时须核对字节数，失败或中断不留临时文件；文件名优先采用服务端给出的原始文件名。
+- **打开原文**：在聊天页与设置页点击 `/api/files/<id>` 或 `/api/assistants/<id>/knowledge/<docId>/file` 时，拉取后交给系统应用打开；没有可用应用时给出提示。
+- **下载保存**：`/settings/files` 图片预览的下载走 R4 的保存流程。
+
+### R4 · 系统分享、文件保存与单图预览接通
+- 聊天页与设置页可使用分享链接、分享文件与保存文件；登录页不可用。
+- **分享链接**：只允许分享当前服务器 origin 的链接，经校验后调起系统分享面板。
+- **保存文件**：Android 10+ 图片存入 `Pictures/Pika Chat`、其余存入 `Download/Pika Chat` 并提示结果，写入失败不留未完成条目；Android 8–9 由用户选择保存位置。
+- **分享文件**：调起系统分享面板，并携带正确的文件名与扩展名。
+- **扩展名补齐**：文件名缺少可识别扩展名时，保存与分享均按文件实际类型补齐，防止无扩展名图片误存进下载目录。
+- **单图预览**：P2 单图全屏预览补齐「保存」与「分享」；4 个按钮在 360dp 窄屏与横屏下触控热区均不小于 `48×48dp` 且不裁切。
+
+### R5 · MCP OAuth 外部授权
+- **发起与回传**：仅设置页可发起，在外部浏览器完成授权；结果只回到发起授权的那个页面，`ticket` 全程不经过 React Native JS 桥；不新增 npm 依赖。
+- **回调校验**：只接受固定回调地址，`ticket` 与 `requestId` 须精确匹配，带额外参数、片段或编码绕过的一律拒绝。
+- **安全边界**：严禁把 WebView 导航到回调地址，严禁导出 Pika Cookie，严禁向已切换或重建的页面投递结果。
+- **取消**：用户按返回键关闭浏览器、页面导航、关闭设置页、切服/删服、Activity 销毁、网页主动取消或超过 10 分钟，均按取消处理，重复取消无副作用。
+- **路由**：冷/热启动收到回调时均不得进入 404 页面。
+
+### R6 · 临时对话退出清理
+- **清理时机**：以下情况须从服务器删除当前临时对话：
+  - 应用冷启动（清理上次强杀或划掉任务的残留）；
+  - 聊天页关闭，包括切服、删除当前服务器、修改当前服务器 origin 与 Activity 销毁；
+  - 原生退出登录，且**必须先完成清理再退出登录**。
+- **不得误删**：删除或改址**其他**服务器、切入后台时绝不清理。
+- **尽力而为**：单次清理最多等待 3 秒，对话已不存在视为成功，失败不阻塞退出流程。
 
 ## Out of Scope
 
-- 设置中心、助手编辑、原生记忆与知识库页面 UI（归 P4）
-- 替换 `native/mobile` 与删除 Capacitor（归 P5）
+- 设置中心、5 个原生二级设置页、助手编辑、原生记忆与知识库管理页面 UI 及手动检查更新（归 P4）；
+- 为 P4 原生知识库与我的分享页向 JS 暴露 `openAuthenticatedFile` / `shareLink` 方法（归 P4，按需暴露不预建）；
+- 替换 `native/mobile`、移除 Capacitor、包名切回 `io.github.jasonzzx.pikachat` 与双架构 Release 打包（归 P5）；
+- 修改 Web/服务端（`src/`）或桌面端（`native/desktop/`）。
 
 ## Acceptance Criteria
 
-- [ ] 在 API 36 与 API 37 模拟器及实体机验证：LAN 权限两次拒绝 → 设置授权 → 重试 → 冷启动全流程，以及公网连接在 LAN 被拒时不受阻。
-- [ ] 验证带登录附件与知识库原文下载/打开（直连带 Profile Cookie、重定向不带 Cookie、跨端口不串 Cookie、API 37 LAN `downloadLan` 字节完整且中断不留残留）。
-- [ ] 验证聊天长图/HTML/ZIP 导出以及 P2 原生单图预览器的「保存相册」与「系统分享」（`saveFile` / `shareFile` / `shareLink`）。
-- [ ] 验证锁屏/切后台期间 `GenerationKeepAliveService` 保活与 `notify` 完成/审批通知，以及冷/热启动点击通知直达对应话题；验证应用在前台（聊天页/导航页/设置页）收到回复完成时不发系统通知。
-- [ ] 通过 P2 基础 `embed` 容器打开 `/settings/extensions` 验证 MCP OAuth（未登录外部浏览器完成授权、主动取消、切服后晚返回均安全处理）及临时对话强杀/切服自动清理。
+- [ ] **AC1 · WebView 检查与 API 36 / API 37 局域网权限全流程**：缺少必需 WebView 特性时连接直接展示更新 WebView 提示而不卡死；在 API 37（`pika-api37qpr2`）使用 **`assembleRelease` 包**验证（Debug 包会在 JS 加载前由开发框架提前弹出权限）：连接局域网服务器触发权限请求，两次拒绝后显示 `lan-denied` 引导（无「仍然保存」），跳转系统设置授权「附近的设备」后点重试直接连通，冷启动不再弹窗；权限被拒时公网服务器不受阻；API 36 不触发多余权限请求。
+- [ ] **AC2 · 带登录附件与知识库原文打开/下载**：聊天页与设置页能用系统应用打开附件与知识库原文，`/settings/files` 图片预览能下载；直连仅带本 origin 的登录 Cookie、重定向绝不带 Cookie、同主机不同端口不串 Cookie；API 36 与 API 37 的局域网/公网下载均保存成功且字节完整；中断或失败不留缓存文件与未完成的媒体库条目。
+- [ ] **AC3 · 分享、文件保存与单图预览**：聊天长图/HTML/ZIP 导出、技能 ZIP 导出、分享链接以及单图预览的「保存」与「分享」均可用；Android 10+ 图片入 `Pictures/Pika Chat`、其余入 `Download/Pika Chat`，无扩展名图片自动补扩展名并进入相册；窄屏与横屏下 4 个按钮清晰无遮挡。
+- [ ] **AC4 · 后台保活、通知、点击直达与防重放/防丢失**：生成中切后台/锁屏会启动保活（切回前台/完成/导航/切服即停，3 分钟窗口超时自停），后台完成与 MCP 待审批会推送通知；冷/热启动点击通知直达对应话题（切服后旧通知不误跳且不会在后续切回时滞后触发），并实测以下三项边界：① **通知 A 冷启动 → 热点击 B → 进程被系统回收 → 从桌面图标重开**，不被旧通知 A 拉回；② **进程被系统回收且任务仍在时点击新通知 C**，启动后准确直达 C 不丢失；③ **在连接失败页或登录页点击当前服务器的通知**，重试成功或登录后直达对应话题；应用处于前台（聊天页/导航页/搜索页/设置页/原生弹层）时收到回复完成或审批提醒**绝不发系统通知**。
+- [ ] **AC5 · MCP OAuth 与临时对话清理**：在 `/settings/extensions` 验证 MCP OAuth：未登录的外部浏览器可完成授权，按返回键取消、切服或关页后晚返回均安全处理，且不进入 404 页面；临时对话在切后台时保留、删除**其他**服务器时不被误删，在强杀重开、切服、删除当前服务器、修改当前服务器 origin、原生退出登录后均从服务器删除；JUnit、Vitest 与 Android Debug / Release 构建全绿。

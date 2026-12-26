@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Authoritative Capacitor Android capability contracts: GenerationKeepAliveService, notify/setGenerating, API 37+ LAN permission, shareLink/shareFile/saveFile two-message ArrayBuffer protocol, MCP OAuth via JavaScriptReplyProxy, and temporary topic flush"}
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Existing P1/P2 Expo module contracts: per-origin Profile isolation, role filtering, SharedPreferences(pika) keys, unmount-before-clear ordering, single-hop preview image fetch, and safe-area rules"}
+{"file": ".trellis/tasks/12-25-expo-mobile/design.md", "reason": "Cross-stage mobile architecture: 3 WebView roles, cold-start priority (notification > 30m resume > draft), and Profile cleanup boundaries"}
+{"file": ".trellis/spec/backend/temporary-chat.md", "reason": "Temporary topic server teardown contract and 24h backstop"}

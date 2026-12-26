@@ -15,7 +15,7 @@
    - **通用**：外观模式 3 段式 SegmentedButton、8 色卡主题网格（`默认` 标注系统取色）、聊天字号滑块与实时预览、界面语言切换、移动端专属开关（通知开关接通 P3、清除网页缓存）；通过 `GET`/`PATCH /api/account/preferences` 与 `SharedPreferences("pika")`、Cookie 写入后发送单一 `refresh` 事件（触发网页 `router.refresh()`）实时同步双端。
    - **默认模型**：4 槽位（聊天/标题/压缩/翻译）对接 `/api/account/model-preferences`，复用 P2 紧凑单行原生模型选择 Sheet（含 11 厂商图标），支持「自动」与「全部重置」。
    - **账户**：修改密码表单 + TOTP 2FA 状态、开启（二维码/密钥复制/验证码/恢复码）与关闭。
-   - **我的分享**：列表、复制链接、复用 P3 系统分享、公开/仅站内切换、撤销二次确认。
+   - **我的分享**：列表、复制链接、调用 P3 原生分享管线（在 P4 为 `PikaWebViewModule` 补暴露 `shareLink` JS 方法）、公开/仅站内切换、撤销二次确认。
    - **关于**：Pika 品牌头、客户端版本与服务端版本展示、复制版本信息、手动检查 GitHub Release 更新。
 2. **助手管理（[ui-spec.md §4.6](../12-25-expo-mobile/research/ui-spec.md#46-助手管理全部助手编辑原生记忆与原生知识库)）**：
    - 全部助手列表、新建/编辑助手表单（Emoji 选择、名称、系统提示词、默认模型、折叠高级参数：Temperature / Top-P / 上下文条数）与删除确认（并在导航页接入 `+` / 全部助手及助手操作 Sheet 的完整菜单项）。
@@ -29,7 +29,7 @@
      - 服务端代理上传：`POST /api/files`（multipart `file`）；
      - S3 预签名 POST 直传：`POST /api/files/presign` → **`POST` `FormData` 至 `post.url`（先追加全部 `post.fields`，`file` 字段放最后）** → `POST /api/files/complete`（失败时尽力 `DELETE /api/files/<id>` 释放配额预留）；
      完成后调用 `POST /api/assistants/[id]/knowledge`。
-   - **查看原文**：直接复用 P3 带 Profile Cookie 鉴权下载（3xx 重定向去 Cookie）+ `FileProvider` `ACTION_VIEW` 打开 `/api/assistants/[id]/knowledge/[docId]/file`。
+   - **查看原文**：复用 P3 Kotlin 层 `PikaFileTransfer.open` 鉴权拉取（3xx 重定向去 Cookie）+ `FileProvider` `ACTION_VIEW` 管线（在 P4 为 `PikaWebViewModule` 补暴露 `openAuthenticatedFile` JS 方法）打开 `/api/assistants/[id]/knowledge/[docId]/file`。
 5. **嵌入 WebView 设置页视觉走查与三端缓存失效同步（基于 P2 基础 `embed` 容器）**：
    - 复用 P2 已落地的 `60dp` 原生 `TopAppBar` + 临时 `role="embed"` WebView 容器，从设置主菜单接入：服务商（含服务商详情退回列表）、搜索、技能与 MCP、文件、管理员用户。
    - 补齐关闭临时 `embed` WebView 时按路由映射向常驻 `chat` WebView 与原生 QueryCache 广播 `invalidate(domains)`（服务商 → `["models"]`、技能与 MCP → `["mcp","skills"]`、搜索 → `["search"]`、文件 → `["files"]`）；原生修改助手/记忆/知识库/偏好时亦广播对应域失效。
