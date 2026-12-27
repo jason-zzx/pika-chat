@@ -66,6 +66,10 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
   404 `demo.notFound` when not demo or not guest.
 - Instance: `GET /api/instance` always carries `demo: boolean`;
   `allowRegistration` is forced false in demo.
+- Health: `GET /api/health` returns `{ ok: true, version, mobileApi, demo: isDemoMode() }`
+  (always retains `mobileApi` so the Expo mobile client distinguishes demo sites
+  from outdated servers and blocks demo connections with a "use browser" notice;
+  mobile browsers remain fully supported).
 
 - Guest IndexedDB `pika-demo/settings`: `models`, `search`, `defaults`, `assistants` are origin-local, independent of expiring guest IDs. Only the guest UI merges local and shared models. Member-only provider APIs remain forbidden.
 - Send and regenerate: `modelId` is required. Site turns carry `providerConfigId`; guest direct turns instead carry `browser.chat` with `localModelId` and text/image capabilities. Migration 0014 stores the UUID in `chat_messages.local_model_id` for selection; `model_id` preserves the display name per version. Never send provider IDs for local models, keys, endpoints or model lists.
@@ -127,6 +131,7 @@ come from the `super_admin` account. Operator signs in at `/sign-in?admin=1`.
   active guest and regular user kept, old counters dropped.
 - `auth.integration.test.ts`: anonymous endpoint 404 without flag;
   `/api/instance` includes `demo`.
+- `health.service.test.ts`: `/api/health` includes `demo: isDemoMode()` alongside `mobileApi`.
 - `env.test.ts`: demo defaults (unset and `""`), boot check.
 - `translation.service.integration.test.ts` / `compression.service.integration.test.ts`:
   guest translation and manual compression count one model call; cache hit,
