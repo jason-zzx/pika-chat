@@ -25,16 +25,19 @@ import {
   ChevronRightIcon,
   COMPOSE_ICONS,
   ContrastIcon,
+  GridIcon,
   MoonIcon,
   MoreHorizIcon,
   PikaLogoMark,
+  PlusIcon,
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
   StarIcon,
   SunIcon,
 } from "../../components/Icons";
-import { getLocaleKind, getMessages } from "../../i18n";
+import { StatusBanner } from "../../components/StatusBanner";
+import { useLocale, useMessages } from "../../i18n";
 import type {
   AssistantSummary,
   GenerationSummary,
@@ -46,11 +49,9 @@ import type { ServerEntry, ThemeMode } from "../../lib/storage";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 import {
   AccountSheet,
-  AssistantActionSheet,
-  ConfirmDeleteDialog,
+  ConfirmDialog,
   QuickThemeSheet,
   RenameTopicDialog,
-  TempSettingsMenuSheet,
   TopicActionSheet,
 } from "./HubSheets";
 import { useHubData } from "./useHubData";
@@ -63,17 +64,20 @@ type WorkspaceHubProps = {
   activeAssistantId: string | null;
   activeTopicId: string | null;
   draftKeys: ReadonlySet<string>;
+  importing: boolean;
   onSelectAssistant: (assistantId: string) => void;
+  onOpenAssistantActions: (assistant: AssistantSummary) => void;
+  onCreateAssistant: () => void;
+  onOpenAllAssistants: () => void;
   onOpenTopic: (assistantId: string, topicId: string) => void;
   onNewChat: (assistantId: string) => void;
   onBackToChat: () => void;
   onOpenSearch: () => void;
   onOpenServerSwitcher: () => void;
-  onOpenEmbed: (href: string) => void;
+  onOpenSettings: () => void;
   onSelectThemeMode: (mode: ThemeMode) => void;
   onSignOut: () => void;
   onCurrentTopicDeleted: (assistantId: string | null) => void;
-  onCurrentAssistantDeleted: (fallbackAssistantId: string | null) => void;
   onInvalidateChat: (domains: MobileInvalidateDomain[]) => void;
 };
 
@@ -85,29 +89,31 @@ export function WorkspaceHub({
   activeAssistantId,
   activeTopicId,
   draftKeys,
+  importing,
   onSelectAssistant,
+  onOpenAssistantActions,
+  onCreateAssistant,
+  onOpenAllAssistants,
   onOpenTopic,
   onNewChat,
   onBackToChat,
   onOpenSearch,
   onOpenServerSwitcher,
-  onOpenEmbed,
+  onOpenSettings,
   onSelectThemeMode,
   onSignOut,
   onCurrentTopicDeleted,
-  onCurrentAssistantDeleted,
   onInvalidateChat,
 }: WorkspaceHubProps) {
   const theme = usePikaTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
-  const t = getMessages();
-  const locale = getLocaleKind();
+  const t = useMessages();
+  const locale = useLocale().locale === "zh-CN" ? "zh" : "en";
 
   const hub = useHubData({
     origin: server.url,
     userId: user.id,
-    isGuest: user.isGuest,
     selectedAssistantId,
     hubOpen,
   });
@@ -120,13 +126,8 @@ export function WorkspaceHub({
   const [actionTopic, setActionTopic] = useState<TopicSummary | null>(null);
   const [renamingTopic, setRenamingTopic] = useState<TopicSummary | null>(null);
   const [deletingTopic, setDeletingTopic] = useState<TopicSummary | null>(null);
-  const [actionAssistant, setActionAssistant] =
-    useState<AssistantSummary | null>(null);
-  const [deletingAssistant, setDeletingAssistant] =
-    useState<AssistantSummary | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // A tapped notification closes the Hub under its open sheets.
   useEffect(() => {
@@ -134,11 +135,8 @@ export function WorkspaceHub({
     setActionTopic(null);
     setRenamingTopic(null);
     setDeletingTopic(null);
-    setActionAssistant(null);
-    setDeletingAssistant(null);
     setAccountOpen(false);
     setThemeOpen(false);
-    setSettingsOpen(false);
   }, [hubOpen]);
 
   const effectiveAssistantId = hub.effectiveAssistantId;
@@ -284,9 +282,8 @@ export function WorkspaceHub({
   const loadError = assistantsLoadError || topicsLoadError;
   const isEmpty = !loadingInitial && !loadError && !hasAnyTopics;
 
-  const roleLabel = user.isGuest
-    ? t.hub.roleGuest
-    : user.role === "super_admin"
+  const roleLabel =
+    user.role === "super_admin"
       ? t.hub.roleSuperAdmin
       : user.role === "admin"
         ? t.hub.roleAdmin
@@ -359,16 +356,17 @@ export function WorkspaceHub({
         </View>
       </View>
 
-      {/* Horizontal Assistant Pill Rail (52dp) */}
+      {/* Horizontal Assistant Pill Rail (52dp) with right-pinned actions */}
       <View style={styles.railContainer}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={styles.railScroll}
           contentContainerStyle={[
             styles.railContent,
             {
               paddingLeft: 16 + insets.left,
-              paddingRight: 16 + insets.right,
+              paddingRight: 10,
             },
           ]}
         >
@@ -380,12 +378,12 @@ export function WorkspaceHub({
                 hitSlop={{ top: 5, bottom: 5 }}
                 onPress={() => {
                   if (active) {
-                    setActionAssistant(assistant);
+                    onOpenAssistantActions(assistant);
                   } else {
                     onSelectAssistant(assistant.id);
                   }
                 }}
-                onLongPress={() => setActionAssistant(assistant)}
+                onLongPress={() => onOpenAssistantActions(assistant)}
                 style={({ pressed }) => [
                   styles.assistantPill,
                   {
@@ -414,38 +412,54 @@ export function WorkspaceHub({
             );
           })}
         </ScrollView>
-      </View>
-
-      {/* Demo Guest Usage Strip */}
-      {hub.demoUsage ? (
+        {hub.assistants.length > 0 ? (
+          <View
+            style={[
+              styles.railDivider,
+              { backgroundColor: colors.outlineVariant },
+            ]}
+          />
+        ) : null}
         <View
           style={[
-            styles.demoBanner,
-            {
-              backgroundColor: colors.surfaceContainerLow,
-              marginLeft: 16 + insets.left,
-              marginRight: 16 + insets.right,
-            },
+            styles.railPinnedActions,
+            { paddingRight: 16 + insets.right },
           ]}
         >
-          <Text style={[styles.demoTitle, { color: colors.onSurface }]}>
-            {t.hub.demoUsageTitle}
-          </Text>
-          <Text style={[styles.demoText, { color: colors.onSurfaceVariant }]}>
-            {t.hub.demoUsageLine(
-              Math.max(0, hub.demoUsage.model.limit - hub.demoUsage.model.used),
-              Math.max(
-                0,
-                hub.demoUsage.search.limit - hub.demoUsage.search.used,
-              ),
-              Math.max(
-                0,
-                hub.demoUsage.upload.limit - hub.demoUsage.upload.used,
-              ),
-            )}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t.hub.newAssistant}
+            hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
+            onPress={onCreateAssistant}
+            style={({ pressed }) => [
+              styles.railIconPill,
+              {
+                backgroundColor: colors.surfaceContainerHigh,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <PlusIcon size={18} color={colors.onSurface} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t.hub.allAssistants}
+            hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
+            onPress={onOpenAllAssistants}
+            style={({ pressed }) => [
+              styles.railIconPill,
+              {
+                backgroundColor: colors.surfaceContainerHigh,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <GridIcon size={17} color={colors.onSurface} />
+          </Pressable>
         </View>
-      ) : null}
+      </View>
+
+      {importing ? <StatusBanner text={t.hub.importingBanner} /> : null}
 
       {/* Main Topic Lists */}
       <View style={styles.flex1}>
@@ -759,7 +773,7 @@ export function WorkspaceHub({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t.hub.settingsTitle}
-            onPress={() => setSettingsOpen(true)}
+            onPress={onOpenSettings}
             style={styles.iconHit}
           >
             <SettingsIcon size={22} color={colors.onSurface} />
@@ -801,7 +815,7 @@ export function WorkspaceHub({
       />
 
       {deletingTopic ? (
-        <ConfirmDeleteDialog
+        <ConfirmDialog
           title={t.hub.deleteTopicTitle}
           message={t.hub.deleteTopicMessage(deletingTopic.title)}
           onCancel={() => setDeletingTopic(null)}
@@ -815,47 +829,6 @@ export function WorkspaceHub({
                   onCurrentTopicDeleted(
                     activeAssistantId ?? effectiveAssistantId,
                   );
-                }
-              },
-              onError: () =>
-                ToastAndroid.show(t.hub.actionFailed, ToastAndroid.SHORT),
-            });
-          }}
-        />
-      ) : null}
-
-      <AssistantActionSheet
-        assistant={actionAssistant}
-        isLastAssistant={hub.assistants.length <= 1}
-        onClose={() => setActionAssistant(null)}
-        onDelete={(assistant) => setDeletingAssistant(assistant)}
-      />
-
-      {deletingAssistant ? (
-        <ConfirmDeleteDialog
-          title={t.hub.deleteAssistantTitle}
-          message={t.hub.deleteAssistantMessage(
-            deletingAssistant.name,
-            deletingAssistant.topicCount,
-          )}
-          onCancel={() => setDeletingAssistant(null)}
-          onConfirm={() => {
-            const target = deletingAssistant;
-            setDeletingAssistant(null);
-            const fallback =
-              hub.assistants.find((a) => a.id !== target.id)?.id ?? null;
-            const chatFallback =
-              effectiveAssistantId && effectiveAssistantId !== target.id
-                ? effectiveAssistantId
-                : fallback;
-            hub.deleteAssistantMutation.mutate(target.id, {
-              onSuccess: () => {
-                onInvalidateChat(["assistants"]);
-                if (target.id === effectiveAssistantId && fallback) {
-                  onSelectAssistant(fallback);
-                }
-                if (target.id === activeAssistantId) {
-                  onCurrentAssistantDeleted(chatFallback);
                 }
               },
               onError: () =>
@@ -880,13 +853,6 @@ export function WorkspaceHub({
         currentMode={theme.mode}
         onClose={() => setThemeOpen(false)}
         onSelectMode={onSelectThemeMode}
-      />
-
-      <TempSettingsMenuSheet
-        open={settingsOpen}
-        user={user}
-        onClose={() => setSettingsOpen(false)}
-        onOpenEmbed={onOpenEmbed}
       />
     </View>
   );
@@ -928,11 +894,27 @@ const styles = StyleSheet.create({
   },
   railContainer: {
     height: 52,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  railScroll: {
+    flex: 1,
+    height: 52,
   },
   railContent: {
     gap: 8,
     alignItems: "center",
+  },
+  railDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 22,
+    opacity: 0.55,
+    marginRight: 8,
+  },
+  railPinnedActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   assistantPill: {
     minHeight: 38,
@@ -951,21 +933,12 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     flexShrink: 1,
   },
-  demoBanner: {
-    marginTop: 4,
-    marginBottom: 4,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  demoTitle: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  demoText: {
-    fontSize: 12,
-    fontVariant: ["tabular-nums"],
+  railIconPill: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
   },
   listContent: {
     paddingTop: 4,

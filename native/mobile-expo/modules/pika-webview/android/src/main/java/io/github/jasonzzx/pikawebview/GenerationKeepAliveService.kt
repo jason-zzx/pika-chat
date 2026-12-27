@@ -18,10 +18,11 @@ class GenerationKeepAliveService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val res = PikaLocale.localizedContext(this)
     val notification = NotificationCompat.Builder(this, PikaNotifications.CHANNEL_STREAMING)
       .setSmallIcon(R.drawable.ic_notification)
-      .setContentTitle(getString(R.string.pika_streaming_title))
-      .setContentText(getString(R.string.pika_streaming_body))
+      .setContentTitle(res.getString(R.string.pika_streaming_title))
+      .setContentText(res.getString(R.string.pika_streaming_body))
       .setOngoing(true)
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_PROGRESS)

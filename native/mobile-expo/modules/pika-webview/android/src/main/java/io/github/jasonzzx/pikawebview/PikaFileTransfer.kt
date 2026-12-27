@@ -104,7 +104,7 @@ object PikaFileTransfer {
     val target = data?.data ?: return
     inBackground(activity, R.string.pika_save_failed) {
       activity.contentResolver.openOutputStream(target)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-      toast(activity, activity.getString(R.string.pika_saved, file.name))
+      toast(activity, PikaLocale.localizedContext(activity).getString(R.string.pika_saved, file.name))
     }
   }
 
@@ -159,9 +159,10 @@ object PikaFileTransfer {
       resolver.delete(item, null, null)
       throw e
     }
+    val res = PikaLocale.localizedContext(activity)
     toast(
       activity,
-      if (image) activity.getString(R.string.pika_saved_gallery) else activity.getString(R.string.pika_saved_downloads, name),
+      if (image) res.getString(R.string.pika_saved_gallery) else res.getString(R.string.pika_saved_downloads, name),
     )
   }
 
@@ -174,12 +175,12 @@ object PikaFileTransfer {
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
   private fun startChooser(activity: Activity, intent: Intent, @StringRes title: Int) = activity.runOnUiThread {
-    activity.startActivity(Intent.createChooser(intent, activity.getString(title)))
+    activity.startActivity(Intent.createChooser(intent, PikaLocale.localizedContext(activity).getString(title)))
   }
 
   private fun inBackground(activity: Activity, @StringRes failureText: Int, block: () -> Unit) {
     thread(name = "pika-files") {
-      runCatching(block).onFailure { toast(activity, activity.getString(failureText)) }
+      runCatching(block).onFailure { toast(activity, PikaLocale.localizedContext(activity).getString(failureText)) }
     }
   }
 

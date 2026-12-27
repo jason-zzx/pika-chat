@@ -1,14 +1,35 @@
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
+import PikaWebViewModule from "../../modules/pika-webview";
+import { parseAppLocale, type AppLocale } from "../lib/storage";
+
 const zhCN = {
   common: {
     cancel: "取消",
     save: "保存",
+    saving: "保存中…",
     delete: "删除",
+    confirm: "确定",
+    discard: "放弃",
+    leave: "离开",
+    stay: "留在此页",
     retry: "重试",
     back: "返回",
     close: "关闭",
     edit: "编辑",
+    copied: "已复制",
     reset: "恢复默认",
+    open: "打开",
     version: (v: string) => `版本 v${v}`,
+    auto: "自动",
   },
   attachment: {
     title: "添加附件",
@@ -45,6 +66,8 @@ const zhCN = {
       version
         ? `当前服务端版本为 v${version}，不支持新版移动端接口。请升级服务端后再连接。`
         : "该服务端版本过旧，不支持新版移动端接口。请升级服务端后再连接。",
+    demoUnsupportedTitle: "不支持连接演示站",
+    demoUnsupportedBody: "这是演示站，请使用浏览器访问。",
     currentBadge: "当前",
     deleteTitle: "删除服务器",
     deleteMessage: (name: string) =>
@@ -57,6 +80,8 @@ const zhCN = {
     favorites: "收藏",
     recentTopics: "最近话题",
     newTopic: "新对话",
+    newAssistant: "新建助手",
+    allAssistants: "全部助手",
     awaitingApproval: "等待确认",
     generating: "生成中",
     draft: "草稿",
@@ -73,6 +98,12 @@ const zhCN = {
     deleteTopicTitle: "删除话题",
     deleteTopicMessage: (title: string) =>
       `确定删除话题「${title}」吗？此操作无法撤销。`,
+    editAssistant: "编辑助手",
+    manageMemory: "记忆管理",
+    manageKnowledge: "知识库",
+    importConversation: "导入对话 (.zip)",
+    importingBanner: "正在导入对话…",
+    importSuccessToast: "对话已导入",
     deleteAssistant: "删除助手",
     deleteAssistantLastHint: "至少保留一个助手",
     deleteAssistantTitle: "删除助手",
@@ -84,7 +115,6 @@ const zhCN = {
     roleSuperAdmin: "超级管理员",
     roleAdmin: "管理员",
     roleUser: "成员",
-    roleGuest: "访客",
     signOut: "退出登录",
     signOutFailed: "退出登录失败，请稍后重试",
     themeTitle: "外观模式",
@@ -92,9 +122,6 @@ const zhCN = {
     themeDark: "深色",
     themeSystem: "跟随系统",
     settingsTitle: "设置",
-    demoUsageTitle: "Demo 今日剩余额度",
-    demoUsageLine: (m: number, s: number, u: number) =>
-      `模型 ${m} · 搜索 ${s} · 上传 ${u}`,
   },
   search: {
     placeholder: "搜索话题标题或消息内容…",
@@ -137,6 +164,265 @@ const zhCN = {
     decreaseCount: "减少张数",
     increaseCount: "增加张数",
     customSizePlaceholder: "1024x768",
+    searchModels: "搜索模型或服务商…",
+    noModelsAvailable: "暂无可用模型，请先在设置中配置服务商",
+    noModelsMatch: "没有匹配的模型",
+    sharedConfig: (name: string) => `${name}（共享）`,
+  },
+  settings: {
+    title: "设置",
+    groupPreferences: "偏好",
+    groupCapabilities: "模型与能力",
+    groupDataAccount: "数据与账户",
+    groupAbout: "关于",
+    general: "通用",
+    models: "默认模型",
+    providers: "服务商",
+    search: "搜索",
+    extensions: "技能与 MCP",
+    files: "文件",
+    shares: "我的分享",
+    account: "账户",
+    users: "用户",
+    about: "关于",
+    presets: {
+      default: "默认",
+      paper: "暖纸",
+      graphite: "石墨",
+      ocean: "深海",
+      forest: "森林",
+      rose: "玫瑰",
+      violet: "紫罗兰",
+      teal: "湖青",
+    } as Record<string, string>,
+    generalScreen: {
+      appearanceSection: "外观模式",
+      themeSection: "配色主题",
+      dynamicBadge: "系统取色",
+      chatSizeSection: "聊天字号",
+      sizeSmall: "小",
+      sizeLarge: "大",
+      sizePreviewTitle: "消息字号预览",
+      sizePreviewText:
+        "这是一段示例聊天正文，用于预览调整后的阅读字号与行高效果。",
+      languageSection: "界面语言",
+      deviceSection: "此设备",
+      notificationsTitle: "回复与审批通知",
+      notificationsDesc: "应用在后台时，回复完成或需要工具审批时发送通知",
+      notificationsDeniedHint:
+        "系统未允许发送通知，请前往系统通知设置开启。",
+      openNotificationSettings: "前往通知设置",
+      clearCacheTitle: "清除网页缓存",
+      clearCacheDesc: "清理网页静态资源缓存，不影响登录状态",
+      clearCacheDone: "网页缓存已清除",
+      themeUpdateFailed: "保存外观偏好失败，已恢复原设置",
+    },
+    modelsScreen: {
+      description: "为不同场景指定默认模型；未设置时按系统规则自动选择。",
+      chatTitle: "默认聊天模型",
+      chatDesc: "新建对话与创建助手时的默认模型",
+      titleTitle: "标题生成模型",
+      titleDesc: "首轮对话后自动总结话题标题",
+      compressionTitle: "上下文压缩模型",
+      compressionDesc: "对话较长时压缩历史消息摘要",
+      translationTitle: "翻译模型",
+      translationDesc: "消息一键翻译使用的模型",
+      resetAll: "全部重置",
+      clearOption: "自动（不指定）",
+      loadFailed: "加载默认模型配置失败",
+      saveFailed: "保存默认模型失败",
+    },
+    accountScreen: {
+      passwordSection: "修改密码",
+      currentPassword: "当前密码",
+      newPassword: "新密码",
+      confirmPassword: "确认新密码",
+      passwordHint: "至少 8 位字符，修改后其他设备会话将退出登录",
+      passwordMismatch: "两次输入的新密码不一致",
+      passwordRequired: "请填写当前密码与新密码",
+      updatePassword: "更新密码",
+      passwordUpdated: "密码已更新",
+      passwordUpdateFailed: "修改密码失败",
+      showPassword: "显示密码",
+      hidePassword: "隐藏密码",
+      twoFactorSection: "两步验证（2FA）",
+      twoFactorDesc: "登录时除密码外还需输入验证器应用生成的 6 位动态码",
+      statusOn: "已开启",
+      statusOff: "未开启",
+      enableAction: "开启两步验证",
+      disableAction: "关闭两步验证",
+      regenerateAction: "重新生成恢复码",
+      scanStepTitle: "1. 扫描二维码或复制密钥",
+      scanStepDesc: "使用任意支持 TOTP 的验证器应用扫描下方二维码，或手动添加密钥。",
+      copySecret: "复制密钥",
+      secretCopied: "已复制密钥",
+      verifyStepTitle: "2. 输入 6 位验证码",
+      verifyCodePlaceholder: "000000",
+      verifyAndEnable: "验证并开启",
+      twoFactorEnabledNotice: "两步验证已开启",
+      twoFactorDisabledNotice: "两步验证已关闭",
+      otherSessionsNotRevoked:
+        "两步验证已开启，但退出其他设备会话失败，请稍后手动检查。",
+      backupCodesTitle: "保存你的恢复码",
+      backupCodesDesc:
+        "恢复码仅显示一次，每个仅可使用一次。请妥善保存后再离开此页。",
+      copyAllCodes: "复制全部恢复码",
+      codesCopied: "已复制全部恢复码",
+      savedCodesDone: "我已保存",
+      leaveCodesTitle: "确认已保存恢复码？",
+      leaveCodesMessage: "离开此页后将无法再次查看这些恢复码，确定离开吗？",
+      disableConfirmTitle: "关闭两步验证",
+      disableConfirmDesc: "输入当前密码确认关闭两步验证。",
+      regenerateConfirmTitle: "重新生成恢复码",
+      regenerateConfirmDesc: "输入当前密码生成 10 组新恢复码，旧恢复码将立即失效。",
+      twoFactorFailed: "两步验证操作失败，请重试",
+    },
+    sharesScreen: {
+      empty: "暂无分享链接",
+      loadFailed: "加载分享列表失败",
+      meta: (count: number, created: string, expiry: string) =>
+        `${count} 条消息 · 创建于 ${created} · ${expiry}`,
+      expiresAt: (date: string) => `过期于 ${date}`,
+      neverExpires: "永不过期",
+      visibilityPublic: "公开链接",
+      visibilityInstance: "仅站内用户",
+      makePublic: "设为公开",
+      makeInstance: "设为仅站内",
+      copyLink: "复制链接",
+      linkCopied: "已复制分享链接",
+      share: "分享",
+      revoke: "撤销",
+      revokeTitle: "撤销分享链接",
+      revokeMessage: (title: string) =>
+        `确定撤销「${title}」的分享链接吗？撤销后链接立即失效且无法恢复。`,
+      updateFailed: "更新可见范围失败",
+      revokeFailed: "撤销分享失败",
+    },
+    aboutScreen: {
+      tagline: "自托管多模型 AI 对话客户端",
+      versionSection: "版本信息",
+      clientVersion: "客户端版本",
+      serverVersion: "服务端版本",
+      loadingVersion: "获取中…",
+      unknownVersion: "未知",
+      copyVersion: "复制版本信息",
+      updateSection: "软件更新",
+      checkUpdates: "检查更新",
+      checkingUpdates: "正在检查更新…",
+      upToDate: (v: string) => `当前已是最新版本 (v${v})`,
+      updateAvailable: (v: string) => `发现新版本 v${v}`,
+      downloadUpdate: "前往下载",
+      updateCheckFailed: "无法连接 GitHub Releases，请手动打开发布页查看。",
+      openReleases: "打开发布页",
+      linksSection: "项目链接",
+      githubRepo: "GitHub 仓库",
+      releasesLink: "发布日志",
+      issuesLink: "反馈问题",
+      licenseFooter: "MIT License · Copyright © 2026 jason-zzx",
+    },
+  },
+  assistants: {
+    allTitle: "全部助手",
+    topicCount: (n: number) => `${n} 个话题`,
+    createTitle: "新建助手",
+    editTitle: "编辑助手",
+    avatarLabel: "头像图标",
+    chooseEmoji: "选择图标",
+    emojiSheetTitle: "选择助手图标",
+    emojiInputPlaceholder: "或直接输入任意 Emoji",
+    nameLabel: "名称",
+    namePlaceholder: "例如：代码助手",
+    nameRequired: "请输入助手名称",
+    promptLabel: "系统提示词（可选）",
+    promptPlaceholder: "描述助手的角色、语气或回复要求…",
+    defaultModelLabel: "默认模型",
+    staleModelHint: "当前绑定的模型已不可用，可重新选择或清除。",
+    advancedSection: "高级参数",
+    advancedConfigured: "已自定义",
+    temperatureLabel: "Temperature (0 – 2)",
+    temperatureInvalid: "请输入 0 到 2 之间的数值",
+    topPLabel: "Top-P (0 – 1)",
+    topPInvalid: "请输入 0 到 1 之间的数值",
+    contextLimitLabel: "上下文消息条数",
+    contextLimitPlaceholder: "留空为不限制，0 为不带历史",
+    contextLimitInvalid: "请输入大于或等于 0 的整数",
+    saveFailed: "保存助手失败",
+    discardTitle: "放弃未保存的更改？",
+    discardMessage: "当前表单有未保存的修改，确定放弃并返回吗？",
+    emojiCategories: {
+      general: "常用",
+      tech: "开发与效率",
+      creative: "创作与学习",
+      life: "自然与符号",
+    },
+  },
+  memory: {
+    title: "记忆管理",
+    usageLabel: (pct: string) => `已使用 ${pct}% 容量`,
+    fullWarning: "记忆容量已满，请先删减或精简已有记忆。",
+    empty: "该助手还没有保存任何记忆",
+    loadFailed: "加载记忆失败",
+    editTitle: "编辑记忆",
+    contentPlaceholder: "输入记忆内容…",
+    sourceLabel: "来源消息",
+    sourceChecking: "正在核验来源…",
+    sourceUnavailable: "来源消息已不可用",
+    roleUser: "用户",
+    roleAssistant: "助手",
+    deleteTitle: "删除记忆",
+    deleteMessage: "确定删除这条记忆吗？此操作无法撤销。",
+    deletedToast: "已删除记忆",
+    saveFailed: "更新记忆失败",
+    deleteFailed: "删除记忆失败",
+  },
+  knowledge: {
+    title: "知识库",
+    upload: "上传文档",
+    uploading: "正在上传文档…",
+    uploadingProgress: (pct: number) => `正在上传 ${pct}%…`,
+    extracting: "正在提取文本…",
+    empty: "还没有上传知识库文档",
+    loadFailed: "加载知识库失败",
+    viewOriginal: "查看原文",
+    coverageBlankPages: "部分覆盖：部分页面未提取到文本。",
+    coverageMissingSections: "部分覆盖：部分章节无法读取或定位。",
+    deleteTitle: "删除文档",
+    deleteMessage: (name: string) => `确定从知识库删除「${name}」吗？`,
+    uploadFailed: "上传知识库文档失败",
+    deleteFailed: "删除文档失败",
+    cancelUploadTitle: "取消正在进行的上传？",
+    cancelUploadMessage: "文档正在上传，离开此页将取消上传。",
+  },
+  errors: {
+    validationFailed: "输入内容格式无效，请检查后重试。",
+    modelNotAvailable: "所选模型当前不可用，请重新选择。",
+    assistantNameTaken: "已存在同名助手，请换一个名称。",
+    assistantNotFound: "助手不存在或已被删除。",
+    assistantLastOne: "至少需要保留一个助手。",
+    importInvalidFile: "不是有效的对话导出 ZIP 文件。",
+    importFileUnsupported: (name: string) => `附件「${name}」格式不受支持。`,
+    importFileTooLarge: (name: string, limit: string) =>
+      `附件「${name}」超过大小限制（最大 ${limit}）。`,
+    fileTooLarge: (limit: string) => `文件超过大小限制（最大 ${limit}）。`,
+    fileUnsupportedType: "暂不支持此文件类型。",
+    fileQuotaExceeded: "存储空间配额已满，请先清理旧文件。",
+    fileUploadFailed: "文件上传失败，请重试。",
+    knowledgeNotFound: "文档不存在或已被移除。",
+    knowledgeUnsupported: "仅支持文档与纯文本文件，不支持图片或音视频。",
+    knowledgeFailed: "文档解析失败，文件可能已损坏。",
+    knowledgeTooLong: "提取出的文本超出知识库单文件长度上限。",
+    knowledgeEmpty: "未能从该文档中提取到可用文本。",
+    memoryNotFound: "该记忆不存在或已被删除。",
+    memoryConflict: "该记忆已被更新，请关闭弹窗后重试。",
+    memoryDuplicate: "已存在相同内容的记忆。",
+    memoryFull: "记忆容量已满，请精简后再保存。",
+    shareNotFound: "分享记录不存在或已过期。",
+    invalidPassword: "当前密码不正确。",
+    passwordTooShort: "新密码至少需要 8 位字符。",
+    passwordTooLong: "密码长度不能超过 128 位。",
+    invalidCode: "验证码无效，请核对后重试。",
+    totpAlreadyEnabled: "两步验证已开启。",
+    rateLimited: "操作过于频繁，请稍后再试。",
   },
 } as const;
 
@@ -144,13 +430,21 @@ const en = {
   common: {
     cancel: "Cancel",
     save: "Save",
+    saving: "Saving…",
     delete: "Delete",
+    confirm: "Confirm",
+    discard: "Discard",
+    leave: "Leave",
+    stay: "Stay",
     retry: "Retry",
     back: "Back",
     close: "Close",
     edit: "Edit",
+    copied: "Copied",
     reset: "Reset",
+    open: "Open",
     version: (v: string) => `Version v${v}`,
+    auto: "Automatic",
   },
   attachment: {
     title: "Add attachment",
@@ -188,6 +482,8 @@ const en = {
       version
         ? `This server is running v${version} and does not support the new mobile API. Update the server before connecting.`
         : "This server is too old and does not support the new mobile API. Update the server before connecting.",
+    demoUnsupportedTitle: "Demo site not supported",
+    demoUnsupportedBody: "This is a demo site. Please open it in your browser.",
     currentBadge: "Current",
     deleteTitle: "Delete server",
     deleteMessage: (name: string) =>
@@ -200,6 +496,8 @@ const en = {
     favorites: "Favorites",
     recentTopics: "Recent topics",
     newTopic: "New chat",
+    newAssistant: "New assistant",
+    allAssistants: "All assistants",
     awaitingApproval: "Approval",
     generating: "Generating",
     draft: "Draft",
@@ -216,6 +514,12 @@ const en = {
     deleteTopicTitle: "Delete topic",
     deleteTopicMessage: (title: string) =>
       `Delete "${title}"? This action cannot be undone.`,
+    editAssistant: "Edit assistant",
+    manageMemory: "Memories",
+    manageKnowledge: "Knowledge base",
+    importConversation: "Import conversation (.zip)",
+    importingBanner: "Importing conversation…",
+    importSuccessToast: "Conversation imported",
     deleteAssistant: "Delete assistant",
     deleteAssistantLastHint: "Keep at least one assistant",
     deleteAssistantTitle: "Delete assistant",
@@ -227,7 +531,6 @@ const en = {
     roleSuperAdmin: "Super admin",
     roleAdmin: "Admin",
     roleUser: "Member",
-    roleGuest: "Guest",
     signOut: "Sign out",
     signOutFailed: "Sign out failed. Please try again.",
     themeTitle: "Appearance",
@@ -235,9 +538,6 @@ const en = {
     themeDark: "Dark",
     themeSystem: "System",
     settingsTitle: "Settings",
-    demoUsageTitle: "Demo daily remaining",
-    demoUsageLine: (m: number, s: number, u: number) =>
-      `Models ${m} · Search ${s} · Uploads ${u}`,
   },
   search: {
     placeholder: "Search topics or messages…",
@@ -281,20 +581,314 @@ const en = {
     decreaseCount: "Decrease count",
     increaseCount: "Increase count",
     customSizePlaceholder: "1024x768",
+    searchModels: "Search models or providers…",
+    noModelsAvailable: "No models available. Add a provider in Settings first.",
+    noModelsMatch: "No matching models",
+    sharedConfig: (name: string) => `${name} (Shared)`,
+  },
+  settings: {
+    title: "Settings",
+    groupPreferences: "Preferences",
+    groupCapabilities: "Models & capabilities",
+    groupDataAccount: "Data & account",
+    groupAbout: "About",
+    general: "General",
+    models: "Default models",
+    providers: "Providers",
+    search: "Search",
+    extensions: "Skills & MCP",
+    files: "Files",
+    shares: "My shares",
+    account: "Account",
+    users: "Users",
+    about: "About",
+    presets: {
+      default: "Default",
+      paper: "Paper",
+      graphite: "Graphite",
+      ocean: "Ocean",
+      forest: "Forest",
+      rose: "Rose",
+      violet: "Violet",
+      teal: "Teal",
+    } as Record<string, string>,
+    generalScreen: {
+      appearanceSection: "Appearance",
+      themeSection: "Color theme",
+      dynamicBadge: "Dynamic",
+      chatSizeSection: "Chat font size",
+      sizeSmall: "Small",
+      sizeLarge: "Large",
+      sizePreviewTitle: "Message size preview",
+      sizePreviewText:
+        "This sample message previews how chat text and line spacing appear at this size.",
+      languageSection: "Language",
+      deviceSection: "This device",
+      notificationsTitle: "Reply & approval notifications",
+      notificationsDesc:
+        "Notify when replies finish or tool approvals need attention in the background",
+      notificationsDeniedHint:
+        "Notifications are turned off in Android settings. Enable them to receive alerts.",
+      openNotificationSettings: "Notification settings",
+      clearCacheTitle: "Clear web cache",
+      clearCacheDesc: "Clears cached web assets without signing you out",
+      clearCacheDone: "Web cache cleared",
+      themeUpdateFailed: "Failed to save appearance preference",
+    },
+    modelsScreen: {
+      description:
+        "Choose default models for each task. Unset slots fall back automatically.",
+      chatTitle: "Default chat model",
+      chatDesc: "Default model for new chats and new assistants",
+      titleTitle: "Title generation model",
+      titleDesc: "Generates topic titles after the first turn",
+      compressionTitle: "Context compression model",
+      compressionDesc: "Summarizes older turns in long conversations",
+      translationTitle: "Translation model",
+      translationDesc: "Used for on-demand message translation",
+      resetAll: "Reset all",
+      clearOption: "Automatic",
+      loadFailed: "Failed to load default models",
+      saveFailed: "Failed to save default model",
+    },
+    accountScreen: {
+      passwordSection: "Change password",
+      currentPassword: "Current password",
+      newPassword: "New password",
+      confirmPassword: "Confirm new password",
+      passwordHint: "At least 8 characters. Signs out other devices.",
+      passwordMismatch: "New passwords do not match",
+      passwordRequired: "Enter current and new password",
+      updatePassword: "Update password",
+      passwordUpdated: "Password updated",
+      passwordUpdateFailed: "Failed to update password",
+      showPassword: "Show password",
+      hidePassword: "Hide password",
+      twoFactorSection: "Two-factor authentication",
+      twoFactorDesc: "Require a 6-digit authenticator code when signing in",
+      statusOn: "Enabled",
+      statusOff: "Off",
+      enableAction: "Enable 2FA",
+      disableAction: "Disable 2FA",
+      regenerateAction: "Regenerate backup codes",
+      scanStepTitle: "1. Scan QR code or copy secret",
+      scanStepDesc:
+        "Scan this QR code with any TOTP authenticator app, or enter the key manually.",
+      copySecret: "Copy key",
+      secretCopied: "Key copied",
+      verifyStepTitle: "2. Enter 6-digit code",
+      verifyCodePlaceholder: "000000",
+      verifyAndEnable: "Verify & enable",
+      twoFactorEnabledNotice: "Two-factor authentication enabled",
+      twoFactorDisabledNotice: "Two-factor authentication disabled",
+      otherSessionsNotRevoked:
+        "2FA is enabled, but signing out other sessions failed.",
+      backupCodesTitle: "Save your backup codes",
+      backupCodesDesc:
+        "These codes are shown once and each works once. Store them safely before leaving.",
+      copyAllCodes: "Copy all codes",
+      codesCopied: "Backup codes copied",
+      savedCodesDone: "I have saved them",
+      leaveCodesTitle: "Leave without saving codes?",
+      leaveCodesMessage:
+        "You will not be able to view these backup codes again after leaving.",
+      disableConfirmTitle: "Disable 2FA",
+      disableConfirmDesc:
+        "Enter your current password to disable two-factor authentication.",
+      regenerateConfirmTitle: "Regenerate backup codes",
+      regenerateConfirmDesc:
+        "Enter your current password to create 10 new codes. Previous codes stop working immediately.",
+      twoFactorFailed: "Two-factor action failed. Please try again.",
+    },
+    sharesScreen: {
+      empty: "No shared links yet",
+      loadFailed: "Failed to load shares",
+      meta: (count: number, created: string, expiry: string) =>
+        `${count} message(s) · created ${created} · ${expiry}`,
+      expiresAt: (date: string) => `expires ${date}`,
+      neverExpires: "never expires",
+      visibilityPublic: "Public link",
+      visibilityInstance: "Instance users only",
+      makePublic: "Make public",
+      makeInstance: "Instance only",
+      copyLink: "Copy link",
+      linkCopied: "Link copied",
+      share: "Share",
+      revoke: "Revoke",
+      revokeTitle: "Revoke share link",
+      revokeMessage: (title: string) =>
+        `Revoke "${title}"? The link stops working immediately and cannot be undone.`,
+      updateFailed: "Failed to update visibility",
+      revokeFailed: "Failed to revoke share",
+    },
+    aboutScreen: {
+      tagline: "Self-hosted multi-model AI chat client",
+      versionSection: "Version",
+      clientVersion: "Client version",
+      serverVersion: "Server version",
+      loadingVersion: "Loading…",
+      unknownVersion: "Unknown",
+      copyVersion: "Copy version",
+      updateSection: "Updates",
+      checkUpdates: "Check for updates",
+      checkingUpdates: "Checking for updates…",
+      upToDate: (v: string) => `You are up to date (v${v})`,
+      updateAvailable: (v: string) => `Version v${v} is available`,
+      downloadUpdate: "Download",
+      updateCheckFailed:
+        "Could not reach GitHub Releases. Open the releases page in your browser.",
+      openReleases: "Open releases",
+      linksSection: "Project links",
+      githubRepo: "GitHub repository",
+      releasesLink: "Releases & changelog",
+      issuesLink: "Report an issue",
+      licenseFooter: "MIT License · Copyright © 2026 jason-zzx",
+    },
+  },
+  assistants: {
+    allTitle: "All assistants",
+    topicCount: (n: number) => `${n} topic(s)`,
+    createTitle: "New assistant",
+    editTitle: "Edit assistant",
+    avatarLabel: "Icon",
+    chooseEmoji: "Choose icon",
+    emojiSheetTitle: "Choose assistant icon",
+    emojiInputPlaceholder: "Or enter any emoji",
+    nameLabel: "Name",
+    namePlaceholder: "e.g. Coding assistant",
+    nameRequired: "Enter an assistant name",
+    promptLabel: "System prompt (optional)",
+    promptPlaceholder: "Describe the assistant's role, tone, or rules…",
+    defaultModelLabel: "Default model",
+    staleModelHint:
+      "The previously selected model is no longer available. Choose another or clear it.",
+    advancedSection: "Advanced parameters",
+    advancedConfigured: "Customized",
+    temperatureLabel: "Temperature (0 – 2)",
+    temperatureInvalid: "Enter a number between 0 and 2",
+    topPLabel: "Top-P (0 – 1)",
+    topPInvalid: "Enter a number between 0 and 1",
+    contextLimitLabel: "Context message limit",
+    contextLimitPlaceholder: "Blank for unlimited, 0 for no history",
+    contextLimitInvalid: "Enter an integer greater than or equal to 0",
+    saveFailed: "Failed to save assistant",
+    discardTitle: "Discard unsaved changes?",
+    discardMessage: "You have unsaved changes. Discard them and go back?",
+    emojiCategories: {
+      general: "Popular",
+      tech: "Coding & work",
+      creative: "Writing & study",
+      life: "Nature & symbols",
+    },
+  },
+  memory: {
+    title: "Memories",
+    usageLabel: (pct: string) => `${pct}% of memory used`,
+    fullWarning: "Memory is full. Remove or shorten entries to add more.",
+    empty: "No memories saved for this assistant yet",
+    loadFailed: "Failed to load memories",
+    editTitle: "Edit memory",
+    contentPlaceholder: "Memory content…",
+    sourceLabel: "Source message",
+    sourceChecking: "Checking source…",
+    sourceUnavailable: "Source no longer available",
+    roleUser: "User",
+    roleAssistant: "Assistant",
+    deleteTitle: "Delete memory",
+    deleteMessage: "Delete this memory? This action cannot be undone.",
+    deletedToast: "Memory deleted",
+    saveFailed: "Failed to update memory",
+    deleteFailed: "Failed to delete memory",
+  },
+  knowledge: {
+    title: "Knowledge base",
+    upload: "Upload",
+    uploading: "Uploading…",
+    uploadingProgress: (pct: number) => `Uploading ${pct}%…`,
+    extracting: "Extracting text…",
+    empty: "No documents uploaded yet",
+    loadFailed: "Failed to load knowledge base",
+    viewOriginal: "Open original",
+    coverageBlankPages:
+      "Partial coverage: some pages have no extractable text.",
+    coverageMissingSections:
+      "Partial coverage: some sections could not be read or located.",
+    deleteTitle: "Delete document",
+    deleteMessage: (name: string) =>
+      `Remove "${name}" from this assistant's knowledge base?`,
+    uploadFailed: "Failed to upload document",
+    deleteFailed: "Failed to delete document",
+    cancelUploadTitle: "Cancel upload?",
+    cancelUploadMessage:
+      "A document is still uploading. Leaving will cancel it.",
+  },
+  errors: {
+    validationFailed: "Invalid input. Please check and try again.",
+    modelNotAvailable: "The selected model is not available.",
+    assistantNameTaken: "An assistant with this name already exists.",
+    assistantNotFound: "Assistant not found.",
+    assistantLastOne: "Cannot delete your only assistant.",
+    importInvalidFile: "Not a valid conversation export ZIP file.",
+    importFileUnsupported: (name: string) =>
+      `Attachment "${name}" is not a supported format.`,
+    importFileTooLarge: (name: string, limit: string) =>
+      `Attachment "${name}" exceeds the size limit (max ${limit}).`,
+    fileTooLarge: (limit: string) => `File exceeds the size limit (max ${limit}).`,
+    fileUnsupportedType: "This file type is not supported.",
+    fileQuotaExceeded: "Storage quota exceeded. Delete unused files first.",
+    fileUploadFailed: "File upload failed. Please try again.",
+    knowledgeNotFound: "Document not found.",
+    knowledgeUnsupported:
+      "Only document and text files are supported, not images, audio, or video.",
+    knowledgeFailed: "Could not read this document. The file may be corrupted.",
+    knowledgeTooLong: "Extracted text exceeds the knowledge document limit.",
+    knowledgeEmpty: "No extractable text was found in this document.",
+    memoryNotFound: "Memory not found.",
+    memoryConflict: "This memory changed elsewhere. Close and reopen to retry.",
+    memoryDuplicate: "An identical memory already exists.",
+    memoryFull: "Memory is full. Shorten or remove entries first.",
+    shareNotFound: "Share not found or expired.",
+    invalidPassword: "Current password is incorrect.",
+    passwordTooShort: "New password must be at least 8 characters.",
+    passwordTooLong: "Password must be at most 128 characters.",
+    invalidCode: "Invalid verification code.",
+    totpAlreadyEnabled: "Two-factor authentication is already enabled.",
+    rateLimited: "Too many attempts. Please wait and try again.",
   },
 } as const;
 
-export function getLocaleKind(): "zh" | "en" {
+export type AppMessages = typeof zhCN | typeof en;
+
+function systemLocale(): AppLocale {
   return Intl.DateTimeFormat()
     .resolvedOptions()
     .locale.toLowerCase()
     .startsWith("zh")
-    ? "zh"
+    ? "zh-CN"
     : "en";
 }
 
-export function getMessages() {
-  return getLocaleKind() === "zh" ? zhCN : en;
+// Module-level active override kept in lockstep with PikaLocaleProvider so
+// non-React callers (`getMessages()`, `resolveEmbedTitle()`) never lag behind.
+let currentLocaleOverride: AppLocale | null = parseAppLocale(
+  PikaWebViewModule.getLocale(),
+);
+
+export function getStoredLocale(): AppLocale | null {
+  return currentLocaleOverride;
+}
+
+/** Android Hermes Intl requires the explicit Hans script subtag; plain `zh-CN` falls back to system locale. */
+export function intlLocale(locale: AppLocale): string {
+  return locale === "zh-CN" ? "zh-Hans-CN" : "en";
+}
+
+function activeLocale(): AppLocale {
+  return currentLocaleOverride ?? systemLocale();
+}
+
+export function getMessages(): AppMessages {
+  return activeLocale() === "zh-CN" ? zhCN : en;
 }
 
 export function resolveEmbedTitle(href: string): string {
@@ -306,4 +900,38 @@ export function resolveEmbedTitle(href: string): string {
     }
   }
   return m.defaultTitle;
+}
+
+type LocaleContextValue = {
+  locale: AppLocale;
+  setAppLocale: (next: AppLocale) => Promise<void>;
+};
+
+const LocaleContext = createContext<LocaleContextValue | null>(null);
+
+export function PikaLocaleProvider({ children }: { children: ReactNode }) {
+  const [locale, setLocale] = useState(activeLocale);
+
+  const setAppLocale = useCallback(async (next: AppLocale) => {
+    currentLocaleOverride = next;
+    setLocale(next);
+    await PikaWebViewModule.setLocale(next);
+  }, []);
+
+  const value = useMemo(() => ({ locale, setAppLocale }), [locale, setAppLocale]);
+
+  return createElement(LocaleContext.Provider, { value }, children);
+}
+
+export function useLocale(): LocaleContextValue {
+  const ctx = useContext(LocaleContext);
+  if (!ctx) {
+    throw new Error("useLocale must be used within PikaLocaleProvider");
+  }
+  return ctx;
+}
+
+export function useMessages(): AppMessages {
+  const { locale } = useLocale();
+  return locale === "zh-CN" ? zhCN : en;
 }

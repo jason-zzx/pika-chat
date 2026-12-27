@@ -20,7 +20,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { COMPOSE_ICONS } from "../../components/Icons";
-import { getMessages } from "../../i18n";
+import { useMessages } from "../../i18n";
 import { validateFreeformSize } from "../../lib/image-validation";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 import { BottomSheet } from "./sheet-layout";
@@ -80,7 +80,7 @@ export function ImageParamsSheet({
   onResolve,
 }: ImageParamsSheetProps) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
 
   const [draft, setDraft] = useState<MobileImageParamsResult>({});
   const [dirty, setDirty] = useState(false);

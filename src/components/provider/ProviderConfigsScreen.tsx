@@ -153,7 +153,7 @@ export default function ProviderConfigsScreen({
                   <p className="px-2 text-xs font-medium text-muted-foreground">
                     {t("yourProvidersTitle")}
                   </p>
-                  <ul className="flex flex-col gap-0.5">
+                  <ul data-slot="provider-list" className="flex flex-col gap-0.5">
                     {own.map((config) => (
                       <li key={config.id}>
                         <ProviderListItem
@@ -173,7 +173,7 @@ export default function ProviderConfigsScreen({
                   <p className="px-2 text-xs font-medium text-muted-foreground">
                     {t("sharedTitle")}
                   </p>
-                  <ul className="flex flex-col gap-0.5">
+                  <ul data-slot="provider-list" className="flex flex-col gap-0.5">
                     {shared.map((config) => (
                       <li key={config.id}>
                         <ProviderListItem
@@ -200,6 +200,7 @@ export default function ProviderConfigsScreen({
           {selectedConfigId ? (
             <button
               type="button"
+              data-slot="provider-mobile-back"
               onClick={appNav.goBack}
               className="mb-4 inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground md:hidden"
             >
@@ -268,6 +269,7 @@ function ProviderListItem({
   return (
     <button
       type="button"
+      data-slot="provider-list-item"
       aria-current={active ? "true" : undefined}
       onClick={onSelect}
       className={cn(

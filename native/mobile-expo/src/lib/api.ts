@@ -3,6 +3,7 @@ import type { ThemeMode } from "./storage";
 
 export const MIN_MOBILE_API_VERSION = 1;
 export const CONNECT_TIMEOUT_MS = 5_000;
+const MUTATION_TIMEOUT_MS = 30_000;
 export const MOBILE_EMBED_COOKIE =
   "pika_embed=mobile; Path=/; Max-Age=31536000; SameSite=Lax";
 
@@ -10,23 +11,35 @@ export type ServerHealth = {
   ok: boolean;
   version?: string;
   mobileApi?: number;
+  demo?: boolean;
 };
 
 export type SessionUser = {
   id: string;
   name: string;
   role: "super_admin" | "admin" | "user";
-  isGuest: boolean;
+  twoFactorEnabled: boolean;
 };
 
 export type AssistantSummary = {
   id: string;
   name: string;
   icon: string;
-  topicCount: number;
+  systemPrompt: string | null;
+  defaultProviderConfigId: string | null;
+  defaultModelId: string | null;
+  temperature: number | null;
+  topP: number | null;
+  contextMessageLimit: number | null;
   memoryEnabled: boolean;
   knowledgeEnabled: boolean;
+  topicCount: number;
 };
+
+export type AssistantPayload = Omit<
+  AssistantSummary,
+  "id" | "memoryEnabled" | "knowledgeEnabled" | "topicCount"
+>;
 
 export type TopicSummary = {
   id: string;
@@ -60,12 +73,147 @@ export type SearchMessageHit = {
   createdAt: string;
 };
 
+export type AvailableModel = {
+  configId: string;
+  configName: string;
+  modelId: string;
+  provenance: "own" | "shared";
+  contextTokens: number;
+  inputModalities: string[];
+  outputModalities: string[];
+  reasoning: boolean;
+  vendorKey: string | null;
+};
+
+export type ModelPair = {
+  providerConfigId: string;
+  modelId: string;
+};
+
+export type ModelPreferencePurpose =
+  | "chat"
+  | "title"
+  | "compression"
+  | "translation";
+
+export type ModelPreferences = Partial<
+  Record<ModelPreferencePurpose, ModelPair | null>
+>;
+
+export type ShareVisibility = "public" | "instance";
+
+export type ShareSummary = {
+  id: string;
+  title: string;
+  messageCount: number;
+  createdAt: string;
+  expiresAt: string | null;
+  visibility: ShareVisibility;
+};
+
+export type MemorySource = {
+  messageId: string;
+  groupId: string;
+  topicId: string;
+  title: string;
+  role: "user" | "assistant";
+  createdAt: string;
+};
+
+export type MemoryEntry = {
+  id: string;
+  version: number;
+  content: string;
+  source: MemorySource | null;
+};
+
+export type FileLimits = {
+  maxFileBytes: number;
+  directUpload: boolean;
+};
+
+export type UploadedFile = { id: string };
+
+export type PresignedUpload = {
+  fileId: string;
+  post: {
+    url: string;
+    fields: Record<string, string>;
+  };
+};
+
+export type KnowledgeCoverage = "text" | "blankPages" | "missingSections";
+
+export type KnowledgeDocument = {
+  id: string;
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  coverage: KnowledgeCoverage;
+};
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly messageKey: string | null;
+  readonly params?: Record<string, string | number>;
+
+  constructor(input: {
+    status: number;
+    message: string;
+    code?: string | null;
+    messageKey?: string | null;
+    params?: Record<string, string | number>;
+  }) {
+    super(input.message);
+    this.name = "ApiError";
+    this.status = input.status;
+    this.code = input.code ?? null;
+    this.messageKey = input.messageKey ?? null;
+    this.params = input.params;
+  }
+}
+
+type ApiErrorBody = {
+  code?: string;
+  error?: {
+    code?: string;
+    messageKey?: string;
+    params?: Record<string, string | number>;
+  };
+} | null;
+
+/** Reads Pika's `{ error: { code, messageKey, params } }` and Better Auth's `{ code, message }`. */
+export function parseApiErrorBody(
+  status: number,
+  bodyText: string,
+  pathLabel: string,
+): ApiError {
+  let body: ApiErrorBody = null;
+  try {
+    body = JSON.parse(bodyText) as ApiErrorBody;
+  } catch {
+    // Empty or non-JSON body, for example from a reverse proxy.
+  }
+  return new ApiError({
+    status,
+    code: body?.error?.code ?? body?.code,
+    messageKey: body?.error?.messageKey,
+    params: body?.error?.params,
+    message: `${pathLabel}: HTTP ${status}`,
+  });
+}
+
 let unauthorizedHandler: ((origin: string) => void) | null = null;
 
 export function setUnauthorizedHandler(
   handler: ((origin: string) => void) | null,
 ): void {
   unauthorizedHandler = handler;
+}
+
+export function notifyUnauthorized(origin: string): void {
+  unauthorizedHandler?.(origin);
 }
 
 /**
@@ -84,11 +232,7 @@ export async function ensureMobileEmbedCookie(origin: string): Promise<void> {
   await PikaWebView.setCookies(origin, [MOBILE_EMBED_COOKIE]);
 }
 
-function httpError(status: number, message: string): Error {
-  return Object.assign(new Error(message), { status });
-}
-
-function withTimeout(
+export function withTimeout(
   timeoutMs: number | undefined,
   externalSignal?: AbortSignal,
 ): { signal: AbortSignal | undefined; cleanup: () => void } {
@@ -116,7 +260,10 @@ export async function checkServerHealth(
       signal,
     });
     if (!response.ok) {
-      throw httpError(response.status, `/api/health: HTTP ${response.status}`);
+      throw new ApiError({
+        status: response.status,
+        message: `/api/health: HTTP ${response.status}`,
+      });
     }
     const data = (await response.json()) as Partial<ServerHealth>;
     return {
@@ -124,6 +271,7 @@ export async function checkServerHealth(
       version: typeof data.version === "string" ? data.version : undefined,
       mobileApi:
         typeof data.mobileApi === "number" ? data.mobileApi : undefined,
+      demo: data.demo === true,
     };
   } finally {
     cleanup();
@@ -150,6 +298,8 @@ export async function apiFetch<T>(
     body?: unknown;
     signal?: AbortSignal;
     timeoutMs?: number;
+    /** Skip global 401 sign-out handler (e.g. Better Auth 2FA verify-totp returns 401 INVALID_CODE). */
+    ignoreUnauthorized?: boolean;
   },
 ): Promise<T> {
   const cookie = await PikaWebView.getCookie(origin);
@@ -179,12 +329,12 @@ export async function apiFetch<T>(
       }
     }
 
-    if (response.status === 401) {
-      unauthorizedHandler?.(origin);
-      throw httpError(401, `${path}: unauthorized`);
-    }
     if (!response.ok) {
-      throw httpError(response.status, `${path}: HTTP ${response.status}`);
+      const bodyText = await response.text().catch(() => "");
+      if (response.status === 401 && !init?.ignoreUnauthorized) {
+        notifyUnauthorized(origin);
+      }
+      throw parseApiErrorBody(response.status, bodyText, path);
     }
     if (response.status === 204) {
       return undefined as T;
@@ -206,8 +356,8 @@ export async function getSession(
       email?: string | null;
       name?: string | null;
       role?: string | null;
-      isAnonymous?: boolean;
       banned?: boolean;
+      twoFactorEnabled?: boolean;
     };
   } | null>(origin, "/api/auth/get-session", {
     timeoutMs: options?.timeoutMs,
@@ -226,7 +376,7 @@ export async function getSession(
     id: u.id,
     name: displayName,
     role,
-    isGuest: u.isAnonymous === true,
+    twoFactorEnabled: u.twoFactorEnabled === true,
   };
 }
 
@@ -256,10 +406,159 @@ export async function updateAccountPreferences(
   });
 }
 
+export async function listAvailableModels(
+  origin: string,
+): Promise<AvailableModel[]> {
+  return apiFetch(origin, "/api/models");
+}
+
+export async function getModelPreferences(
+  origin: string,
+): Promise<ModelPreferences> {
+  return apiFetch(origin, "/api/account/model-preferences");
+}
+
+export async function updateModelPreferences(
+  origin: string,
+  prefs: ModelPreferences,
+): Promise<ModelPreferences> {
+  return apiFetch(origin, "/api/account/model-preferences", {
+    method: "PATCH",
+    body: prefs,
+  });
+}
+
+export async function changePassword(
+  origin: string,
+  input: { currentPassword: string; newPassword: string },
+): Promise<void> {
+  await apiFetch<unknown>(origin, "/api/auth/change-password", {
+    method: "POST",
+    body: {
+      currentPassword: input.currentPassword,
+      newPassword: input.newPassword,
+      revokeOtherSessions: true,
+    },
+  });
+}
+
+export async function enableTwoFactor(
+  origin: string,
+  password: string,
+): Promise<{ totpURI: string; backupCodes: string[] }> {
+  return apiFetch(origin, "/api/auth/two-factor/enable", {
+    method: "POST",
+    body: { password },
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function generateTwoFactorQrCode(
+  origin: string,
+  uri: string,
+): Promise<{ dataUrl: string }> {
+  return apiFetch(origin, "/api/account/2fa/qrcode", {
+    method: "POST",
+    body: { uri },
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function verifyTwoFactorTotp(
+  origin: string,
+  code: string,
+): Promise<void> {
+  await apiFetch<unknown>(origin, "/api/auth/two-factor/verify-totp", {
+    method: "POST",
+    body: { code },
+    ignoreUnauthorized: true,
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function revokeOtherSessions(origin: string): Promise<void> {
+  await apiFetch<unknown>(origin, "/api/auth/revoke-other-sessions", {
+    method: "POST",
+    body: {},
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function regenerateBackupCodes(
+  origin: string,
+  password: string,
+): Promise<{ backupCodes: string[] }> {
+  return apiFetch(origin, "/api/auth/two-factor/generate-backup-codes", {
+    method: "POST",
+    body: { password },
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function disableTwoFactor(
+  origin: string,
+  password: string,
+): Promise<void> {
+  await apiFetch<unknown>(origin, "/api/auth/two-factor/disable", {
+    method: "POST",
+    body: { password },
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function listShares(
+  origin: string,
+): Promise<{ shares: ShareSummary[] }> {
+  return apiFetch(origin, "/api/shares");
+}
+
+export async function updateShareVisibility(
+  origin: string,
+  shareId: string,
+  visibility: ShareVisibility,
+): Promise<{ share: ShareSummary }> {
+  return apiFetch(origin, `/api/shares/${encodeURIComponent(shareId)}`, {
+    method: "PATCH",
+    body: { visibility },
+  });
+}
+
+export async function revokeShare(
+  origin: string,
+  shareId: string,
+): Promise<void> {
+  await apiFetch<void>(origin, `/api/shares/${encodeURIComponent(shareId)}`, {
+    method: "DELETE",
+  });
+}
+
 export async function listAssistants(
   origin: string,
 ): Promise<{ assistants: AssistantSummary[] }> {
   return apiFetch(origin, "/api/assistants");
+}
+
+export async function createAssistant(
+  origin: string,
+  input: AssistantPayload,
+): Promise<AssistantSummary> {
+  return apiFetch(origin, "/api/assistants", {
+    method: "POST",
+    body: input,
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
+}
+
+export async function updateAssistant(
+  origin: string,
+  assistantId: string,
+  input: AssistantPayload,
+): Promise<AssistantSummary> {
+  return apiFetch(origin, `/api/assistants/${encodeURIComponent(assistantId)}`, {
+    method: "PATCH",
+    body: input,
+    timeoutMs: MUTATION_TIMEOUT_MS,
+  });
 }
 
 export async function deleteAssistant(
@@ -269,6 +568,109 @@ export async function deleteAssistant(
   await apiFetch<void>(
     origin,
     `/api/assistants/${encodeURIComponent(assistantId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function listMemories(
+  origin: string,
+  assistantId: string,
+): Promise<MemoryEntry[]> {
+  return apiFetch(
+    origin,
+    `/api/assistants/${encodeURIComponent(assistantId)}/memories`,
+  );
+}
+
+export async function updateMemory(
+  origin: string,
+  assistantId: string,
+  memoryId: string,
+  input: { version: number; content: string },
+): Promise<void> {
+  await apiFetch<void>(
+    origin,
+    `/api/assistants/${encodeURIComponent(assistantId)}/memories/${encodeURIComponent(memoryId)}`,
+    { method: "PATCH", body: input },
+  );
+}
+
+export async function deleteMemory(
+  origin: string,
+  assistantId: string,
+  memoryId: string,
+  version: number,
+): Promise<void> {
+  await apiFetch<void>(
+    origin,
+    `/api/assistants/${encodeURIComponent(assistantId)}/memories/${encodeURIComponent(memoryId)}`,
+    { method: "DELETE", body: { version } },
+  );
+}
+
+export async function getFileLimits(origin: string): Promise<FileLimits> {
+  return apiFetch(origin, "/api/files/limits");
+}
+
+export async function presignFileUpload(
+  origin: string,
+  input: { filename: string; mediaType: string; sizeBytes: number },
+): Promise<PresignedUpload> {
+  return apiFetch(origin, "/api/files/presign", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function completeFileUpload(
+  origin: string,
+  fileId: string,
+): Promise<UploadedFile> {
+  return apiFetch(origin, "/api/files/complete", {
+    method: "POST",
+    body: { fileId },
+  });
+}
+
+export async function deleteFile(
+  origin: string,
+  fileId: string,
+): Promise<void> {
+  await apiFetch<void>(origin, `/api/files/${encodeURIComponent(fileId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function listKnowledge(
+  origin: string,
+  assistantId: string,
+): Promise<KnowledgeDocument[]> {
+  return apiFetch(
+    origin,
+    `/api/assistants/${encodeURIComponent(assistantId)}/knowledge`,
+  );
+}
+
+export async function addKnowledge(
+  origin: string,
+  assistantId: string,
+  fileId: string,
+): Promise<KnowledgeDocument> {
+  return apiFetch(
+    origin,
+    `/api/assistants/${encodeURIComponent(assistantId)}/knowledge`,
+    { method: "POST", body: { fileId } },
+  );
+}
+
+export async function deleteKnowledge(
+  origin: string,
+  assistantId: string,
+  documentId: string,
+): Promise<void> {
+  await apiFetch<void>(
+    origin,
+    `/api/assistants/${encodeURIComponent(assistantId)}/knowledge/${encodeURIComponent(documentId)}`,
     { method: "DELETE" },
   );
 }
@@ -340,12 +742,4 @@ export async function searchWorkspace(
   return apiFetch(origin, `/api/search?q=${encodeURIComponent(query)}`, {
     signal,
   });
-}
-
-export async function getDemoUsage(origin: string): Promise<{
-  model: { used: number; limit: number };
-  search: { used: number; limit: number };
-  upload: { used: number; limit: number };
-}> {
-  return apiFetch(origin, "/api/demo/usage");
 }

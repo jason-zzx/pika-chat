@@ -29,6 +29,7 @@ export default function SettingsBadge({
   return (
     <span
       id={id}
+      data-slot="settings-badge"
       className={cn(
         "inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-muted-foreground",
       )}

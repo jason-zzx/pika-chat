@@ -7,9 +7,7 @@ import {
 import { useEffect, useMemo, useRef } from "react";
 
 import {
-  deleteAssistant,
   deleteTopic,
-  getDemoUsage,
   listActiveGenerations,
   listAssistants,
   listFavoriteTopics,
@@ -30,18 +28,15 @@ export const hubKeys = {
     ["hub", origin, userId, "topics", assistantId] as const,
   activeGenerations: (origin: string, userId: string) =>
     ["hub", origin, userId, "generations"] as const,
-  demoUsage: (origin: string, userId: string) =>
-    ["hub", origin, userId, "demo-usage"] as const,
 };
 
 export function useHubData(params: {
   origin: string;
   userId: string;
-  isGuest: boolean;
   selectedAssistantId: string | null;
   hubOpen: boolean;
 }) {
-  const { origin, userId, isGuest, selectedAssistantId, hubOpen } = params;
+  const { origin, userId, selectedAssistantId, hubOpen } = params;
   const queryClient = useQueryClient();
 
   const assistantsQuery = useQuery({
@@ -82,12 +77,6 @@ export function useHubData(params: {
         : false,
   });
 
-  const demoUsageQuery = useQuery({
-    queryKey: hubKeys.demoUsage(origin, userId),
-    queryFn: () => getDemoUsage(origin),
-    enabled: isGuest,
-  });
-
   const invalidateCurrentAssistant = () => {
     if (!effectiveAssistantId) return;
     void queryClient.invalidateQueries({
@@ -121,17 +110,11 @@ export function useHubData(params: {
     prevActiveIdsRef.current = nextIds;
     if (!anyFinished) return;
     invalidateCurrentAssistant();
-    if (isGuest) {
-      void queryClient.invalidateQueries({
-        queryKey: hubKeys.demoUsage(origin, userId),
-      });
-    }
   }, [
     activeGenerationsQuery.data,
     effectiveAssistantId,
     origin,
     userId,
-    isGuest,
     queryClient,
   ]);
 
@@ -167,15 +150,6 @@ export function useHubData(params: {
     },
   });
 
-  const deleteAssistantMutation = useMutation({
-    mutationFn: (assistantId: string) => deleteAssistant(origin, assistantId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: hubKeys.assistants(origin, userId),
-      });
-    },
-  });
-
   const recentTopics = useMemo(
     () => topicsQuery.data?.pages.flatMap((p) => p.topics) ?? [],
     [topicsQuery.data],
@@ -189,11 +163,9 @@ export function useHubData(params: {
     recentTopics,
     topicsQuery,
     generationByTopic,
-    demoUsage: demoUsageQuery.data ?? null,
     favoriteMutation,
     renameMutation,
     deleteTopicMutation,
-    deleteAssistantMutation,
     refreshAll: () =>
       queryClient.refetchQueries({
         queryKey: hubKeys.all(origin, userId),

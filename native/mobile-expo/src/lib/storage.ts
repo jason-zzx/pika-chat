@@ -13,6 +13,19 @@ export type StoredServerState = {
 
 export type ThemeMode = "light" | "dark" | "system";
 
+export type AppLocale = "zh-CN" | "en";
+
+export type ChatSizeStep = 1 | 2 | 3 | 4;
+
+export const DEFAULT_CHAT_SIZE: ChatSizeStep = 2;
+
+export const CHAT_SIZE_PX: Record<ChatSizeStep, number> = {
+  1: 14,
+  2: 16,
+  3: 17,
+  4: 18,
+};
+
 export type ResumeTopicEntry = {
   serverId: string;
   assistantId: string;
@@ -28,6 +41,7 @@ const PREF_KEYS = {
   connectedSince: "connected_since",
   resumeTopic: "resume_topic",
   lastAssistantByServer: "last_assistant_by_server",
+  notificationsEnabled: "notifications_enabled",
 } as const;
 
 export function normalizeOrigin(raw: string): string | null {
@@ -172,4 +186,46 @@ export async function writeAppearance(
     PikaWebView.setPref(PREF_KEYS.appearanceMode, mode),
     PikaWebView.setPref(PREF_KEYS.appearancePreset, preset),
   ]);
+}
+
+export async function readNotificationsEnabled(): Promise<boolean> {
+  const raw = await PikaWebView.getPref(PREF_KEYS.notificationsEnabled);
+  return raw !== "false";
+}
+
+export async function writeNotificationsEnabled(
+  enabled: boolean,
+): Promise<void> {
+  await PikaWebView.setPref(
+    PREF_KEYS.notificationsEnabled,
+    enabled ? "true" : "false",
+  );
+}
+
+export function parseCookieValue(
+  cookieHeader: string | null,
+  name: string,
+): string | null {
+  const pair = cookieHeader
+    ?.split("; ")
+    .find((part) => part.startsWith(`${name}=`));
+  return pair ? pair.slice(name.length + 1) : null;
+}
+
+export function parseAppLocale(raw: string | null | undefined): AppLocale | null {
+  if (raw === "zh-CN" || raw === "en") return raw;
+  return null;
+}
+
+export function parseChatSizeCookie(cookieHeader: string | null): ChatSizeStep {
+  const step = Number(parseCookieValue(cookieHeader, "pika_chat_size"));
+  return step in CHAT_SIZE_PX ? (step as ChatSizeStep) : DEFAULT_CHAT_SIZE;
+}
+
+export function buildChatSizeCookie(step: ChatSizeStep): string {
+  return `pika_chat_size=${step}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
+
+export function buildLocaleCookie(locale: AppLocale): string {
+  return `NEXT_LOCALE=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }

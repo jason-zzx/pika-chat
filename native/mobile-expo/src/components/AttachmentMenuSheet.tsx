@@ -11,7 +11,7 @@ import type {
   FileChooserRequestEvent,
 } from "../../modules/pika-webview";
 import { BottomSheet } from "../features/sheets/sheet-layout";
-import { getMessages } from "../i18n";
+import { useMessages } from "../i18n";
 
 const MODE_ICONS: Record<AttachmentMode, ImageSourcePropType> = {
   camera: require("../../assets/icons/camera.xml"),
@@ -30,7 +30,7 @@ export function AttachmentMenuSheet({
   onSelect,
   onCancel,
 }: AttachmentMenuSheetProps) {
-  const t = getMessages().attachment;
+  const t = useMessages().attachment;
   if (!request) return null;
 
   return (

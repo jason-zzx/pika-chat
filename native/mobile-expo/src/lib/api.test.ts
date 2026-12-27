@@ -11,6 +11,7 @@ vi.mock("../../modules/pika-webview", () => ({
 
 import {
   apiFetch,
+  checkServerHealth,
   getSession,
   isServerCompatible,
   setUnauthorizedHandler,
@@ -89,11 +90,60 @@ describe("api client helpers", () => {
     ).rejects.toMatchObject({ status: 401 });
     expect(on401).toHaveBeenCalledWith("http://localhost:3101");
 
+    on401.mockClear();
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "INVALID_CODE", message: "Invalid code" }),
+        { status: 401, headers: { "content-type": "application/json" } },
+      ),
+    );
+    await expect(
+      apiFetch("http://localhost:3101", "/api/auth/two-factor/verify-totp", {
+        method: "POST",
+        body: { code: "000000" },
+        ignoreUnauthorized: true,
+      }),
+    ).rejects.toMatchObject({ status: 401, code: "INVALID_CODE" });
+    expect(on401).not.toHaveBeenCalled();
+
     setUnauthorizedHandler(null);
     vi.unstubAllGlobals();
   });
 
-  it("parses getSession responses for authenticated, guest, banned, and null sessions", async () => {
+  it("parses demo flag from /api/health", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ok: true, version: "1.4.0", mobileApi: 1, demo: true }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ok: true, version: "1.4.0", mobileApi: 1, demo: false }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await checkServerHealth("https://demo.example.com")).toEqual({
+      ok: true,
+      version: "1.4.0",
+      mobileApi: 1,
+      demo: true,
+    });
+    expect(await checkServerHealth("https://chat.example.com")).toEqual({
+      ok: true,
+      version: "1.4.0",
+      mobileApi: 1,
+      demo: false,
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("parses getSession responses for authenticated, banned, and null sessions", async () => {
     nativeMock.getCookie.mockResolvedValue(null);
     const fetchMock = vi
       .fn()
@@ -110,7 +160,6 @@ describe("api client helpers", () => {
               id: "u1",
               username: "alice",
               role: "admin",
-              isAnonymous: false,
             },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
@@ -129,7 +178,7 @@ describe("api client helpers", () => {
       id: "u1",
       name: "alice",
       role: "admin",
-      isGuest: false,
+      twoFactorEnabled: false,
     });
     expect(await getSession("http://localhost:3101")).toBeNull();
 
