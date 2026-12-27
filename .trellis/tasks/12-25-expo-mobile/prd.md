@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | P1 | [12-25-expo-mobile-foundation](../archive/2026-12/12-25-expo-mobile-foundation/prd.md) | Expo CNG 并行工程骨架（开发包名 `io.github.jasonzzx.pikachat.dev`，`pnpm-workspace.yaml` 配 `nodeLinker: hoisted`）、自研 Kotlin WebView 模块（Profile 隔离/全角色安全注入与角色过滤/Cookie 读写落盘/`SharedPreferences("pika")` 兼容读写/崩溃与外链处理/附件 `onShowFileChooser`/网页确认式侧滑）、`GET /api/health` 增加 `mobileApi: 1`、`GET /api/account/preferences`、Web 嵌入模式与 `data-embed="mobile"` 兼容层、网页侧 `/settings/*` 拦截、`NavigationProvider` 按 `data-embed` 分层收口、`prebuild` 脚本将 `theme-tokens.css` `oklch` 转为十六进制生成预设色板 | 无（规划审批通过即启动） |
 | P2 | [12-25-expo-mobile-core-nav-chat](../archive/2026-12/12-25-expo-mobile-core-nav-chat/prd.md) | 原生服务器管理与 `mobileApi` 能力门禁、WebView 登录与会话失效同步、全屏原生导航页（含「等待确认 / 生成中 / 草稿 / 相对时间」态与聊天→原生同步刷新）及双向跟手侧滑、全局搜索（含同话题命中切换）、冷启动恢复、分层返回栈、基础临时 `embed` 设置容器（`60dp` 顶栏+返回+承载 `/settings/*`）、11 个厂商矢量图标、方案 C 聊天工具栏全量原生弹层（实时事件流含 `onClose` + `AnimatedVisibility` / `animateContentSize` 下钻动画）与原生单图全屏预览器（缩放/复制/编辑此图） | P1 |
-| P3 | [12-25-expo-mobile-capabilities](../12-25-expo-mobile-capabilities/prd.md) | Capacitor Android 系统能力完整平替：后台保活前台服务（`GenerationKeepAliveService`）、`notify` + `setGenerating` 通知与审批提醒（应用在前台时不发系统通知，冷/热点击防丢失与防重放）、WebView 能力检查与 LAN 权限接入服务器管理、切服/删服/退登临时对话清理、统一应用内带登录附件与知识库原文打开/下载保存（API 37+ LAN 天然可用）、`shareLink`/`shareFile`/`saveFile`（接通 P2 图片预览的保存相册与系统分享）、MCP OAuth（依托 P2 基础 `embed` 容器验收） | P2 |
+| P3 | [12-25-expo-mobile-capabilities](../archive/2026-12/12-25-expo-mobile-capabilities/prd.md) | Capacitor Android 系统能力完整平替：后台保活前台服务（`GenerationKeepAliveService`）、`notify` + `setGenerating` 通知与审批提醒（应用在前台时不发系统通知，冷/热点击防丢失与防重放）、WebView 能力检查与 LAN 权限接入服务器管理、切服/删服/退登临时对话清理、统一应用内带登录附件与知识库原文打开/下载保存（API 37+ LAN 天然可用）、`shareLink`/`shareFile`/`saveFile`（接通 P2 图片预览的保存相册与系统分享）、MCP OAuth（依托 P2 基础 `embed` 容器验收） | P2 |
 | P4 | [12-25-expo-mobile-settings-assistants](../12-25-expo-mobile-settings-assistants/prd.md) | 原生设置中心与 5 个原生二级页（通用/默认模型/账户 2FA/我的分享/关于）、助手编辑与全部助手、**原生助手记忆与知识库管理**（来源直跳聊天、普通与 S3 POST 直传上传、复用 P3 打开原文）、5 个嵌入设置页视觉消痕走查与关闭后的跨实例 `invalidate` 缓存同步 | P3 |
 | P5 | [12-25-expo-mobile-cutover](../12-25-expo-mobile-cutover/prd.md) | 用 Expo 工程替换 `native/mobile` 并删除 Capacitor（`native/mobile` 移出 `native/pnpm-workspace.yaml` 保持独立，包名切回 `io.github.jasonzzx.pikachat`）、同包名签名覆盖安装验收（直接沿用 `SharedPreferences("pika")`）、R8 + 资源压缩 + `useLegacyPackaging` + **`arm64-v8a` 与 `armeabi-v7a` 双架构分包发布**、更新 CI/Release 工作流与 `native-shell.md`/双语 README | P4 |
 
@@ -26,7 +26,7 @@
 
 ## 核心产品与 UX 需求
 
-- **R1 · 平台与认证模型**：仅覆盖 Android（包名 `io.github.jasonzzx.pikachat`）。登录、注册、初始 Setup、2FA 与 Demo 入口沿用 WebView 加载现有认证页，以 per-origin WebView `Profile` 的 Cookie 作为唯一会话真源；原生端用 `fetch`（`credentials: "omit"`）带 Profile Cookie 与 `Origin` 请求 `/api/**`。**切换服务器保留各服务器 Profile 登录态，仅在删除服务器或变更其规范化 origin 时清理 Profile。**
+- **R1 · 平台与认证模型**：仅覆盖 Android（包名 `io.github.jasonzzx.pikachat`）。登录、注册、初始 Setup 与 2FA 沿用 WebView 加载现有认证页，以 per-origin WebView `Profile` 的 Cookie 作为唯一会话真源；原生端用 `fetch`（`credentials: "omit"`）带 Profile Cookie 与 `Origin` 请求 `/api/**`。**App 不支持连接演示站（`DEMO_MODE`），连接时按 `health.demo` 拦截并提示使用浏览器访问。切换服务器保留各服务器 Profile 登录态，仅在删除服务器或变更其规范化 origin 时清理 Profile。**
 - **R2 · 主屏、冷启动优先级与全屏原生导航页**：
   - 主屏为常驻 WebView 聊天页。冷启动打开目标严格按优先级：**点击通知携带的 `(serverId, path)` > 30 分钟内退到后台的最后活跃非临时话题 > 当前助手新对话草稿（`/assistant/<assistantId>`）**（已删话题由服务端页面自动重定向至新对话草稿，壳端无需重复写回退逻辑）。
   - 导航形态为**全屏原生导航页**（无底部 Tab）：顶栏（`60dp`）左侧服务器切换胶囊、右侧搜索图标与返回聊天按钮；其下横向助手胶囊条；主体为当前助手收藏与分页话题分层卡片（状态优先级：**等待确认 > 生成中 > 草稿 > 相对时间**）+ 右下角「新对话」FAB；底栏左侧账号菜单、右侧快捷深浅切换与设置入口。
@@ -52,7 +52,8 @@
 ## 范围之外（Out of Scope）
 
 - 聊天页主体（消息渲染、Markdown/代码/公式/工具卡片、输入框核心编辑与 `/` 斜杠补全）重写为原生；
-- 登录/注册/初始 Setup/2FA/Demo 入口重写为原生；
+- 登录/注册/初始 Setup/2FA 重写为原生；
+- 在 Expo App 中连接演示站（`DEMO_MODE` 仅支持浏览器访问）；
 - 服务商配置、搜索服务商、技能与 MCP 编辑、文件管理、管理员用户管理、公开分享页与长图/HTML/ZIP 导出管线重写为原生；
 - 图片预览多图切换（聊天页当前仅单图预览，多图仅用于留存 WebView 的文件管理页）；
 - 兼容缺少 `mobileApi` 的旧服务端；

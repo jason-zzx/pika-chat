@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "P1-P3 Expo module contracts: per-origin Profile isolation, SharedPreferences(pika) keys, PikaFileTransfer/PikaNotifications/PikaHttpFetch internals, sheet layout, and 4-edge safe-area/48dp rules"}
+{"file": ".trellis/spec/backend/demo-mode.md", "reason": "isDemoMode() contract for health.demo gate blocking demo sites in the Expo app and spec update scope"}
+{"file": ".trellis/tasks/12-25-expo-mobile/design.md", "reason": "Cross-stage mobile architecture: 3 WebView roles, invalidate/refresh sync contract, theme token parity, and back-stack order"}
+{"file": ".trellis/tasks/12-25-expo-mobile/research/ui-spec.md", "reason": "Authoritative M3 UI specification for Settings Center, 5 native settings sub-screens, Assistants, Memory/Knowledge managers, and data-embed=mobile visual parity"}
+{"file": ".trellis/spec/backend/assistant-memory.md", "reason": "Authoritative memory & knowledge contracts: 4000-char budget, optimistic version concurrency, source verification URL, coverage warnings, and original file route"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Authoritative file upload contract: proxy upload, S3 presigned POST field ordering (file last), failure quota release, and document size/type rules"}
+{"file": ".trellis/spec/backend/model-preferences.md", "reason": "Authoritative 4-slot default model contract (chat/title/compression/translation), whole-set replacement, and save serialization (disable all pickers while saving)"}
+{"file": ".trellis/spec/backend/auth-guidelines.md", "reason": "Authoritative Better Auth password change, TOTP 2FA enable/verify/revoke-other-sessions/disable, and session rotation"}
+{"file": ".trellis/spec/backend/chat-share.md", "reason": "Authoritative My Shares listing, visibility (public/instance), and revoke contracts"}
