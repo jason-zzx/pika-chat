@@ -1,7 +1,7 @@
 # P5 · Expo 移动端切替 Capacitor、分包发布与文档收尾
 
 > 所属总任务：[12-25-expo-mobile](../12-25-expo-mobile/prd.md)
-> 前置依赖：P4（[12-25-expo-mobile-settings-assistants](../12-25-expo-mobile-settings-assistants/prd.md)）
+> 前置依赖：P4（[12-25-expo-mobile-settings-assistants](../archive/2026-12/12-25-expo-mobile-settings-assistants/prd.md)）
 
 ## Goal
 
@@ -40,5 +40,6 @@
 - [ ] 旧 Capacitor 依赖与目录彻底清除，`native/mobile` 已移出 `native/pnpm-workspace.yaml` 且根目录与 `native/desktop` 构建与测试全部绿灯（`pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`、`pnpm -C native/desktop test`）。
 - [ ] 从旧版 Capacitor 签名 APK 覆盖安装新版 Expo 签名 APK 成功：已保存的服务器列表与外观设置无损保留，重启不丢数据。
 - [ ] 新版服务端发布后，用公网服务端完成连接与附件下载（由 P3 移入）；Android 17 上未授予局域网权限时也不受影响。
+- [ ] 补测 P4 未测项（由 P4 移入）：在启用 S3 直传的服务端上传知识库文档；在嵌入设置页改动配置后点通知离开，聊天页与原生数据即时刷新；聊天页的 MCP 重新授权链接由嵌入容器打开，不带走聊天页。
 - [ ] Release 构建同时产出签名校验通过的 `arm64-v8a` 与 `armeabi-v7a` 分架构 APK（开启 R8 + 资源压缩 + 原生库压缩），体积符合预期。
 - [ ] `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 校验通过，`native-shell.md` 与双语 README 已准确反映最终架构。
