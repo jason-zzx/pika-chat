@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ArrowBackIcon, CloseIcon } from "../../components/Icons";
-import { getLocaleKind, getMessages } from "../../i18n";
+import { useLocale, useMessages } from "../../i18n";
 import {
   listAssistants,
   searchWorkspace,
@@ -50,8 +50,8 @@ export function GlobalSearchScreen({
 }) {
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
-  const locale = getLocaleKind();
+  const t = useMessages();
+  const locale = useLocale().locale === "zh-CN" ? "zh" : "en";
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
 

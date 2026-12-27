@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CloseIcon, SearchIcon } from "../../components/Icons";
-import { getMessages } from "../../i18n";
+import { useMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 
 /**
@@ -83,7 +83,7 @@ export function SheetSearchBar({
   marginHorizontal?: number;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   return (
     <View
       style={[

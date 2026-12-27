@@ -1,10 +1,16 @@
 package io.github.jasonzzx.pikawebview
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.CookieManager
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
@@ -32,7 +38,7 @@ class PikaWebViewModule : Module() {
     Events("onNotificationTap")
 
     OnCreate {
-      listOf("camera", "preview", "open", "share", "download").forEach { PikaHttpFetch.clearCacheDir(context, it) }
+      listOf("camera", "preview", "open", "share", "download", "import").forEach { PikaHttpFetch.clearCacheDir(context, it) }
       PikaNotifications.createChannels(context)
       // Left over when the app was swiped away or killed with a temporary chat open.
       appContext.mainQueue.launch { PikaTemporaryTopic.flush(context) }
@@ -83,6 +89,28 @@ class PikaWebViewModule : Module() {
         WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER,
       ).all(WebViewFeature::isFeatureSupported)
     }
+
+    Function("getLocale") {
+      PikaLocale.get(context)
+    }
+
+    AsyncFunction("setLocale") { locale: String? ->
+      PikaLocale.set(context, locale)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("areNotificationsEnabled") {
+      NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    AsyncFunction("openNotificationSettings") {
+      val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+      appContext.throwingActivity.startActivity(intent)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("clearWebCache") {
+      ChatPage.clearCache()
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("takePendingNotification") {
       PikaNotifications.takePendingTap()?.let { mapOf("serverId" to it.serverId, "path" to it.path) }
@@ -166,6 +194,65 @@ class PikaWebViewModule : Module() {
       PikaFileTransfer.copyImage(context, File(filePath))
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("copyTextToClipboard") { text: String ->
+      val clip = ClipData.newPlainText("pika", text)
+      context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("shareLink") { title: String, url: String ->
+      PikaFileTransfer.shareLink(appContext.throwingActivity, title, url)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("openAuthenticatedFile") { origin: String, url: String ->
+      val parsed = Uri.parse(url)
+      check(PikaFileTransfer.isOpenableFileUrl(origin, parsed)) { "Unsupported file URL" }
+      PikaFileTransfer.open(appContext.throwingActivity, origin, parsed)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("resolveContentUriMeta") Coroutine { uriString: String ->
+      withContext(Dispatchers.IO) {
+        val uri = Uri.parse(uriString)
+        var displayName: String? = null
+        var openableSize: Long? = null
+        context.contentResolver.query(
+          uri,
+          arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+          null,
+          null,
+          null,
+        )?.use { cursor ->
+          if (cursor.moveToFirst()) {
+            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameIdx >= 0 && !cursor.isNull(nameIdx)) displayName = cursor.getString(nameIdx)
+            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) openableSize = cursor.getLong(sizeIdx)
+          }
+        }
+        val statSize = runCatching {
+          context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+        }.getOrNull()?.takeIf { it >= 0 }
+        val sizeBytes = statSize ?: openableSize ?: 0L
+        val mimeType = context.contentResolver.getType(uri) ?: ""
+        val name = displayName?.takeIf { it.isNotEmpty() } ?: uri.lastPathSegment ?: "file"
+        mapOf("name" to name, "mimeType" to mimeType, "sizeBytes" to sizeBytes)
+      }
+    }
+
+    AsyncFunction("importConversationZip") Coroutine { origin: String, assistantId: String, uri: String ->
+      val cookie = withContext(Dispatchers.Main) { cookiesFor(origin).getCookie(origin) }
+      val result = withContext(Dispatchers.IO) {
+        PikaZipImport.importFromUri(context, origin, assistantId, uri, cookie)
+      }
+      result?.let {
+        withContext(Dispatchers.Main) {
+          val manager = cookiesFor(origin)
+          it.setCookies.forEach { cookie -> manager.setCookie(origin, cookie) }
+          manager.flush()
+        }
+        mapOf("status" to it.status, "body" to it.body)
+      }
+    }
+
     AsyncFunction("saveLocalFile") { filePath: String ->
       PikaFileTransfer.saveLocalFile(appContext.throwingActivity, File(filePath))
     }.runOnQueue(Queues.MAIN)
@@ -175,7 +262,7 @@ class PikaWebViewModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     View(PikaWebView::class) {
-      Events("onMessage", "onLocation", "onFail", "onFileChooserRequest")
+      Events("onMessage", "onLocation", "onLoadEnd", "onFail", "onFileChooserRequest")
       Prop("pageRole") { view: PikaWebView, role: String -> view.setRoleProp(role) }
       Prop("origin") { view: PikaWebView, origin: String -> view.setOriginProp(origin) }
       Prop("serverId") { view: PikaWebView, serverId: String? -> view.serverId = serverId ?: "" }

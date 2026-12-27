@@ -42,6 +42,7 @@ class PikaWebView(context: Context, appContext: AppContext) : ExpoView(context, 
 
   private val onMessage by EventDispatcher<Map<String, String>>()
   private val onLocation by EventDispatcher<Map<String, String>>()
+  private val onLoadEnd by EventDispatcher<Map<String, Any>>()
   private val onFail by EventDispatcher<Map<String, String>>()
   private val onFileChooserRequest by EventDispatcher<Map<String, Any>>()
 
@@ -211,6 +212,7 @@ class PikaWebView(context: Context, appContext: AppContext) : ExpoView(context, 
 
   fun message(data: String) = onMessage(mapOf("data" to data))
   fun location(path: String) = onLocation(mapOf("path" to path))
+  fun loadEnd() = onLoadEnd(emptyMap())
   fun fail(reason: String) = onFail(mapOf("reason" to reason))
 
   fun fileChooserRequest(requestId: Int, modes: List<String>, multiple: Boolean) {
@@ -478,6 +480,15 @@ sealed class ManagedWebPage(
     override fun onPageFinished(view: WebView, url: String) {
       booted = true
       onDocumentFinished()
+      // Wait for Chromium to commit the first painted frame before hiding the native loading surface.
+      view.postVisualStateCallback(
+        0,
+        object : WebView.VisualStateCallback() {
+          override fun onComplete(requestId: Long) {
+            this@ManagedWebPage.view?.loadEnd()
+          }
+        },
+      )
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -585,6 +596,10 @@ class ChatPage private constructor(
 
     fun flushCookies() {
       current?.let { WebViewCompat.getProfile(it.webView).cookieManager.flush() }
+    }
+
+    fun clearCache() {
+      current?.webView?.clearCache(true)
     }
   }
 }

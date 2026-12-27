@@ -13,6 +13,12 @@ export type FileChooserRequestEvent = {
 
 export type NotificationTap = { serverId: string; path: string };
 
+export type ContentUriMeta = {
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+};
+
 type PikaWebViewModuleEvents = {
   /** Only a reminder: pull the tap itself with `takePendingNotification`. */
   onNotificationTap(): void;
@@ -20,6 +26,12 @@ type PikaWebViewModuleEvents = {
 
 declare class PikaWebViewModule extends NativeModule<PikaWebViewModuleEvents> {
   isWebViewSupported(): boolean;
+  /** Synchronous read of the stored app locale (`"zh-CN"` | `"en"` | `null`). */
+  getLocale(): string | null;
+  setLocale(locale: string | null): Promise<void>;
+  areNotificationsEnabled(): Promise<boolean>;
+  openNotificationSettings(): Promise<void>;
+  clearWebCache(): Promise<void>;
   takePendingNotification(): Promise<NotificationTap | null>;
   /** `false` below Android 17, once granted, and for hosts outside the local network. */
   needsLanPermission(host: string): Promise<boolean>;
@@ -40,6 +52,16 @@ declare class PikaWebViewModule extends NativeModule<PikaWebViewModuleEvents> {
     filename: string,
   ): Promise<string>;
   copyImageToClipboard(filePath: string): Promise<void>;
+  copyTextToClipboard(text: string): Promise<void>;
+  shareLink(title: string, url: string): Promise<void>;
+  openAuthenticatedFile(origin: string, url: string): Promise<void>;
+  resolveContentUriMeta(uri: string): Promise<ContentUriMeta>;
+  /** `null` when the file is not a conversation export. */
+  importConversationZip(
+    origin: string,
+    assistantId: string,
+    uri: string,
+  ): Promise<{ status: number; body: string } | null>;
   /** Starts saving and reports the result in a toast. */
   saveLocalFile(filePath: string): Promise<void>;
   shareLocalFile(filePath: string): Promise<void>;
@@ -66,6 +88,7 @@ export type PikaWebViewProps = ViewProps & {
   dynamicCss?: string;
   onMessage?: (event: NativeSyntheticEvent<{ data: string }>) => void;
   onLocation?: (event: NativeSyntheticEvent<{ path: string }>) => void;
+  onLoadEnd?: () => void;
   onFail?: (event: NativeSyntheticEvent<{ reason: string }>) => void;
   onFileChooserRequest?: (
     event: NativeSyntheticEvent<FileChooserRequestEvent>,

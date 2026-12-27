@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -7,12 +7,9 @@ import {
   type FileChooserRequestEvent,
   type PikaWebViewRef,
 } from "../../../modules/pika-webview";
-import {
-  ArrowBackIcon,
-  RefreshIcon,
-  WarningIcon,
-} from "../../components/Icons";
-import { getMessages, resolveEmbedTitle } from "../../i18n";
+import { RefreshIcon, WarningIcon } from "../../components/Icons";
+import { ScreenTopBar } from "../../components/ScreenTopBar";
+import { resolveEmbedTitle, useMessages } from "../../i18n";
 import { buildBridgeScript } from "../../lib/bridge-script";
 import { isAuthPath } from "../../lib/cold-start";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
@@ -24,6 +21,8 @@ type EmbedSettingsOverlayProps = {
   connectedSince: number;
   href: string;
   onClose: () => void;
+  /** Fires on unmount, so a tapped notification refreshes caches like the back button does. */
+  onUnmount: (href: string) => void;
   onUnauthorized: () => void;
   onFileChooserRequest: (event: FileChooserRequestEvent) => void;
   backHandlerRef: React.MutableRefObject<(() => boolean) | null>;
@@ -36,18 +35,22 @@ export function EmbedSettingsOverlay({
   connectedSince,
   href,
   onClose,
+  onUnmount,
   onUnauthorized,
   onFileChooserRequest,
   backHandlerRef,
 }: EmbedSettingsOverlayProps) {
   const { colors, dynamicCss } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
   const webRef = useRef<PikaWebViewRef>(null);
   const canGoBackRef = useRef(false);
   const [currentPath, setCurrentPath] = useState(href);
+  const [loaded, setLoaded] = useState(false);
   const [failedReason, setFailedReason] = useState<string | null>(null);
   const initialDynamicCssRef = useRef(dynamicCss);
+
+  useEffect(() => () => onUnmount(href), [href, onUnmount]);
 
   const script = useMemo(
     () =>
@@ -79,34 +82,10 @@ export function EmbedSettingsOverlay({
         { backgroundColor: colors.surface, zIndex: 30 },
       ]}
     >
-      <View
-        style={[
-          styles.topBar,
-          {
-            paddingTop: insets.top,
-            paddingLeft: 8 + insets.left,
-            paddingRight: 8 + insets.right,
-            height: 60 + insets.top,
-            backgroundColor: colors.surfaceContainer,
-            borderBottomColor: colors.outlineVariant,
-          },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t.common.back}
-          onPress={triggerBack}
-          style={styles.backBtn}
-        >
-          <ArrowBackIcon size={22} color={colors.onSurface} />
-        </Pressable>
-        <Text
-          numberOfLines={1}
-          style={[styles.title, { color: colors.onSurface }]}
-        >
-          {resolveEmbedTitle(currentPath)}
-        </Text>
-      </View>
+      <ScreenTopBar
+        title={resolveEmbedTitle(currentPath)}
+        onBack={triggerBack}
+      />
 
       <View style={styles.flex1}>
         <PikaWebView
@@ -125,6 +104,7 @@ export function EmbedSettingsOverlay({
               onUnauthorized();
             }
           }}
+          onLoadEnd={() => setLoaded(true)}
           onMessage={(e) => {
             const msg = JSON.parse(e.nativeEvent.data) as {
               type?: string;
@@ -140,6 +120,18 @@ export function EmbedSettingsOverlay({
           }}
           onFileChooserRequest={(e) => onFileChooserRequest(e.nativeEvent)}
         />
+
+        {!loaded && !failedReason ? (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.loadingOverlay,
+              { backgroundColor: colors.surface },
+            ]}
+          >
+            <ActivityIndicator size="small" color={colors.primary} />
+          </View>
+        ) : null}
 
         {failedReason ? (
           <View
@@ -163,6 +155,7 @@ export function EmbedSettingsOverlay({
               accessibilityRole="button"
               onPress={() => {
                 setFailedReason(null);
+                setLoaded(false);
                 void webRef.current?.reload();
               }}
               style={[styles.retryBtn, { backgroundColor: colors.primary }]}
@@ -180,27 +173,12 @@ export function EmbedSettingsOverlay({
 }
 
 const styles = StyleSheet.create({
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  backBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "600",
-    paddingRight: 16,
-  },
   flex1: {
     flex: 1,
+  },
+  loadingOverlay: {
+    alignItems: "center",
+    justifyContent: "center",
   },
   failOverlay: {
     alignItems: "center",

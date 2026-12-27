@@ -13,7 +13,7 @@ export default function SettingsSection({
   children,
 }: SettingsSectionProps) {
   return (
-    <section className="flex flex-col gap-3">
+    <section data-slot="settings-section" className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <h2 className="text-base font-semibold tracking-tight">{title}</h2>
         {description ? (

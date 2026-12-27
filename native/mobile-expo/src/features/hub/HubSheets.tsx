@@ -24,7 +24,7 @@ import {
 } from "react-native";
 
 import { COMPOSE_ICONS } from "../../components/Icons";
-import { getMessages, resolveEmbedTitle } from "../../i18n";
+import { useMessages } from "../../i18n";
 import type {
   AssistantSummary,
   SessionUser,
@@ -48,7 +48,7 @@ export function TopicActionSheet({
   onDelete: (topic: TopicSummary) => void;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   if (!topic) return null;
 
   return (
@@ -134,7 +134,7 @@ export function RenameTopicDialog({
   onSubmit: (topic: TopicSummary, title: string) => void;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   const [title, setTitle] = useState(topic?.title ?? "");
 
   useEffect(() => {
@@ -205,19 +205,25 @@ export function RenameTopicDialog({
   );
 }
 
-export function ConfirmDeleteDialog({
+export function ConfirmDialog({
   title,
   message,
+  cancelLabel,
+  confirmLabel,
   onCancel,
   onConfirm,
 }: {
   title: string;
   message: string;
+  /** Defaults to "Cancel". */
+  cancelLabel?: string;
+  /** Defaults to "Delete". */
+  confirmLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const theme = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   return (
     <Host
       matchContents
@@ -233,12 +239,12 @@ export function ConfirmDeleteDialog({
         </AlertDialog.Text>
         <AlertDialog.DismissButton>
           <TextButton onClick={onCancel}>
-            <ComposeText>{t.common.cancel}</ComposeText>
+            <ComposeText>{cancelLabel ?? t.common.cancel}</ComposeText>
           </TextButton>
         </AlertDialog.DismissButton>
         <AlertDialog.ConfirmButton>
           <TextButton onClick={onConfirm}>
-            <ComposeText>{t.common.delete}</ComposeText>
+            <ComposeText>{confirmLabel ?? t.common.delete}</ComposeText>
           </TextButton>
         </AlertDialog.ConfirmButton>
       </AlertDialog>
@@ -249,17 +255,33 @@ export function ConfirmDeleteDialog({
 export function AssistantActionSheet({
   assistant,
   isLastAssistant,
+  importing,
   onClose,
+  onEdit,
+  onMemory,
+  onKnowledge,
+  onImportZip,
   onDelete,
 }: {
   assistant: AssistantSummary | null;
   isLastAssistant: boolean;
+  importing: boolean;
   onClose: () => void;
+  onEdit: (assistant: AssistantSummary) => void;
+  onMemory: (assistant: AssistantSummary) => void;
+  onKnowledge: (assistant: AssistantSummary) => void;
+  onImportZip: (assistant: AssistantSummary) => void;
   onDelete: (assistant: AssistantSummary) => void;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   if (!assistant) return null;
+
+  const screens = [
+    { icon: COMPOSE_ICONS.edit, label: t.hub.editAssistant, open: onEdit },
+    { icon: COMPOSE_ICONS.memory, label: t.hub.manageMemory, open: onMemory },
+    { icon: COMPOSE_ICONS.book, label: t.hub.manageKnowledge, open: onKnowledge },
+  ];
 
   return (
     <BottomSheet onDismiss={onClose}>
@@ -271,6 +293,58 @@ export function AssistantActionSheet({
         >
           {`${assistant.icon} ${assistant.name}`}
         </ComposeText>
+        {screens.map((screen) => (
+          <ListItem
+            key={screen.label}
+            modifiers={[
+              clickable(() => {
+                onClose();
+                screen.open(assistant);
+              }),
+            ]}
+          >
+            <ListItem.LeadingContent>
+              <Icon source={screen.icon} size={22} />
+            </ListItem.LeadingContent>
+            <ListItem.HeadlineContent>
+              <ComposeText>{screen.label}</ComposeText>
+            </ListItem.HeadlineContent>
+          </ListItem>
+        ))}
+        <ListItem
+          colors={
+            importing
+              ? {
+                  contentColor: colors.outline,
+                  leadingContentColor: colors.outline,
+                  supportingContentColor: colors.outline,
+                }
+              : undefined
+          }
+          modifiers={
+            importing
+              ? []
+              : [
+                  clickable(() => {
+                    onClose();
+                    onImportZip(assistant);
+                  }),
+                ]
+          }
+        >
+          <ListItem.LeadingContent>
+            <Icon source={COMPOSE_ICONS.upload} size={22} />
+          </ListItem.LeadingContent>
+          <ListItem.HeadlineContent>
+            <ComposeText>{t.hub.importConversation}</ComposeText>
+          </ListItem.HeadlineContent>
+          {importing ? (
+            <ListItem.SupportingContent>
+              <ComposeText>{t.hub.importingBanner}</ComposeText>
+            </ListItem.SupportingContent>
+          ) : null}
+        </ListItem>
+        <HorizontalDivider modifiers={[padding(16, 4, 16, 4)]} />
         <ListItem
           colors={
             isLastAssistant
@@ -326,7 +400,7 @@ export function AccountSheet({
   onSignOut: () => void;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   if (!open) return null;
 
   return (
@@ -361,27 +435,25 @@ export function AccountSheet({
             <ComposeText>{t.servers.switchServer}</ComposeText>
           </ListItem.HeadlineContent>
         </ListItem>
-        {!user.isGuest ? (
-          <ListItem
-            colors={{
-              contentColor: colors.error,
-              leadingContentColor: colors.error,
-            }}
-            modifiers={[
-              clickable(() => {
-                onClose();
-                onSignOut();
-              }),
-            ]}
-          >
-            <ListItem.LeadingContent>
-              <Icon source={COMPOSE_ICONS.logout} size={22} />
-            </ListItem.LeadingContent>
-            <ListItem.HeadlineContent>
-              <ComposeText>{t.hub.signOut}</ComposeText>
-            </ListItem.HeadlineContent>
-          </ListItem>
-        ) : null}
+        <ListItem
+          colors={{
+            contentColor: colors.error,
+            leadingContentColor: colors.error,
+          }}
+          modifiers={[
+            clickable(() => {
+              onClose();
+              onSignOut();
+            }),
+          ]}
+        >
+          <ListItem.LeadingContent>
+            <Icon source={COMPOSE_ICONS.logout} size={22} />
+          </ListItem.LeadingContent>
+          <ListItem.HeadlineContent>
+            <ComposeText>{t.hub.signOut}</ComposeText>
+          </ListItem.HeadlineContent>
+        </ListItem>
       </Column>
     </BottomSheet>
   );
@@ -399,7 +471,7 @@ export function QuickThemeSheet({
   onSelectMode: (mode: ThemeMode) => void;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   if (!open) return null;
 
   const options = [
@@ -465,71 +537,6 @@ export function QuickThemeSheet({
             </ListItem>
           );
         })}
-      </Column>
-    </BottomSheet>
-  );
-}
-
-/**
- * Lightweight P2 settings menu routing directly into the basic `embed`
- * container (replaced by the full native Settings Center in P4).
- */
-export function TempSettingsMenuSheet({
-  open,
-  user,
-  onClose,
-  onOpenEmbed,
-}: {
-  open: boolean;
-  user: SessionUser;
-  onClose: () => void;
-  onOpenEmbed: (href: string) => void;
-}) {
-  const t = getMessages();
-  if (!open) return null;
-
-  const isAdmin = user.role === "admin" || user.role === "super_admin";
-  const entries = [
-    { href: "/settings/general", icon: COMPOSE_ICONS.tune },
-    { href: "/settings/providers", icon: COMPOSE_ICONS.sparkles },
-    { href: "/settings/search", icon: COMPOSE_ICONS.globe },
-    ...(!user.isGuest
-      ? [{ href: "/settings/extensions", icon: COMPOSE_ICONS.extension }]
-      : []),
-    { href: "/settings/files", icon: COMPOSE_ICONS.folder },
-    ...(isAdmin ? [{ href: "/settings/users", icon: COMPOSE_ICONS.group }] : []),
-  ];
-
-  return (
-    <BottomSheet onDismiss={onClose}>
-      <Column modifiers={[verticalScroll(), padding(0, 0, 0, 24)]}>
-        <ComposeText
-          modifiers={[padding(20, 4, 20, 8)]}
-          style={{ typography: "titleMedium" }}
-        >
-          {t.hub.settingsTitle}
-        </ComposeText>
-        {entries.map((entry) => (
-          <ListItem
-            key={entry.href}
-            modifiers={[
-              clickable(() => {
-                onClose();
-                onOpenEmbed(entry.href);
-              }),
-            ]}
-          >
-            <ListItem.LeadingContent>
-              <Icon source={entry.icon} size={22} />
-            </ListItem.LeadingContent>
-            <ListItem.HeadlineContent>
-              <ComposeText>{resolveEmbedTitle(entry.href)}</ComposeText>
-            </ListItem.HeadlineContent>
-            <ListItem.TrailingContent>
-              <Icon source={COMPOSE_ICONS.chevronRight} size={20} />
-            </ListItem.TrailingContent>
-          </ListItem>
-        ))}
       </Column>
     </BottomSheet>
   );

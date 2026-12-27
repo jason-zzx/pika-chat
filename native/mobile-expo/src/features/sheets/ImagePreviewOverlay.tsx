@@ -20,7 +20,7 @@ import {
   RefreshIcon,
   ShareIcon,
 } from "../../components/Icons";
-import { getMessages } from "../../i18n";
+import { useMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 
 type ImagePreviewOverlayProps = {
@@ -36,7 +36,7 @@ export function ImagePreviewOverlay({
 }: ImagePreviewOverlayProps) {
   const { setSystemBarOverride } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
 
   const [filePath, setFilePath] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

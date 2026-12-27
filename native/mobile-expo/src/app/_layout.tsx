@@ -9,6 +9,7 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import PikaWebViewModule from "../../modules/pika-webview";
+import { PikaLocaleProvider } from "../i18n";
 import { PikaThemeProvider, usePikaTheme } from "../theme/PikaThemeProvider";
 
 function RootNavigator() {
@@ -48,9 +49,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <PikaThemeProvider>
-          <RootNavigator />
-        </PikaThemeProvider>
+        <PikaLocaleProvider>
+          <PikaThemeProvider>
+            <RootNavigator />
+          </PikaThemeProvider>
+        </PikaLocaleProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

@@ -34,7 +34,7 @@ import {
   RefreshIcon,
   WarningIcon,
 } from "../../components/Icons";
-import { getMessages } from "../../i18n";
+import { useMessages } from "../../i18n";
 import {
   checkServerHealth,
   CONNECT_TIMEOUT_MS,
@@ -43,7 +43,7 @@ import {
 import { ensureLanPermission } from "../../lib/lan-permission";
 import { normalizeOrigin, type ServerEntry } from "../../lib/storage";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
-import { ConfirmDeleteDialog } from "../hub/HubSheets";
+import { ConfirmDialog } from "../hub/HubSheets";
 import { BottomSheet } from "../sheets/sheet-layout";
 
 const APP_VERSION = Constants.expoConfig?.version ?? "1.3.0";
@@ -51,7 +51,7 @@ const APP_VERSION = Constants.expoConfig?.version ?? "1.3.0";
 function TopBar({ title, onBack }: { title: string; onBack?: () => void }) {
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
   return (
     <View
       style={[
@@ -90,7 +90,7 @@ function TopBar({ title, onBack }: { title: string; onBack?: () => void }) {
 export function WelcomeScreen({ onAddServer }: { onAddServer: () => void }) {
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
 
   return (
     <View
@@ -158,7 +158,7 @@ export function ServerListScreen({
 }) {
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
   const [confirmDelete, setConfirmDelete] = useState<ServerEntry | null>(null);
 
   return (
@@ -319,7 +319,7 @@ export function ServerListScreen({
       </ScrollView>
 
       {confirmDelete ? (
-        <ConfirmDeleteDialog
+        <ConfirmDialog
           title={t.servers.deleteTitle}
           message={t.servers.deleteMessage(confirmDelete.name)}
           onCancel={() => setConfirmDelete(null)}
@@ -334,11 +334,13 @@ export function ServerListScreen({
   );
 }
 
+export type IncompatibleReason = "demo" | "outdated";
+
 type FormCheckState =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "lan-denied" }
-  | { kind: "incompatible"; version?: string }
+  | { kind: "incompatible"; reason: IncompatibleReason; version?: string }
   | { kind: "unreachable"; message: string };
 
 export function ServerFormScreen({
@@ -362,7 +364,7 @@ export function ServerFormScreen({
 }) {
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
   const [name, setName] = useState(initial?.name ?? "");
   const [urlInput, setUrlInput] = useState(initial?.url ?? "");
   const [checkState, setCheckState] = useState<FormCheckState>({
@@ -404,8 +406,16 @@ export function ServerFormScreen({
         });
         return;
       }
+      if (health.demo) {
+        setCheckState({ kind: "incompatible", reason: "demo" });
+        return;
+      }
       if (!isServerCompatible(health)) {
-        setCheckState({ kind: "incompatible", version: health.version });
+        setCheckState({
+          kind: "incompatible",
+          reason: "outdated",
+          version: health.version,
+        });
         return;
       }
       await onSaveAndConnect({
@@ -436,10 +446,15 @@ export function ServerFormScreen({
 
   const alert =
     checkState.kind === "incompatible"
-      ? {
-          title: t.servers.incompatibleTitle,
-          body: t.servers.incompatibleBody(checkState.version),
-        }
+      ? checkState.reason === "demo"
+        ? {
+            title: t.servers.demoUnsupportedTitle,
+            body: t.servers.demoUnsupportedBody,
+          }
+        : {
+            title: t.servers.incompatibleTitle,
+            body: t.servers.incompatibleBody(checkState.version),
+          }
       : checkState.kind === "unreachable"
         ? {
             title: checkState.message,
@@ -623,7 +638,7 @@ export function ServerFormScreen({
 
 function AppSettingsButton() {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
   return (
     <Pressable
       accessibilityRole="button"
@@ -645,6 +660,7 @@ function AppSettingsButton() {
 export function ConnectingScreen({
   mode,
   server,
+  incompatibleReason,
   version,
   errorDetail,
   onRetry,
@@ -652,6 +668,7 @@ export function ConnectingScreen({
 }: {
   mode: "connecting" | "incompatible" | "lan-denied" | "failed";
   server: ServerEntry;
+  incompatibleReason?: IncompatibleReason;
   version?: string;
   errorDetail?: string;
   onRetry: () => void;
@@ -659,13 +676,15 @@ export function ConnectingScreen({
 }) {
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
-  const t = getMessages();
+  const t = useMessages();
 
   const title =
     mode === "connecting"
       ? t.servers.connectingTo(server.name)
       : mode === "incompatible"
-        ? t.servers.incompatibleTitle
+        ? incompatibleReason === "demo"
+          ? t.servers.demoUnsupportedTitle
+          : t.servers.incompatibleTitle
         : mode === "lan-denied"
           ? t.servers.lanDeniedTitle
           : t.servers.connectFailedTitle;
@@ -673,7 +692,9 @@ export function ConnectingScreen({
     mode === "connecting"
       ? server.url
       : mode === "incompatible"
-        ? t.servers.incompatibleBody(version)
+        ? incompatibleReason === "demo"
+          ? t.servers.demoUnsupportedBody
+          : t.servers.incompatibleBody(version)
         : mode === "lan-denied"
           ? t.servers.lanDeniedBody
           : (errorDetail ?? t.servers.connectFailedHint);
@@ -804,7 +825,7 @@ export function ServerSwitcherSheet({
   onManageServers: () => void;
 }) {
   const { colors } = usePikaTheme();
-  const t = getMessages();
+  const t = useMessages();
 
   if (!open) return null;
 

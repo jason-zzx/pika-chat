@@ -21,7 +21,7 @@ import {
   ImageIcon,
   LightbulbIcon,
 } from "../../components/Icons";
-import { getMessages } from "../../i18n";
+import { useMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 import { BottomSheet, SheetSearchBar, useSheetLayout } from "./sheet-layout";
 import { VendorMark } from "./VendorMarks";
@@ -39,7 +39,7 @@ type ModelFlatRow =
 export function ListSheet({ request, onResolve }: ListSheetProps) {
   const { colors } = usePikaTheme();
   const { maxContentHeight } = useSheetLayout();
-  const t = getMessages();
+  const t = useMessages();
   const [query, setQuery] = useState("");
 
   useEffect(() => {

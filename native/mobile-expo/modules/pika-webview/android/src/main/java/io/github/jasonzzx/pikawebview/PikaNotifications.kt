@@ -34,22 +34,26 @@ object PikaNotifications {
   private const val EXTRA_SERVER_ID = "pika_server_id"
   private const val EXTRA_PATH = "pika_path"
   private const val PREF_ASKED = "asked_notif"
+  private const val PREF_ENABLED = "notifications_enabled"
   private const val PREF_LAST_LAUNCH = "last_launch_notif_id"
 
   private var pendingTap: NotificationTap? = null
 
+  fun isEnabled(context: Context): Boolean = PikaPrefs.get(context, PREF_ENABLED) != "false"
+
   fun createChannels(context: Context) {
+    val res = PikaLocale.localizedContext(context)
     val replies = NotificationChannel(
       CHANNEL_REPLIES,
-      context.getString(R.string.pika_channel_replies),
+      res.getString(R.string.pika_channel_replies),
       NotificationManager.IMPORTANCE_DEFAULT,
-    ).apply { description = context.getString(R.string.pika_channel_replies_desc) }
+    ).apply { description = res.getString(R.string.pika_channel_replies_desc) }
     val streaming = NotificationChannel(
       CHANNEL_STREAMING,
-      context.getString(R.string.pika_channel_streaming),
+      res.getString(R.string.pika_channel_streaming),
       NotificationManager.IMPORTANCE_LOW,
     ).apply {
-      description = context.getString(R.string.pika_channel_streaming_desc)
+      description = res.getString(R.string.pika_channel_streaming_desc)
       setShowBadge(false)
     }
     context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(replies, streaming))
@@ -66,7 +70,7 @@ object PikaNotifications {
 
   fun postReply(context: Context, serverId: String, title: String, body: String, path: String) {
     // Not the page's own focus: the Hub, native sheets and settings take the focus from the chat page.
-    if (PikaRuntimeState.isActivityInForeground) return
+    if (PikaRuntimeState.isActivityInForeground || !isEnabled(context)) return
     // Unique across process restarts, so a new notification never replaces an older one's intent.
     val id = System.currentTimeMillis().toInt()
     val tap = launchIntent(context)
