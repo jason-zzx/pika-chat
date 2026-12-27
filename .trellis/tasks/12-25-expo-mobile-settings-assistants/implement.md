@@ -74,7 +74,7 @@
   - [globals.css](../../../src/app/globals.css) `html[data-embed="mobile"]` 隐藏 `[data-slot="provider-mobile-back"]` 并为 `[data-slot="dialog-content"]` 增加 `max-height: calc(100dvh - 2rem); overflow-y: auto;`；
   - 逐页在模拟器浅/深色及 `default`（Material You）/ 预设主题下走查 5 个嵌入设置页，修补任何发现的断层（自动化层已完成；真机/模拟器视觉走查留待人工验收）。
 - [x] 同步规格文档：[demo-mode.md](../../spec/backend/demo-mode.md) 与 [native-expo.md](../../spec/guides/native-expo.md)（补充 `health.demo` 与 P4 契约；演示模式不写入 README、`.env.example` 与 changelog）。
-- [x] 运行 Web 全量门禁（含 `pnpm check:themes`）与 Expo 全量 `typecheck` / `test` / `prebuild` / Gradle JUnit & Debug 构建（全部通过；真机/模拟器交互与视觉走查待设备上执行）。
+- [x] 运行 Web 全量门禁（含 `pnpm check:themes`）与 Expo 全量 `typecheck` / `test` / `prebuild` / Gradle JUnit & Debug 构建（全部通过；设备实测见第 4 节）。
 
 ---
 
@@ -115,3 +115,25 @@ cd native/mobile-expo/android && ./gradlew :pika-webview:testDebugUnitTest assem
 4. **5 个嵌入设置页视觉走查与卸载 `invalidate`**：
    - 浅/深色 + `default`（Material You）/ 预设主题走查服务商（含详情无双返回键）、搜索、技能与 MCP、文件、用户，弹窗不因软键盘裁切；
    - 在嵌入页修改配置后通过常规返回与**点通知直接离开**两种路径返回聊天页，验证缓存均即时刷新且不破坏临时对话/生成流；聊天页点 MCP 重新授权链接由嵌入容器打开不带走聊天页。
+
+---
+
+## 4. 验收记录（2026-12-27，Android 16 / API 36 模拟器，Debug 包）
+
+**已通过**
+
+- 自动检查：Web `lint` / `typecheck` / `check:themes` / 2629 项测试，Expo 类型检查与 41 项测试，Kotlin 单测与 Debug 构建。
+- 演示站：添加时与连接已保存的服务器时均被拦截，并可进入管理服务器页。
+- 助手编辑：未保存改动的返回确认、参数范围校验、保存期间拦截返回。
+- 账户：密码过短提示；2FA 开启、输错验证码不退登、恢复码离开确认、重新生成与关闭。
+- 知识库：中文文件名代理上传、上传中离开确认与取消；ZIP 导入含附件并自动跳转，编辑助手时不跳转。
+- 其他：连点主题与失败回退、语言/字号/主题重启后保留、默认模型保存期间禁用、我的分享、检查更新、关闭服务商页后聊天页刷新模型数据。
+- 返回链：服务商详情 → 服务商列表 → 设置页 → 导航页 → 聊天页 → 桌面，系统返回逐级正确；详情页的顶栏返回也回到列表。
+- 知识库原文可经系统「打开方式」打开，内容完整；记忆 409 冲突时弹窗与草稿保留并提示原因；清除网页缓存后，先前复制的图片仍可粘贴。
+- 用户手动确认：从记忆来源跳到对应消息；搜索、技能与 MCP、文件、用户 4 个嵌入页的外观。
+
+**未测**
+
+- S3 POST 直传（仅单测覆盖）。
+- 点通知离开嵌入页后的缓存刷新；聊天页的 MCP 重新授权链接。
+- 30 秒请求超时、切换服务器后旧主题请求失败（仅核对代码）；Android 17 与实体机。

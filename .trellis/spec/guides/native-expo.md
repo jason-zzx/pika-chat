@@ -13,7 +13,7 @@
 
 ## Server & Web Embed Contracts (Landed in P1)
 
-- **Hard capability gate**: `GET /api/health` returns `{ ok: true, version, mobileApi: 1 }` (`MOBILE_API_VERSION` in `src/server/services/health.service.ts`). Expo requires `mobileApi >= 1`.
+- **Hard capability & demo gate**: `GET /api/health` returns `{ ok: true, version, mobileApi: 1, demo: isDemoMode() }` (`MOBILE_API_VERSION` in `src/server/services/health.service.ts`). Expo requires `mobileApi >= 1` and refuses `demo === true` in both `ServerFormScreen` and `connectToServer` (reusing the `incompatible` UI with "use browser" copy; mobile browsers remain supported). Expo contains zero guest/demo branches.
 - **Theme read endpoint**: `GET /api/account/preferences` returns `{ themeMode, themePreset }` (`requireActor`).
 - **Embed cookie & SSR marker**: host writes `pika_embed=mobile; Path=/; Max-Age=31536000; SameSite=Lax` to the origin's WebView `Profile` and flushes before mounting WebView. `src/app/layout.tsx` emits `<html data-embed="mobile">` during SSR, hiding `AppSidebar`, `SearchDialog`, and mobile settings `InsetHeader`, aligning chat `InsetHeader` to `60dp`, and applying `[data-embed="mobile"]` styles in `src/app/globals.css`.
 - **`NavigationProvider` partitioning**: keyed on `document.documentElement.dataset.embed === "mobile"` (not `window.pikaNative.mobile`):
@@ -154,3 +154,38 @@ fetched.file.parentFile!!.deleteRecursively()
 // Correct: save on the same thread, then delete
 try { save(activity, fetched.file.name) { /* copy */ } } finally { fetched.file.parentFile!!.deleteRecursively() }
 ```
+
+## P4 Settings, Assistants, Native Memory/Knowledge & Embed Closing (Landed in P4)
+
+### Kotlin & `expo-file-system` Additions
+
+```ts
+// modules/pika-webview/index.ts
+getLocale(): string | null; // synchronous read of SharedPreferences("pika") "locale"
+setLocale(locale: string | null): Promise<void>; // persists & refreshes notification channel names
+areNotificationsEnabled(): Promise<boolean>;
+openNotificationSettings(): Promise<void>; // Settings.ACTION_APP_NOTIFICATION_SETTINGS (API 26+)
+clearWebCache(): Promise<void>; // ONLY webView.clearCache(true) — never deletes preview/
+copyTextToClipboard(text: string): Promise<void>;
+shareLink(title: string, url: string): Promise<void>;
+openAuthenticatedFile(origin: string, url: string): Promise<void>;
+resolveContentUriMeta(uri: string): Promise<{ name: string; mimeType: string; sizeBytes: number }>;
+importConversationZip(origin: string, assistantId: string, uri: string): Promise<{ status: number; body: string } | null>; // null = not a valid export ZIP
+```
+
+- **Knowledge document upload**: `expo-file-system` (`~58.0.18`, explicitly declared in `native/mobile-expo/package.json`) handles file picking (`File.pickFileAsync()`) and multipart uploads (`UploadTask` with `UploadType.MULTIPART`: `parameters` written before `file`, UTF-8 filenames preserved, empty `ReactCookieJarContainer` so S3 direct POST never receives session cookies). Call `resolveContentUriMeta(uri)` first (JS `file.name` returns opaque SAF document IDs; `statSize` returns `-1` when unknown so Kotlin uses `statSize?.takeIf { it >= 0 } ?: openableSize`). Proxy 401 calls `notifyUnauthorized(origin)`. Client preflight checks size + blocks image/audio/video only; server owns document format validation.
+- **Conversation ZIP import (`PikaZipImport.kt`)**: JS picks `.zip` via `File.pickFileAsync({ mimeTypes: ["application/zip"] })`; Kotlin `AsyncFunction("importConversationZip") Coroutine` reads Profile cookies on `Dispatchers.Main` and runs on `Dispatchers.IO` (never blocking Expo's default async queue). Copies URI to a single temp `.zip` (`cacheDir/import/`, deleted in `finally`, cleaned on `OnCreate`), computes exact multipart `Content-Length` from `ZipFile` central directory entries, and streams with `HttpURLConnection` (`connectTimeout = 15_000`, `readTimeout = 0` matching Web so slow attachment extraction never triggers duplicate retries, preserving verbatim `"files/..."` UTF-8 filenames). UI shows a non-blocking importing banner and auto-navigates to the imported topic **only** when still on the same server AND currently on Workspace Hub (`hubOpen && overlayStack.length === 0`) or lone `AllAssistantsScreen`; otherwise refreshes caches and toasts success.
+
+### Overlay Stack, Locale/Font Sync & Native Screen Contracts
+
+- **Unified `overlayStack` & back guard**: `AppShell` stacks search, settings, assistant screens, and ephemeral `embed` overlays in one ordered array (`resolveWorkspaceOverlayForHref` dispatches `/settings/*` routes). `EmbedSettingsOverlay` fires `onUnmount(href)` inside its `useEffect` unmount cleanup (covering back button, hardware back, AND notification taps); `AppShell` maps `href` through `getEmbedInvalidation` and skips it once the phase is no longer `workspace` (sign-out / 401). Top-bar back and hardware back share one `backFromOverlay`, so screens never repeat the guard themselves. `overlayBackGuardRef` intercepts back press with M3 `AlertDialog` confirmation when `AssistantEditorScreen` has unsaved edits or `SettingsAccountScreen` is showing one-time 2FA backup codes.
+- **Locale, chat size & appearance sync**:
+  - `src/i18n/index.ts` initializes module-level `currentLocaleOverride` synchronously via `PikaWebViewModule.getLocale()` so non-React callers (`getMessages()`) and React (`PikaLocaleProvider` / `useMessages()`) stay in lockstep; Kotlin (`PikaLocale.localizedContext`) reads the same `"locale"` pref for notifications, keep-alive, and file transfer strings. Pass `intlLocale(locale)` (`"zh-Hans-CN"` for `"zh-CN"`) into `Intl.DateTimeFormat`, because Android Hermes Intl does not match bare `"zh-CN"` and falls back to the system locale.
+  - `connectToServer` syncs `NEXT_LOCALE` Cookie ↔ `"locale"` pref right after `ensureMobileEmbedCookie` and before mounting any WebView (including auth): if local pref is unset and Cookie has a valid locale, `setAppLocale(cookieLocale)` persists it for both JS and Kotlin; otherwise local pref is written to `NEXT_LOCALE`.
+  - `pika_chat_size` (1–4, default 2) lives **only** in the server Profile Cookie (no local pref key). Appearance changes PATCH `/api/account/preferences` and send `{ type: "refresh" }` without manually writing `pika_theme` Cookie.
+- **Default models, 2FA, memory & error mapping**:
+  - `SettingsModelsScreen` locks all 4 slot pickers and "Reset all" while loading or saving (`model-preferences.md`), then broadcasts `invalidate(["preferences"])`.
+  - `verifyTwoFactorTotp` passes `ignoreUnauthorized: true` (Better Auth returns HTTP `401 INVALID_CODE` on wrong 6-digit code) and immediately runs `revokeOtherSessions` using the rotated `Set-Cookie`.
+  - `AssistantMemoryScreen` uses `staleTime: 0, gcTime: 0`, sends `{ version }` on PATCH/DELETE, keeps the edit dialog open with draft text on 409 or failed refetch, and re-verifies `(id, source.messageId)` via `refetch()` before jumping to `/assistant/[aid]/[tid]?m=<groupId>&v=<messageId>`.
+  - `src/lib/api-error-messages.ts` centralizes server `messageKey` and Better Auth `code` translations with per-action fallbacks.
+- **Web embed seams**: `ProviderConfigsScreen.tsx` marks the mobile-only inline back button with `data-slot="provider-mobile-back"` (hidden under `html[data-embed="mobile"]`), and `globals.css` adds `max-height: calc(100dvh - 2rem); overflow-y: auto;` to `[data-slot="dialog-content"]` under `html[data-embed="mobile"]`.
