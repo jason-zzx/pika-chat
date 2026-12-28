@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0-rc.1] - 2026-12-28
+
+### Highlights
+
+- **Rebuilt Android App**: Assistants, topics, search, memory, knowledge bases, and most settings are now native Material 3 screens, and you can swipe between the topic list and a chat that stays loaded. Install it over the old app to keep your servers, appearance, and sign-ins. **Update your servers first**: the new app does not connect to servers of version 1.3.0 or older.
+- **Smaller Desktop App**: Pika Chat for Windows, macOS, and Linux was rebuilt without its own copy of a browser, which cuts the download from 104–154 MB to 40–80 MB (the AppImage stays at about 165 MB). Local chats, attachments, API keys, the server list, and settings carry over; remote servers need you to sign in again.
+- **Pika Chat Remote**: A second desktop app of only 2–3 MB (AppImage about 95 MB) for people who just connect to existing servers. It keeps its own data and can be installed next to Pika Chat.
+
+### Feats
+
+- **Android Chat Menus**: Choosing models, reasoning effort, tools, image options, and translation languages, as well as the chat map, now opens native bottom sheets.
+- **Android Image Preview**: Zoom into an image, then copy, edit, save, or share it.
+- **Android Topic List & Search**: Topics show whether they are waiting for approval, generating, or hold a draft, and search results open at the matching message. Reopening the app within 30 minutes returns to your last topic.
+- **Android Colors**: The default theme follows your wallpaper colors on Android 12 or later, in native screens and chats alike.
+- **Two Android Downloads**: Almost every phone needs the `arm64-v8a` APK; `armeabi-v7a` is for old 32-bit phones.
+
+### Fixes
+
+- **Diagrams While Streaming**: Finished diagrams are no longer redrawn with every piece of a streaming reply, which made long replies slow.
+- **Canceling Local Mode**: Canceling **Use on this computer** in the desktop app now really stops it, instead of the local server taking over the window a few seconds later.
+
+### Dev
+
+- **Native Projects**: The Android app is now an Expo project and the desktop apps are Tauri projects. Building the desktop apps needs Rust; see the README.
+
+### Chore
+
+- **Desktop Requirements**: The desktop apps need macOS 14 or later, and the deb packages need Ubuntu 22.04, Debian 12, or later. There is no portable ZIP for Windows anymore, and proxies set by an automatic configuration (PAC) script or SOCKS proxies are not supported on Windows and macOS.
+
 ## [1.3.0] - 2026-12-22
 
 ### Highlights
