@@ -92,7 +92,7 @@ jobs:
         with:
           node-version: 24
           cache: 'pnpm'
-          cache-dependency-path: native/pnpm-lock.yaml
+          cache-dependency-path: native/mobile/pnpm-lock.yaml
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -103,15 +103,21 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build web assets and sync Capacitor
-        run: |
-          pnpm -C native install --frozen-lockfile
-          pnpm -C native/mobile build
-          pnpm -C native/mobile exec cap sync android
+      - name: Install mobile dependencies
+        run: pnpm -C native/mobile install --frozen-lockfile
 
-      - name: Build debug APK
+      - name: TypeScript typecheck
+        run: pnpm -C native/mobile typecheck
+
+      - name: Run unit tests
+        run: pnpm -C native/mobile test
+
+      - name: Generate Android project
+        run: pnpm -C native/mobile run prebuild
+
+      - name: Run Kotlin unit tests and build debug APK
         working-directory: native/mobile/android
-        run: ./gradlew assembleDebug
+        run: ./gradlew :pika-webview:testDebugUnitTest assembleDebug -PreactNativeArchitectures=arm64-v8a
 
   desktop:
     name: Desktop
