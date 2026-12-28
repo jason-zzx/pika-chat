@@ -159,9 +159,10 @@ v1.0.0 前使用 PostgreSQL。首次启动 v1.0.0+ 会自动导入 SQLite：
 
 ## Android 应用
 
-Android 客户端要求 Android 8.0 或更高版本，用于连接一个或多个已部署的 Pika Chat 服务器，支持状态栏主题色同步、键盘高度自适应与系统返回手势。应用不内置服务端，需连接远程服务器使用。
+Android 客户端要求 Android 8.0 或更高版本，用于连接一个或多个已部署的 Pika Chat 服务器。助手、话题、搜索和大部分设置采用原生 Material 3 界面，配色跟随你的主题，回复在后台完成时会发送通知。应用不内置服务端，需连接远程服务器使用。
 
-- **安装**：前往 [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases) 下载 `Pika-Chat-<版本>.apk` 并安装。
+- **安装**：前往 [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases) 下载适合手机的 APK 并安装。绝大多数手机选择 `Pika-Chat-<版本>-arm64-v8a.apk`；`Pika-Chat-<版本>-armeabi-v7a.apk` 用于较旧的 32 位手机。
+- **更新**：直接覆盖安装新的 APK，服务器列表和登录状态都会保留。请先升级服务器：应用无法连接 1.3.0 及更早版本的服务器。
 - **多服务器切换**：可添加多个 Pika Chat 服务器并随时切换，各服务器登录会话相互独立。
 
 在 Android 17 及以上版本中，连接局域网服务器时请允许访问**附近的设备**。连接公网服务器不需要此权限。
@@ -284,7 +285,7 @@ Pika Chat 通过根目录 `.env` 文件或容器环境进行配置：
 - **导出与分享**：`jszip`、`modern-screenshot`、`qrcode`
 - **对象存储适配**：`@aws-sdk/client-s3`、`@aws-sdk/s3-presigned-post`、`@aws-sdk/s3-request-presigner`
 - **国际化引擎**：[next-intl](https://next-intl.dev/)
-- **桌面与移动客户端**：[Tauri 2](https://tauri.app/)（桌面端）、[Capacitor 9](https://capacitorjs.com/)（Android）
+- **桌面与移动客户端**：[Tauri 2](https://tauri.app/)（桌面端）、[Expo SDK 58](https://expo.dev/)（Android）
 - **测试框架**：[Vitest](https://vitest.dev/)、React Testing Library、`:memory:` SQLite 集成测试套件
 
 ---

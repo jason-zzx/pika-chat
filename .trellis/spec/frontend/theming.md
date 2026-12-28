@@ -93,7 +93,9 @@ header — the visible sidebar frame already carries the preset. Its actions
 hover with `bg-sidebar-accent` at every width. Below `md`, `AppShell` gives
 `SidebarInset` its top safe-area inset as a `--sidebar` border
 (`border-t-[length:env(safe-area-inset-top)]`) instead of padding, so the band
-continues under the Android shell's edge-to-edge status bar; every mobile app
+continues under an edge-to-edge status bar, as Android apps up to 1.3.0 have
+it. In the current Android app the inset is 0: the page starts below the status
+bar, and the app fills the area above it with the `--sidebar` color. Every mobile app
 page opens with an `InsetHeader` (chat views, and the settings layout's
 `md:hidden` one). From `md` up that border cannot carry the inset:
 `md:peer-data-[variant=inset]:border` (later and more specific) resets every
@@ -122,9 +124,11 @@ The `pika_theme` cookie survives but is demoted to two roles:
    preference, so the cookie's `resolved` segment decides the first paint.
 
 Format is `mode:resolved:preset`; `parseThemeCookie` still accepts the legacy
-two-segment form (preset → `default`). The native shells also read it (it must
-stay non-httpOnly): their theme observers forward `mode` / `preset` so the
-server list mirrors the last connected server (see `../guides/native-shell.md`). Every local change rewrites the cookie
+two-segment form (preset → `default`). The desktop apps also read it (it must
+stay non-httpOnly): their theme observer forwards `mode` / `preset` so the
+server list mirrors the last connected server (see `../guides/native-shell.md`).
+The native apps write it themselves only for a server that has none yet, so that
+its sign-in page matches the app. Every local change rewrites the cookie
 so anonymous pages stay consistent after sign-out.
 
 Write path: `useUpdateThemePreference` (`src/hooks/`) over one module-level
@@ -147,14 +151,14 @@ this hook — do not write the cookie or PATCH from anywhere else.
 `<meta name="theme-color">` that `RootLayout` renders empty: the top edge of
 every app page is sidebar-colored (inset frame on desktop, header band on
 mobile), so the status bar continues it. That tag is what the installed PWA's
-status bar and the native shells' window chrome read, so it follows mode
+status bar and the desktop apps' window chrome read, so it follows mode
 **and** preset — do
 not reintroduce a static `viewport.themeColor` keyed on `prefers-color-scheme`
 (it ignores the in-app mode and presets). jsdom tests get the tag from
 `vitest.dom.setup.ts`. The manifest's `theme_color` / `background_color` stay
 static (`#fafafa`): Android paints the installed app's navigation bar and
 window background from them, which is why the PWA's bottom bar does not follow
-the theme — the native Android shell owns that fix.
+the theme. The Android app colors its own bars.
 
 Do not add a try/catch fallback around the layout's preference read:
 `resolveActor` already hit the DB for the session, so a failure there 500s

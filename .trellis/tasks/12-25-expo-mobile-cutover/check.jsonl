@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Verify the upgrade contracts still hold and the spec matches the final paths, package, signing and per-ABI builds"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Verify the desktop host contract is intact after the shell-ui cleanup, no stale Capacitor text remains, and release pipeline rules are followed"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify strict TypeScript, tests and lint for the changed files"}

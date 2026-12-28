@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Current Expo Android contracts to preserve and to turn into the only Android spec: prefs and Profile compatibility, cookie order in connectToServer, notifications, build setup"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Capacitor chapter to remove, Kotlin references to update, window.pikaShell contract used by the shell-ui cleanup, release pipeline rules"}
+{"file": ".trellis/tasks/12-25-expo-mobile/design.md", "reason": "Cross-stage decisions on CNG, the standalone workspace and mobileApi versioning"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "TypeScript and test conventions for app.config.ts, storage.ts and shell-ui changes"}

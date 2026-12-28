@@ -102,8 +102,9 @@ hourly server sweep, URL-less web lifecycle, and native shell bridge method
     `bridge?.notifyReplyFinished`.
   - Composer drafts under `temp-*` keys never write to `localStorage` and are
     wiped via `clearTemporaryDrafts()` on toggle-off, leave, or unmount.
-- **Native shells**: see [Native Shell](../guides/native-shell.md) for when
-  the desktop apps and Android delete the chat.
+- **Native shells**: for when they delete the chat, see
+  [Native Shell](../guides/native-shell.md) (desktop apps) and
+  [Native Expo Android App](../guides/native-expo.md#temporary-chats).
 
 ### 4. Validation & Error Matrix
 

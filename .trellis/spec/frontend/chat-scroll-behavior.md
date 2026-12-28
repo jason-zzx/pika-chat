@@ -105,7 +105,7 @@ The once-created observer callback follows growth when
 
 The ResizeObserver watches the scroll **container** as well as the content
 node. A soft keyboard (`interactive-widget=resizes-content`, or the Android
-shell padding the decor view by the IME inset) or a growing composer shrinks
+app padding the WebView's container by the IME inset) or a growing composer shrinks
 the container without changing the content size, and browsers keep
 `scrollTop` (top-anchored) — so with only the content observed, nothing
 re-lands a pinned view and the tail ends up under the keyboard. Any

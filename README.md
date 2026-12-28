@@ -159,9 +159,10 @@ Pre-v1.0.0 instances used PostgreSQL. On first boot, v1.0.0+ imports your data i
 
 ## Android App
 
-An Android 8.0+ app for connecting to one or more deployed Pika Chat servers, with theme-synced system bars, keyboard-aware layout, and system back navigation. There is no on-device server; use a remote one.
+An Android 8.0+ app for connecting to one or more deployed Pika Chat servers, with native Material 3 screens for assistants, topics, search, and most settings, colors that follow your theme, and notifications for replies that finish in the background. There is no on-device server; use a remote one.
 
-- **Install**: download `Pika-Chat-<version>.apk` from [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases) and install it.
+- **Install**: download the APK for your phone from [GitHub Releases](https://github.com/jason-zzx/pika-chat/releases) and install it. Almost every phone needs `Pika-Chat-<version>-arm64-v8a.apk`; `Pika-Chat-<version>-armeabi-v7a.apk` is for old 32-bit phones.
+- **Update**: install the new APK over the old app to keep your servers and sign-ins. Update your servers first: the app does not connect to servers of version 1.3.0 or older.
 - **Multi-Server**: add and switch between multiple Pika Chat servers anytime, each with its own sign-in session.
 
 On Android 17 and later, allow **Nearby devices** when connecting to a local network server. Public servers do not require this permission.
@@ -284,7 +285,7 @@ Configure Pika Chat through environment variables in your `.env` file or deploym
 - **Export & Sharing**: `jszip`, `modern-screenshot`, `qrcode`
 - **Object Storage**: `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/s3-request-presigner`
 - **Internationalization**: [next-intl](https://next-intl.dev/)
-- **Native Clients**: [Tauri 2](https://tauri.app/) (desktop), [Capacitor 9](https://capacitorjs.com/) (Android)
+- **Native Clients**: [Tauri 2](https://tauri.app/) (desktop), [Expo SDK 58](https://expo.dev/) (Android)
 - **Testing**: [Vitest](https://vitest.dev/), React Testing Library, `:memory:` SQLite integration test harness
 
 ---
