@@ -1,6 +1,6 @@
 export type Server = { id: string; name: string; url: string };
 
-export type ServerFailure = "unreachable" | "not-pika" | "lan-denied";
+export type ServerFailure = "unreachable" | "not-pika";
 export type ServerCheck =
   | { ok: true; version: string | null }
   | { ok: false; reason: ServerFailure };
@@ -43,11 +43,9 @@ export interface PikaShell {
   listServers(): Promise<{ servers: Server[]; lastServerId: string | null; activeServerId: string | null }>;
   saveServer(input: { id?: string; name: string; url: string }): Promise<Server>;
   removeServer(id: string): Promise<void>;
-  checkServer(url: string, isCurrent: () => boolean): Promise<ServerCheck | null>;
-  openAppSettings?(): Promise<void>;
+  checkServer(url: string): Promise<ServerCheck>;
   connect(id: string): Promise<void>;
   returnToServer(): Promise<void>;
-  setCanGoBack?(canGoBack: boolean): void;
   onBack?(listener: () => void): () => void;
   // Called whenever a page or the server menu has put new content on screen.
   rendered?(): void;
@@ -57,7 +55,7 @@ export interface PikaShell {
     openLog(): Promise<void>;
     getError(): Promise<string | null>;
   };
-  desktop?: {
+  desktop: {
     setTheme(theme: DesktopThemeColors): void;
     getDeveloperMode(): Promise<boolean>;
     setDeveloperMode(enabled: boolean): Promise<void>;

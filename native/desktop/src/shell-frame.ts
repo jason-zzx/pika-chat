@@ -7,7 +7,7 @@ const chrome = window.top;
 if (chrome && chrome !== window) {
   let back = () => {};
   if (new URLSearchParams(location.search).has("chrome")) {
-    back = () => chrome.pikaShell.desktop?.serverMenu.close();
+    back = () => chrome.pikaShell.desktop.serverMenu.close();
   } else {
     applyAppearance(chrome.pikaChrome.appearance);
   }
@@ -19,5 +19,5 @@ if (chrome && chrome !== window) {
       return () => {};
     },
   };
-  listenForShortcuts({ back: () => back(), openServers: () => chrome.pikaShell.desktop?.serverMenu.open("list") });
+  listenForShortcuts({ back: () => back(), openServers: () => chrome.pikaShell.desktop.serverMenu.open("list") });
 }

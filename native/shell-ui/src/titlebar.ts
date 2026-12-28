@@ -49,8 +49,7 @@ export function applyThemeVars(theme: DesktopThemeColors) {
 }
 
 export async function mountTitlebar(host: PikaShell) {
-  const controls = host.desktop?.windowControls;
-  if (!controls) return;
+  const controls = host.desktop.windowControls;
   document.body.className = "chrome-titlebar";
 
   const bar = document.createElement("header");
