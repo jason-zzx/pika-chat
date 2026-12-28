@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Appearance,
   AppState,
   BackHandler,
   Pressable,
@@ -63,10 +64,10 @@ import {
 import {
   checkServerHealth,
   CONNECT_TIMEOUT_MS,
-  ensureMobileEmbedCookie,
   getAccountPreferences,
   getSession,
   isServerCompatible,
+  MOBILE_EMBED_COOKIE,
   setUnauthorizedHandler,
   signOutServer,
   updateAccountPreferences,
@@ -90,8 +91,10 @@ import {
 import { ensureLanPermission } from "../lib/lan-permission";
 import {
   buildLocaleCookie,
+  buildThemeCookie,
   parseAppLocale,
   parseCookieValue,
+  readAppearance,
   readConnectedSince,
   readLastAssistant,
   readResumeTopic,
@@ -499,27 +502,35 @@ export default function AppShell() {
         return;
       }
 
-      // Ensure pika_embed=mobile and locale cookie/preference sync complete before any WebView mounts.
-      await ensureMobileEmbedCookie(server.url);
+      // Embed, locale and theme cookies must be in the profile before any WebView mounts.
+      // The appearance comes from storage: on a cold start PikaThemeProvider may not have loaded it yet.
+      const [cookie, appearance] = await Promise.all([
+        PikaWebViewModule.getCookie(server.url),
+        readAppearance(),
+      ]);
       if (seq !== connectSeqRef.current) return;
       const storedLocale = getStoredLocale();
-      if (storedLocale) {
-        await PikaWebViewModule.setCookies(server.url, [
-          buildLocaleCookie(storedLocale),
-        ]);
-      } else {
-        const cookieLocale = parseAppLocale(
-          parseCookieValue(
-            await PikaWebViewModule.getCookie(server.url),
-            "NEXT_LOCALE",
-          ),
-        );
-        if (seq !== connectSeqRef.current) return;
-        if (cookieLocale) {
-          await setAppLocale(cookieLocale);
-        }
-      }
+      await PikaWebViewModule.setCookies(server.url, [
+        MOBILE_EMBED_COOKIE,
+        ...(storedLocale ? [buildLocaleCookie(storedLocale)] : []),
+        // Only for the first sign-in page; afterwards the account preference owns this cookie.
+        ...(parseCookieValue(cookie, "pika_theme") === null
+          ? [
+              buildThemeCookie(
+                appearance,
+                Appearance.getColorScheme() === "dark",
+              ),
+            ]
+          : []),
+      ]);
       if (seq !== connectSeqRef.current) return;
+      const cookieLocale = parseAppLocale(
+        parseCookieValue(cookie, "NEXT_LOCALE"),
+      );
+      if (!storedLocale && cookieLocale) {
+        await setAppLocale(cookieLocale);
+        if (seq !== connectSeqRef.current) return;
+      }
 
       const [healthRes, sessionRes] = await Promise.allSettled([
         checkServerHealth(server.url, { timeoutMs: CONNECT_TIMEOUT_MS }),
