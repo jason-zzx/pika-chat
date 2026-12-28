@@ -16,7 +16,6 @@ if (chrome && chrome !== window) {
     rendered: () => chrome.pikaChrome.rendered(window),
     onBack: (listener) => {
       back = listener;
-      return () => {};
     },
   };
   listenForShortcuts({ back: () => back(), openServers: () => chrome.pikaShell.desktop.serverMenu.open("list") });

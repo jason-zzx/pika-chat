@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Server } from "./host";
 import {
   LOCAL_SERVER_ID,
-  canShellGoBack,
   resolveInitialStack,
   stepShellBack,
   type ShellScreen,
@@ -72,7 +71,7 @@ describe("stack transitions and back dispatch", () => {
   it("closes open dialog before popping stack or returning to active server", () => {
     const stack: ShellScreen[] = [{ kind: "list" }, { kind: "form", allowCancel: true }];
     expect(stepShellBack(stack, "s1", true)).toEqual({ action: "closeDialog" });
-    expect(canShellGoBack([{ kind: "list" }], null, true)).toBe(true);
+    expect(stepShellBack([{ kind: "list" }], null, true)).toEqual({ action: "closeDialog" });
   });
 
   it("pops sub-screens back to list before returning to active server", () => {
@@ -87,7 +86,6 @@ describe("stack transitions and back dispatch", () => {
 
   it("becomes a no-op and disables back when at depth 1 with no active server", () => {
     const stack: ShellScreen[] = [{ kind: "list" }];
-    expect(canShellGoBack(stack, null, false)).toBe(false);
     expect(stepShellBack(stack, null, false)).toEqual({ action: "noop" });
   });
 });

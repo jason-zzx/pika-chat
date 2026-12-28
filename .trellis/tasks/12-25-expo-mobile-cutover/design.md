@@ -159,7 +159,7 @@ grep -q "SHA-256 digest: $CERT_SHA256" <<< "$certs"
 - `style.css`：`.permission-actions`、`.message .btn`、`.footer-version`、`safe-area-inset-*`、`max-width: 420px` 段（桌面窗口最小宽度为 640）。
 - `package.json`：只有 `native/mobile` 引用的 `./app` 导出。
 
-**保留** `onBack`（桌面的 `shell-frame.ts` 在用）、`canShellGoBack`（Esc 键在用）和 `style.css` 的 `max-width: 767px` 段：桌面窗口可以缩到 640，这段在桌面端会生效，删掉会改变返回按钮的大小。
+**保留** `onBack`（桌面的 `shell-frame.ts` 在用）和 `style.css` 的 `max-width: 767px` 段：桌面窗口可以缩到 640，这段在桌面端会生效，删掉会改变返回按钮的大小。
 
 `src/` 中 `window.pikaNative` 的可选方法不动，已安装的旧应用还会连接新服务端。
 

@@ -3,7 +3,6 @@ import type { DesktopThemeColors, PikaShell, Server, ServerFailure } from "./hos
 import { t } from "./i18n";
 import {
   LOCAL_SERVER_ID,
-  canShellGoBack,
   resolveInitialStack,
   stepShellBack,
   type ShellScreen,
@@ -237,7 +236,7 @@ async function mountShellPages() {
     ) {
       return;
     }
-    if (!canShellGoBack(shellStack, activeServerId, activeDialog !== null)) return;
+    if (stepShellBack(shellStack, activeServerId, activeDialog !== null).action === "noop") return;
     event.preventDefault();
     handleBack();
   });
