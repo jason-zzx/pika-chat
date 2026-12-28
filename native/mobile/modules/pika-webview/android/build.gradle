@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.jasonzzx.pikawebview'
+version = '0.0.0'
+
+android {
+  namespace "io.github.jasonzzx.pikawebview"
+  testOptions {
+    unitTests.all {
+      systemProperty "sun.net.http.allowRestrictedHeaders", "true"
+    }
+  }
+}
+
+dependencies {
+  compileOnly "com.facebook.react:react-android"
+  implementation "androidx.browser:browser:1.10.0"
+  implementation "androidx.webkit:webkit:1.17.1"
+  testImplementation "junit:junit:4.13.2"
+}

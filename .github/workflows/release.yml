@@ -210,7 +210,7 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   build-android:
-    name: Build Android APK
+    name: Build Android APKs
     needs: quality-gate
     runs-on: ubuntu-latest
 
@@ -226,7 +226,7 @@ jobs:
         with:
           node-version: 24
           cache: 'pnpm'
-          cache-dependency-path: native/pnpm-lock.yaml
+          cache-dependency-path: native/mobile/pnpm-lock.yaml
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -237,29 +237,51 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build web assets and sync Capacitor
-        run: |
-          pnpm -C native install --frozen-lockfile
-          pnpm -C native/mobile build
-          pnpm -C native/mobile exec cap sync android
+      - name: Install mobile dependencies
+        run: pnpm -C native/mobile install --frozen-lockfile
+
+      - name: Generate Android project
+        run: pnpm -C native/mobile run prebuild
 
       - name: Decode signing keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pika-chat-release.p12"
 
-      - name: Build signed release APK
+      # -P, not ORG_GRADLE_PROJECT_*: gradlew runs in dash, which drops variables with dots in their names.
+      - name: Build signed release APKs
         working-directory: native/mobile/android
+        shell: bash
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/pika-chat-release.p12
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: ./gradlew assembleRelease
-
-      - name: Rename APK
         run: |
-          version="$(node -p "require('./package.json').version")"
-          mkdir android-assets
-          cp native/mobile/android/app/build/outputs/apk/release/app-release.apk "android-assets/Pika-Chat-${version}.apk"
+          version="$(node -p "require('../../../package.json').version")"
+          mkdir "$GITHUB_WORKSPACE/android-assets"
+          for abi in arm64-v8a armeabi-v7a; do
+            ./gradlew assembleRelease \
+              -PreactNativeArchitectures="$abi" \
+              -Pandroid.injected.signing.store.file="$ANDROID_KEYSTORE_PATH" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias=pika-chat \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEYSTORE_PASSWORD"
+            cp app/build/outputs/apk/release/app-release.apk \
+              "$GITHUB_WORKSPACE/android-assets/Pika-Chat-${version}-${abi}.apk"
+          done
+
+      # Without the signing properties Gradle silently signs with the debug key of the template, and
+      # installed apps refuse an update with another certificate than the one of v1.3.0.
+      - name: Verify signing certificate
+        shell: bash
+        env:
+          CERT_SHA256: 1bab884c49a435a08fe0d890779cd30c43c4228046008eab27729332cdd33195
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          for apk in android-assets/*.apk; do
+            certs="$("$apksigner" verify --print-certs "$apk")"
+            printf '%s\n' "$apk" "$certs"
+            grep -q "SHA-256 digest: $CERT_SHA256" <<< "$certs"
+          done
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v7

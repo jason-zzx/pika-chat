@@ -1,6 +1,5 @@
 packages:
   - shell-ui
   - desktop
-  - mobile
 allowBuilds:
   esbuild: true
