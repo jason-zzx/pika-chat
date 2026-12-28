@@ -8,10 +8,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useReducer,
   useState,
   type ReactNode,
 } from "react";
-import { useColorScheme } from "react-native";
+import { AppState, useColorScheme } from "react-native";
 
 import {
   readAppearance,
@@ -36,7 +37,8 @@ export type PikaThemeValue = {
   preset: string;
   resolvedScheme: "light" | "dark";
   colors: PikaColorTokens;
-  colorOverrides: Partial<MaterialColors> | undefined;
+  /** Pass to every Compose `Host`: a mounted one does not follow a new system palette by itself. */
+  colorOverrides: Partial<MaterialColors>;
   /** CSS rule applied via WebView `adoptedStyleSheets`; empty string for named presets. */
   dynamicCss: string;
   setPreference: (next: { mode?: ThemeMode; preset?: string }) => Promise<void>;
@@ -72,6 +74,14 @@ export function PikaThemeProvider({ children }: { children: ReactNode }) {
   const resolvedScheme: "light" | "dark" =
     mode === "system" ? (systemScheme === "dark" ? "dark" : "light") : mode;
 
+  // `useMaterialColors` reads the system palette only while rendering, and a new wallpaper causes no render.
+  const [, rereadPalette] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") rereadPalette();
+    });
+    return () => sub.remove();
+  }, []);
   const materialColors = useMaterialColors({ colorScheme: resolvedScheme });
 
   const setPreference = useCallback(
@@ -101,7 +111,7 @@ export function PikaThemeProvider({ children }: { children: ReactNode }) {
       preset,
       resolvedScheme,
       colors,
-      colorOverrides: presetColors,
+      colorOverrides: presetColors ?? materialColors,
       dynamicCss: presetColors ? "" : buildDynamicCss(materialColors),
       setPreference,
       systemBarOverride,
