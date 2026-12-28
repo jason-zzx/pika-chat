@@ -83,12 +83,10 @@ function readShellTheme(): DesktopThemeColors {
 }
 
 async function mountShellPages() {
-  if (host.desktop) {
-    const syncShellTheme = () => host.desktop?.setTheme(readShellTheme());
-    syncShellTheme();
-    // Registered after the host's own listener, so the `.dark` class is already updated here.
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncShellTheme);
-  }
+  const syncShellTheme = () => host.desktop.setTheme(readShellTheme());
+  syncShellTheme();
+  // Registered after the host's own listener, so the `.dark` class is already updated here.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncShellTheme);
 
   type Child = Node | string;
 
@@ -132,10 +130,6 @@ async function mountShellPages() {
   let shellStack: ShellScreen[] = [];
   let activeDialog: HTMLDialogElement | null = null;
 
-  const syncCanGoBack = () => {
-    host.setCanGoBack?.(canShellGoBack(shellStack, activeServerId, activeDialog !== null));
-  };
-
   function confirmDialog(title: string, body: string, confirmLabel: string): Promise<boolean> {
     return new Promise((resolve) => {
       const dialog = el(
@@ -145,7 +139,6 @@ async function mountShellPages() {
           onclose: () => {
             if (activeDialog === dialog) activeDialog = null;
             dialog.remove();
-            syncCanGoBack();
             resolve(dialog.returnValue === "confirm");
           },
           onclick: (event) => {
@@ -164,7 +157,6 @@ async function mountShellPages() {
       activeDialog = dialog;
       document.body.append(dialog);
       dialog.showModal();
-      syncCanGoBack();
     });
   }
 
@@ -172,7 +164,6 @@ async function mountShellPages() {
     const view = el("main", { className: "view" }, ...children);
     document.body.replaceChildren(view);
     view.querySelector<HTMLElement>("[data-focus]")?.focus();
-    syncCanGoBack();
     host.rendered?.();
   }
 
@@ -252,7 +243,6 @@ async function mountShellPages() {
   });
 
   function shellFooter(developerMode: boolean): HTMLElement {
-    const desktop = host.desktop;
     let enabled = developerMode;
     let clicks = 0;
     let timer: number | undefined;
@@ -261,16 +251,11 @@ async function mountShellPages() {
     const sep = el("span", { className: "footer-sep", textContent: "·" });
     sep.setAttribute("aria-hidden", "true");
 
-    const versionNode = desktop
-      ? el("button", {
-          type: "button",
-          className: "footer-action",
-          textContent: `v${host.appVersion}`,
-        })
-      : el("span", {
-          className: "footer-version",
-          textContent: `v${host.appVersion}`,
-        });
+    const versionButton = el("button", {
+      type: "button",
+      className: "footer-action",
+      textContent: `v${host.appVersion}`,
+    });
 
     const checkUpdatesButton = el("button", {
       type: "button",
@@ -291,52 +276,46 @@ async function mountShellPages() {
     };
 
     const paint = () => {
-      const extras =
-        desktop && enabled
-          ? [
-              button(t("openDevTools"), () => void desktop.openDevTools(), "ghost"),
-              button(t("openDesktopLog"), () => void desktop.openDesktopLog(), "ghost"),
-            ]
-          : [];
-      footer.replaceChildren(versionNode, sep, checkUpdatesButton, ...(hint.textContent ? [hint] : []), ...extras);
+      const extras = enabled
+        ? [
+            button(t("openDevTools"), () => void host.desktop.openDevTools(), "ghost"),
+            button(t("openDesktopLog"), () => void host.desktop.openDesktopLog(), "ghost"),
+          ]
+        : [];
+      footer.replaceChildren(versionButton, sep, checkUpdatesButton, ...(hint.textContent ? [hint] : []), ...extras);
     };
 
-    if (desktop && versionNode instanceof HTMLButtonElement) {
-      versionNode.onclick = async () => {
-        if (enabled) return;
-        window.clearTimeout(timer);
-        clicks += 1;
-        timer = window.setTimeout(() => {
-          clicks = 0;
-          hint.textContent = "";
-          paint();
-        }, 1500);
+    versionButton.onclick = async () => {
+      if (enabled) return;
+      window.clearTimeout(timer);
+      clicks += 1;
+      timer = window.setTimeout(() => {
+        clicks = 0;
+        hint.textContent = "";
+        paint();
+      }, 1500);
 
-        if (clicks >= 5) {
-          clicks = 0;
-          window.clearTimeout(timer);
-          await desktop.setDeveloperMode(true);
-          enabled = true;
-          hint.textContent = t("developerModeEnabled");
-          paint();
-          return;
-        }
-        if (clicks >= 3) {
-          hint.textContent = t("developerModeClicks", { count: String(5 - clicks) });
-          paint();
-        }
-      };
-    }
+      if (clicks >= 5) {
+        clicks = 0;
+        window.clearTimeout(timer);
+        await host.desktop.setDeveloperMode(true);
+        enabled = true;
+        hint.textContent = t("developerModeEnabled");
+        paint();
+        return;
+      }
+      if (clicks >= 3) {
+        hint.textContent = t("developerModeClicks", { count: String(5 - clicks) });
+        paint();
+      }
+    };
 
     paint();
     return footer;
   }
 
   async function renderList(run: number) {
-    const [state, devMode] = await Promise.all([
-      host.listServers(),
-      host.desktop ? host.desktop.getDeveloperMode() : Promise.resolve(false),
-    ]);
+    const [state, devMode] = await Promise.all([host.listServers(), host.desktop.getDeveloperMode()]);
     if (run !== navigation) return;
     servers = state.servers;
     activeServerId = state.activeServerId;
@@ -489,11 +468,7 @@ async function mountShellPages() {
     );
   }
 
-  const errorKey = { unreachable: "unreachable", "not-pika": "notPika", "lan-denied": "lanDenied" } as const;
-
-  function appSettingsButton() {
-    return button(t("openAppSettings"), () => void host.openAppSettings?.());
-  }
+  const errorKey = { unreachable: "unreachable", "not-pika": "notPika" } as const;
 
   function renderForm(run: number, server?: Server, allowCancel = true) {
     let warned = false;
@@ -537,15 +512,10 @@ async function mountShellPages() {
       }
       if (!warned) {
         submit.disabled = true;
-        const check = await host.checkServer(url, () => run === navigation && url === normalizeServerUrl(urlInput.value));
+        const check = await host.checkServer(url);
         submit.disabled = false;
-        if (!check || run !== navigation) return;
+        if (run !== navigation) return;
         if (!check.ok) {
-          if (check.reason === "lan-denied") {
-            message.replaceChildren(t("lanDeniedBody"), el("br"), appSettingsButton());
-            submit.textContent = t("retry");
-            return;
-          }
           warned = true;
           message.textContent = t(`${errorKey[check.reason]}Title`);
           submit.textContent = t("saveAnyway");
@@ -569,8 +539,8 @@ async function mountShellPages() {
         button(t("cancel"), cancelOrBack, "ghost", true),
       ),
     );
-    const check = await host.checkServer(server.url, () => run === navigation);
-    if (!check || run !== navigation) return;
+    const check = await host.checkServer(server.url);
+    if (run !== navigation) return;
     if (!check.ok) {
       replaceAndRender({ kind: "error", serverId: server.id, reason: check.reason });
       return;
@@ -614,9 +584,8 @@ async function mountShellPages() {
       heading(t(`${key}Title`), detail || t(`${key}Body`)),
       el(
         "div",
-        { className: reason === "lan-denied" ? "actions permission-actions" : "actions" },
+        { className: "actions" },
         button(t("retry"), () => replaceAndRender({ kind: "connecting", serverId: server.id }), "primary", true),
-        ...(reason === "lan-denied" ? [appSettingsButton()] : []),
         button(t("back"), () => resetAndRender({ kind: "list" })),
       ),
     );
@@ -676,6 +645,5 @@ async function mountShellPages() {
     lastServerId: initial.lastServerId,
     hasLocal: Boolean(host.local),
   });
-  syncCanGoBack();
   await renderTop();
 }

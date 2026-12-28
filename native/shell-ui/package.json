@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./app": "./src/main.ts",
     "./appearance": "./src/appearance.ts",
     "./host": "./src/host.ts",
     "./page-theme": "./src/page-theme.ts",

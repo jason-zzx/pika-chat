@@ -187,11 +187,7 @@ body.chrome-titlebar {
 .view {
   max-width: 520px;
   margin: 0 auto;
-  padding:
-    calc(48px + env(safe-area-inset-top, 0px))
-    calc(24px + env(safe-area-inset-right, 0px))
-    calc(48px + env(safe-area-inset-bottom, 0px))
-    calc(24px + env(safe-area-inset-left, 0px));
+  padding: 48px 24px;
 }
 
 h1 {
@@ -237,15 +233,6 @@ h1 {
 
 .actions.end {
   justify-content: flex-end;
-}
-
-.permission-actions {
-  flex-wrap: wrap;
-}
-
-.message .btn {
-  margin-top: 8px;
-  color: var(--foreground);
 }
 
 .btn {
@@ -514,18 +501,14 @@ input:focus-visible {
   font-size: 12px;
 }
 
-.footer-version,
 .footer-action {
   padding: 2px 6px;
+  border: 0;
   border-radius: 6px;
+  background: transparent;
   color: var(--muted-foreground);
   font: inherit;
   opacity: 0.7;
-}
-
-.footer-action {
-  border: 0;
-  background: transparent;
   cursor: pointer;
   transition: opacity 120ms ease, color 120ms ease;
 }
@@ -574,20 +557,4 @@ dialog.confirm-dialog h2 {
 
 dialog.confirm-dialog p {
   margin: 0 0 18px;
-}
-
-@media (max-width: 420px) {
-  .view {
-    padding:
-      calc(32px + env(safe-area-inset-top, 0px))
-      calc(16px + env(safe-area-inset-right, 0px))
-      calc(32px + env(safe-area-inset-bottom, 0px))
-      calc(16px + env(safe-area-inset-left, 0px));
-  }
-
-  .row-actions .btn {
-    height: 28px;
-    padding: 0 8px;
-    font-size: 13px;
-  }
 }

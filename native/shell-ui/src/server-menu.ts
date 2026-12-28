@@ -23,8 +23,7 @@ function iconSvg(pathD: string, className: string): SVGSVGElement {
 }
 
 export async function mountServerMenu(host: PikaShell) {
-  const menuApi = host.desktop?.serverMenu;
-  if (!menuApi) return;
+  const menuApi = host.desktop.serverMenu;
 
   document.documentElement.classList.add("chrome-transparent");
   document.body.className = "chrome-transparent";
