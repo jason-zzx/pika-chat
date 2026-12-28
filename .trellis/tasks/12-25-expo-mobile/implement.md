@@ -88,3 +88,22 @@ cd native/mobile-expo/android && ./gradlew assembleRelease
 - `src/app/layout.tsx`、`src/app/(app)/layout.tsx`、`src/app/(app)/settings/layout.tsx`、`src/components/providers/NavigationProvider.tsx`（影响全站 SSR、水合与返回栈）
 - `src/components/chat/Composer.tsx`、`ModelPicker.tsx`、`SearchModePicker.tsx`、`ImageParamsPicker.tsx`、`ChatMapDialog.tsx`、`ExtensionToolCall.tsx`、`src/components/common/ImagePreviewDialog.tsx`（仅在 `window.pikaNative?.mobile` 存在时走原生分支）
 - `native/pnpm-workspace.yaml`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`、`.trellis/spec/guides/native-shell.md`（P5 切替发布与规格更新）
+
+---
+
+## 5. 总验收记录（2026-12-28）
+
+AC1–AC4 先对照各子任务的验收记录逐条核对，只补测没有记录的内容。补测环境：Android 17 模拟器（`pika-api37qpr2`）、系统语言中文、正式签名的 `arm64-v8a` Release 包、当前分支的生产构建服务端，模型与 MCP 授权服务为本地模拟。
+
+| 验收项 | 结论 | 依据 |
+| --- | --- | --- |
+| AC1 | 通过 | P1、P2 的手势、门禁与冷启动验收，P4 的返回链；本次补测 Android 17 上进程被杀后点通知冷启动直达原话题 |
+| AC2 | 通过 | P2 的弹层与图片预览、P4 的记忆与外观走查、P5 的 S3 直传；本次发现并修复运行期间更换系统配色后的混色，见下 |
+| AC3 | 通过 | P1 的端口隔离与页内返回，P2 的切服、删话题与导航页同步，P5 的点通知离开嵌入页后刷新、MCP 重新授权链接 |
+| AC4 | 通过 | P3 在 API 36 的全流程与 API 37 的局域网权限、下载；本次在 Android 17 补测见下 |
+
+**本次在 Android 17 补测通过**：通知权限申请；后台保活启动与结束后自动停止；后台完成通知，前台回复不发通知；MCP 授权的取消与批准；中文文件名附件用系统应用打开且内容正确；临时对话切后台保留、强制停止后重开即从服务端删除；手动检查更新；以上流程经过的页面、通知与授权提示均为中文。没有崩溃。
+
+**发现并修复**：`default` 主题下，应用运行期间更换系统配色（如换壁纸），原生页与网页仍是旧颜色，新打开的原生弹层却用新颜色，重启后才恢复。`PikaThemeProvider` 只在渲染时读取系统配色，而 Compose `Host` 只在创建时各自读取。现在切回前台时重新读取一次，并把同一份颜色传给所有 `Host`。用重新构建的 `arm64-v8a` Release 包复测：不重启应用，通用设置页、导航页、聊天页与工具弹层一起变色；系统浅色、应用深色时颜色一致。两个架构的 APK 都已重新构建并核对证书。
+
+**仍未测**：10 分钟 OAuth 超时；Android 17 上授权晚返回（API 36 已测）；导航页的「等待确认」状态（P2 时按用户决定跳过）；`.local` 与 IPv6 地址；`armeabi-v7a` 包实际运行；Android 8–11 启动画面；厂商省电策略等只能在实体机上确认的项目。
