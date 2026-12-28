@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 86
-- **Last Active**: 2026-12-26
+- **Total Sessions**: 87
+- **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~294 | Active |
+| `journal-2.md` | ~326 | Active |
 | `journal-1.md` | ~2000 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 87 | 2026-12-28 | P5 Expo Android cutover | `85ea613`, `a774823`, `a59e6be`, `bd7c6ac`, `97481cc`, `9e9c13d` | `dev-v1.4` |
 | 86 | 2026-12-26 | P3 Expo Android system capabilities | `a7c4a2c`, `6513e7f`, `d678b30` | `dev-v1.4` |
 | 85 | 2026-12-26 | P2 Expo mobile core navigation, native chat sheets, and image preview | `f6246b1`, `4df7557`, `f69e450` | `dev-v1.4` |
 | 84 | 2026-12-25 | Expo Mobile Migration Plan & P1 Foundation | `9f5a435`, `3fd01b4`, `08a287d`, `7b6bc6b` | `dev-v1.4` |

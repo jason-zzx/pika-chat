@@ -292,3 +292,35 @@ Planned, implemented, verified, ponytail-simplified, and archived P3 (12-25-expo
 ### Next Steps
 
 - P4 (12-25-expo-mobile-settings-assistants): technical design and implementation plan
+
+
+## Session 87: P5 Expo Android cutover
+<!-- trellis-session: v=2 fp=9f05adc788d87f68 -->
+
+**Date**: 2026-12-28
+**Task**: P5 Expo Android cutover
+**Branch**: `dev-v1.4`
+
+### Summary
+
+Planned, implemented, verified, ponytail-simplified, and archived P5 (12-25-expo-mobile-cutover): the Expo app replaces the Capacitor app in native/mobile with the release identity, upgrades a signed v1.3.0 install in place, and ships as arm64-v8a and armeabi-v7a APKs; CI and release.yml build it, and shell-ui no longer has code for the old Android app. Force-pushed dev-v1.4 at the user's request; CI and a release trial on bd7c6ac passed without publishing anything. The later simplification commit was only checked locally.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `85ea613` | feat(mobile-expo): take over the release identity and match the Capacitor app |
+| `a774823` | build(mobile): replace the Capacitor app with the Expo project |
+| `a59e6be` | refactor(native): drop the old Android app's code from shell-ui |
+| `bd7c6ac` | docs: describe the Expo Android app and record P5 acceptance |
+| `97481cc` | refactor: trim leftovers of the Android cutover |
+| `9e9c13d` | docs(trellis): record the CI and release trial results of P5 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 12-25-expo-mobile: go through AC1-AC4 one by one, then the public-server acceptance (AC6) with a self-built image
+- Optional, not started: retry only the DMG step on Intel macOS runners; the code block download button in the Android app
