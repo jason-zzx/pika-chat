@@ -5,12 +5,14 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { usePikaNative } from "@/hooks/use-pika-native";
+import { isMobileEmbedDocument } from "@/lib/embed";
 
 export default function DesktopServerChip() {
   const native = usePikaNative();
   const t = useTranslations("Layout.desktopServer");
 
-  if (!native) {
+  // The Expo app floats its own switch button over the page.
+  if (!native || isMobileEmbedDocument()) {
     return null;
   }
 

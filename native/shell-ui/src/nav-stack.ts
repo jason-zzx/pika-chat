@@ -51,14 +51,6 @@ export function resolveInitialStack(input: InitialStackInput): ShellScreen[] {
   return [{ kind: "list" }];
 }
 
-export function canShellGoBack(
-  stack: readonly ShellScreen[],
-  activeServerId: string | null,
-  dialogOpen: boolean,
-): boolean {
-  return stepShellBack(stack, activeServerId, dialogOpen).action !== "noop";
-}
-
 export type BackOutcome =
   | { action: "closeDialog" }
   | { action: "pop"; stack: ShellScreen[] }

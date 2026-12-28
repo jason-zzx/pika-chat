@@ -251,7 +251,6 @@ jobs:
       # -P, not ORG_GRADLE_PROJECT_*: gradlew runs in dash, which drops variables with dots in their names.
       - name: Build signed release APKs
         working-directory: native/mobile/android
-        shell: bash
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/pika-chat-release.p12
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -272,7 +271,6 @@ jobs:
       # Without the signing properties Gradle silently signs with the debug key of the template, and
       # installed apps refuse an update with another certificate than the one of v1.3.0.
       - name: Verify signing certificate
-        shell: bash
         env:
           CERT_SHA256: 1bab884c49a435a08fe0d890779cd30c43c4228046008eab27729332cdd33195
         run: |

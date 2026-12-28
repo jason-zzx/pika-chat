@@ -95,7 +95,7 @@ cd native/mobile/android && ./gradlew :pika-webview:testDebugUnitTest assembleDe
 
 验收中发现并处理，均已在重新构建的 `arm64-v8a` Release 包上复测：
 
-- 登录页内网页版的服务器切换按钮点了没有反应，又与右上角的原生按钮重复。`(auth)/layout.tsx` 按 `pika_embed=mobile` 隐藏网页版按钮；桌面端与旧版 Android 应用不写这个 Cookie，不受影响。
+- 登录页内网页版的服务器切换按钮点了没有反应，又与右上角的原生按钮重复。`DesktopServerChip` 在 `data-embed="mobile"` 的页面不显示；桌面端与旧版 Android 应用不写这个 Cookie，不受影响。
 - 外部的 `pikachat://` 链接会打开 expo-router 的 404 页，运行中和冷启动都能复现；现在所有外部链接都不触发导航。
 
 发现但不在本任务范围：代码块右上角的下载按钮在应用内没有反应，v1.3.0 也是如此（WebView 不处理 `blob:` 下载）。

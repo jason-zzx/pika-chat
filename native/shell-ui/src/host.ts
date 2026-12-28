@@ -46,7 +46,7 @@ export interface PikaShell {
   checkServer(url: string): Promise<ServerCheck>;
   connect(id: string): Promise<void>;
   returnToServer(): Promise<void>;
-  onBack?(listener: () => void): () => void;
+  onBack?(listener: () => void): void;
   // Called whenever a page or the server menu has put new content on screen.
   rendered?(): void;
   checkForUpdates(): Promise<void>;
