@@ -69,7 +69,7 @@
 - [x] **AC3 · 分包**：两个 Release APK 各只含一种架构，`versionCode` 正确，证书指纹与 v1.3.0 相同，arm64 包不超过 20 MB。Release 包（R8 加资源压缩）走通主流程：连接、聊天、原生弹层、图标、通知图标、图片预览、设置中心、知识库上传与 ZIP 导入。
 - [x] **AC4 · 清理**：仓库中除历史任务、更新日志、解释旧数据格式的注释和规格说明外没有 Capacitor 引用；Web 的 `pnpm lint`、`pnpm typecheck`、`pnpm check:themes`、`pnpm test`，以及 `pnpm -C native -r typecheck`、`pnpm -C native -r test`、`pnpm -C native/desktop build` 和桌面端 `cargo test` 全部通过。
 - [x] **AC5 · 补测 P4 未测项**：在启用 S3 直传的服务端上传知识库文档；在嵌入设置页改动配置后点通知离开，聊天页与原生数据即时刷新；聊天页的 MCP 重新授权链接由嵌入容器打开，不带走聊天页。
-- [x] **AC6 · 工作流**：`ci.yml` 与 `release.yml` 的 Android 步骤已在本机按原命令跑通，其中 `ci.yml` 的步骤在不含根目录依赖的干净副本中运行。推送后 GitHub Actions 的结果另行确认。
+- [x] **AC6 · 工作流**：`ci.yml` 与 `release.yml` 的 Android 步骤已在本机按原命令跑通，其中 `ci.yml` 的步骤在不含根目录依赖的干净副本中运行。推送后 CI 与 Release 试跑均已通过。
 - [x] **AC7 · 文档**：`native-expo.md`、`native-shell.md`、三份 README 与最终实现一致。
 
-**转到总任务，不阻塞本任务归档**：新版服务端发布后，用公网服务端完成连接与附件下载，Android 17 上未授予局域网权限时也不受影响。已发布的服务端都没有 `mobileApi`，发版前无法验证。
+**转到总任务，不阻塞本任务归档**：用运行当前代码（`/api/health` 含 `mobileApi`）的公网服务端完成连接与附件下载，Android 17 上未授予局域网权限时也不受影响。
