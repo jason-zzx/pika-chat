@@ -227,11 +227,6 @@ export function splitSetCookieHeader(header: string): string[] {
     .filter(Boolean);
 }
 
-/** Ensures `pika_embed=mobile` is persisted in the origin's WebView profile before mounting WebView. */
-export async function ensureMobileEmbedCookie(origin: string): Promise<void> {
-  await PikaWebView.setCookies(origin, [MOBILE_EMBED_COOKIE]);
-}
-
 export function withTimeout(
   timeoutMs: number | undefined,
   externalSignal?: AbortSignal,

@@ -1,5 +1,4 @@
 import type { locales } from "@/i18n/locales";
-import type { McpOAuthStart } from "@/lib/schemas/mcp";
 
 import messages from "../messages/en.json";
 
@@ -51,7 +50,7 @@ declare global {
   }
 
   interface PikaNativeMcpOAuth {
-    prepare(): Promise<NonNullable<McpOAuthStart["returnMode"]>>;
+    prepare(): Promise<{ kind: "desktop"; port: number } | { kind: "android" }>;
     /** Resolves on return to the initiating view, not on browser launch. Null on cancellation or timeout. */
     open(input: { authorizationUrl: string; requestId: string }): Promise<{ ticket: string; requestId: string } | null>;
     /** Release the prepared return channel, including any pending open. Idempotent. */

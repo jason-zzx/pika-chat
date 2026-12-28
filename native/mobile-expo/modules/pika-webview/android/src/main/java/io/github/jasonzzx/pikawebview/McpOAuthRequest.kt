@@ -18,7 +18,7 @@ internal class McpOAuthRequest private constructor(val authorizationUrl: String,
   }
 
   companion object {
-    // The server hard-codes this scheme (mcp-oauth.service.ts), so it does not follow the `.dev` package name.
+    // The server hard-codes this scheme too (mcp-oauth.service.ts).
     private const val CALLBACK_SCHEME = "io.github.jasonzzx.pikachat"
     private val id = Regex("[A-Za-z0-9_-]{43}")
     private val callback = Regex("""\Q$CALLBACK_SCHEME\E://mcp/oauth/return\?ticket=($id)&requestId=($id)""")

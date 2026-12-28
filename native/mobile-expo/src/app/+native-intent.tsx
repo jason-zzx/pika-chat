@@ -1,9 +1,9 @@
 import type { NativeIntent } from "expo-router";
 
-/** Kotlin handles the MCP OAuth callback; as a route it would show the 404 page. */
+/**
+ * The app has a single route, so a link from outside must never navigate: it would show the 404 page.
+ * Kotlin handles the MCP OAuth callback.
+ */
 export const redirectSystemPath: NonNullable<
   NativeIntent["redirectSystemPath"]
-> = ({ path }) =>
-  path.startsWith("io.github.jasonzzx.pikachat://mcp/oauth/return")
-    ? null
-    : path;
+> = () => null;

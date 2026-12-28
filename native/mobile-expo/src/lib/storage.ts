@@ -229,3 +229,13 @@ export function buildChatSizeCookie(step: ChatSizeStep): string {
 export function buildLocaleCookie(locale: AppLocale): string {
   return `NEXT_LOCALE=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }
+
+/** Same `mode:resolved:preset` value as `serializeThemeCookie` in `src/lib/theme.ts`. */
+export function buildThemeCookie(
+  appearance: { mode: ThemeMode; preset: string },
+  systemDark: boolean,
+): string {
+  const systemScheme = systemDark ? "dark" : "light";
+  const resolved = appearance.mode === "system" ? systemScheme : appearance.mode;
+  return `pika_theme=${appearance.mode}:${resolved}:${appearance.preset}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
