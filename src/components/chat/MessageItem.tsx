@@ -1,7 +1,13 @@
 "use client";
 
 import type { ToolUIPart } from "ai";
-import { BrainIcon, PaperclipIcon, PencilIcon } from "lucide-react";
+import {
+  BookPlusIcon,
+  BrainIcon,
+  Loader2Icon,
+  PaperclipIcon,
+  PencilIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   memo,
@@ -101,6 +107,10 @@ type FilePart = ChatFilePart;
 const EXTERNAL_LINK_TARGET = "_blank";
 const EXTERNAL_LINK_REL = "noreferrer noopener";
 
+/** Icon button on the top-right corner of an attachment. */
+const CORNER_BUTTON_CLASS =
+  "absolute right-1.5 top-1.5 border border-border/60 bg-background/85 text-foreground shadow-xs backdrop-blur-xs hover:bg-background";
+
 type AttachmentCardProps = {
   part: FilePart;
   messageId?: string;
@@ -108,6 +118,10 @@ type AttachmentCardProps = {
    * reference. Rendered as a thumbnail overlay button plus a preview-dialog
    * button, both invoking this handler. */
   onEdit?: (part: FilePart) => void;
+  /** Set inside UserAttachments' grid, where the card fills its cell: as a
+   * square (images are cropped) or as a name card of the full cell width.
+   * Without it the card sizes to its content. */
+  layout?: "square" | "row";
 };
 
 /**
@@ -133,10 +147,15 @@ function shrinkLinkToRenderedImage(img: HTMLImageElement | null) {
   }
 }
 
-/** Attachment card: a thumbnail for images, a native player for
- * audio/video, a name card for everything else. Shared by user attachments
- * and generated images on assistant messages. */
-function AttachmentCard({ part, messageId, onEdit: onEditProp }: AttachmentCardProps) {
+/** Attachment card: a thumbnail for images, a name card that opens the file
+ * for everything else. Shared by user attachments and generated images on
+ * assistant messages. */
+function AttachmentCard({
+  part,
+  messageId,
+  onEdit: onEditProp,
+  layout,
+}: AttachmentCardProps) {
   const t = useTranslations("Files");
   const { canEditImage, canAddKnowledge, assistantId } = use(MessageAvailabilityContext);
   const onEdit = canEditImage ? onEditProp : undefined;
@@ -148,14 +167,22 @@ function AttachmentCard({ part, messageId, onEdit: onEditProp }: AttachmentCardP
       <button
         type="button"
         onClick={() => setPreviewOpen(true)}
-        className="inline-block max-w-full cursor-zoom-in"
+        className={cn(
+          "cursor-zoom-in",
+          layout ? "block w-full" : "inline-block max-w-full",
+        )}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- attachment bytes are served by our own authenticated route; next/image would proxy and resize. The frame lives on the img itself so it always hugs the rendered size (see shrinkLinkToRenderedImage for the button's width). */}
         <img
-          ref={shrinkLinkToRenderedImage}
+          ref={layout ? undefined : shrinkLinkToRenderedImage}
           src={part.url}
           alt={part.filename ?? ""}
-          className="block h-auto max-h-[28rem] w-auto max-w-[min(100%,28rem)] rounded-lg border border-border"
+          className={cn(
+            "block rounded-lg border border-border",
+            layout
+              ? "aspect-square w-full bg-muted object-cover"
+              : "h-auto max-h-[28rem] w-auto max-w-[min(100%,28rem)]",
+          )}
         />
       </button>
     );
@@ -168,7 +195,12 @@ function AttachmentCard({ part, messageId, onEdit: onEditProp }: AttachmentCardP
           // devices; touch (hover: none) keeps it always visible — hover-only
           // entries are banned, and the preview dialog button is the
           // always-visible fallback path.
-          <div className="group/edit relative inline-block max-w-full">
+          <div
+            className={cn(
+              "group/edit relative max-w-full",
+              layout ? "block" : "inline-block",
+            )}
+          >
             {thumbnail}
             <SharedTooltip
               payload={t("editImage")}
@@ -177,7 +209,10 @@ function AttachmentCard({ part, messageId, onEdit: onEditProp }: AttachmentCardP
                   type="button"
                   variant="secondary"
                   size="icon-sm"
-                  className="absolute right-1.5 top-1.5 border border-border/60 bg-background/85 text-foreground opacity-0 shadow-xs backdrop-blur-xs transition-opacity hover:bg-background focus-visible:opacity-100 group-hover/edit:opacity-100 [@media(hover:none)]:opacity-100"
+                  className={cn(
+                    CORNER_BUTTON_CLASS,
+                    "opacity-0 transition-opacity focus-visible:opacity-100 group-hover/edit:opacity-100 [@media(hover:none)]:opacity-100",
+                  )}
                   aria-label={t("editImage")}
                   onClick={editImage}
                 />
@@ -211,69 +246,122 @@ function AttachmentCard({ part, messageId, onEdit: onEditProp }: AttachmentCardP
       </>
     );
   }
-  const linkClass =
-    "flex max-w-[16rem] items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-base text-foreground md:text-sm";
+  const square = layout === "square";
+  // Audio and video are plain cards too: the browser or the system player that
+  // opens the link does the playing.
   const card = (
     <a
       href={part.url}
       target={EXTERNAL_LINK_TARGET}
       rel={EXTERNAL_LINK_REL}
-      className={linkClass}
+      className={cn(
+        "flex rounded-lg border border-border bg-muted text-foreground",
+        square
+          ? "aspect-square w-full flex-col justify-between p-2 text-xs leading-tight"
+          : "items-center gap-2 px-3 py-2 text-base md:text-sm",
+        layout === "row" && "w-full",
+        layout === undefined && "max-w-[16rem]",
+      )}
     >
-      <AttachmentIcon mediaType={part.mediaType} filename={filename} />
+      <AttachmentIcon
+        mediaType={part.mediaType}
+        filename={filename}
+        className={cn(square && "size-5")}
+      />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{part.filename}</span>
+        <span
+          className={square ? "line-clamp-3 font-medium wrap-anywhere" : "truncate"}
+        >
+          {part.filename}
+        </span>
         {part.sizeBytes !== undefined ? (
-          <span className="text-sm text-muted-foreground md:text-xs">
+          <span
+            className={cn("text-muted-foreground", !square && "text-sm md:text-xs")}
+          >
             {formatBytes(part.sizeBytes)}
           </span>
         ) : null}
       </span>
     </a>
   );
-  // Audio/video play in place through the same authenticated endpoint. Native
-  // controls are the tap path on touch clients (no hover anywhere), and the
-  // filename row stays a link so the file can still be opened in a new tab.
-  if (category === "audio" || category === "video") {
-    return (
-      <div className="flex w-[min(100%,16rem)] flex-col gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-base text-foreground md:text-sm">
-        {category === "audio" ? (
-          // User media arrives without a caption track and we generate none
-          // (transcription is out of scope); the player is the affordance.
-          // eslint-disable-next-line jsx-a11y/media-has-caption -- no track exists to attach
-          <audio
-            controls
-            preload="none"
-            src={part.url}
-            className="w-full"
-            aria-label={t("preview.audio", { filename })}
-          />
-        ) : (
-          // eslint-disable-next-line jsx-a11y/media-has-caption -- no track exists to attach
-          <video
-            controls
-            preload="none"
-            src={part.url}
-            className="h-auto max-h-64 w-full rounded"
-            aria-label={t("preview.video", { filename })}
-          />
-        )}
-        {card}
-      </div>
-    );
-  }
   const fileId = fileIdFromUrl(part.url);
-  if (!category || !messageId || !canAddKnowledge || !assistantId || !fileId) return card;
+  if (
+    !category ||
+    category === "audio" ||
+    category === "video" ||
+    !messageId ||
+    !canAddKnowledge ||
+    !assistantId ||
+    !fileId
+  ) {
+    return card;
+  }
   return (
-    <div className="flex max-w-full flex-col items-end">
+    <div
+      className={
+        square ? "relative" : "flex min-w-0 max-w-full flex-col items-end"
+      }
+    >
       {card}
-      <AddAttachment assistantId={assistantId} messageId={messageId} fileId={fileId} />
+      <AddAttachment
+        assistantId={assistantId}
+        messageId={messageId}
+        fileId={fileId}
+        iconOnly={square}
+      />
     </div>
   );
 }
 
-function AddAttachment({ assistantId, messageId, fileId }: {
+/**
+ * A user message's attachments, always in the order they were added: people
+ * refer to them by position ("the second file"). Several tile into one even
+ * grid — squares as soon as an image is among them, name cards otherwise — and
+ * a single one keeps its natural size.
+ */
+function UserAttachments({
+  parts,
+  messageId,
+  onEdit,
+}: Pick<AttachmentCardProps, "messageId" | "onEdit"> & { parts: FilePart[] }) {
+  const hasImage = parts.some(
+    (part) =>
+      classifyFile({ mediaType: part.mediaType, filename: part.filename ?? "" }) ===
+      "image",
+  );
+  const layout =
+    parts.length === 1 ? undefined : hasImage ? "square" : "row";
+  // Two or four squares fill two columns, at about the cell size of three.
+  const twoSquareColumns =
+    layout === "square" && (parts.length === 2 || parts.length === 4);
+  return (
+    <div
+      className={cn(
+        layout
+          ? "grid items-start gap-2"
+          : "flex w-full max-w-[min(100%,42rem)] justify-end",
+        layout && (twoSquareColumns ? "w-[min(66%,16rem)]" : "w-[min(100%,24rem)]"),
+        layout &&
+          (twoSquareColumns || layout === "row" ? "grid-cols-2" : "grid-cols-3"),
+      )}
+    >
+      {parts.map((part, index) => (
+        <AttachmentCard
+          key={`${part.url}-${index}`}
+          part={part}
+          messageId={messageId}
+          onEdit={onEdit}
+          layout={layout}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AddAttachment({ assistantId, messageId, fileId, iconOnly }: {
   assistantId: string; messageId: string; fileId: string;
+  /** On a square card, which has no room for the label below it. */
+  iconOnly: boolean;
 }) {
   const t = useTranslations("Chat.Knowledge");
   const tErrors = useTranslations("Errors");
@@ -284,9 +372,34 @@ function AddAttachment({ assistantId, messageId, fileId }: {
       onError: (error) => toast.add({ type: "error", title: apiErrorMessage(error, tErrors, "actions.addKnowledge") }),
     });
   }
+  const label = t(add.isPending ? "parsing" : "add");
+  if (iconOnly) {
+    return (
+      <SharedTooltip
+        payload={label}
+        render={
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon-sm"
+            className={CORNER_BUTTON_CLASS}
+            aria-label={label}
+            disabled={add.isPending}
+            onClick={handleAdd}
+          />
+        }
+      >
+        {add.isPending ? (
+          <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+        ) : (
+          <BookPlusIcon aria-hidden="true" />
+        )}
+      </SharedTooltip>
+    );
+  }
   return (
     <Button type="button" size="sm" variant="link" disabled={add.isPending} className="h-10 md:h-7" onClick={handleAdd}>
-      {t(add.isPending ? "parsing" : "add")}
+      {label}
     </Button>
   );
 }
@@ -647,12 +760,10 @@ function MessageItem({
 
   function handleArticleClick(event: ReactMouseEvent<HTMLElement>) {
     // Buttons and links inside the message (actions, reasoning toggle,
-    // streamdown copy buttons, anchors) handle their own clicks, and so do the
-    // native audio/video controls — their shadow content is not a button this
-    // check could see.
+    // streamdown copy buttons, anchors) handle their own clicks.
     if (
       event.target instanceof HTMLElement &&
-      event.target.closest("button, a, audio, video, textarea, input")
+      event.target.closest("button, a, textarea, input")
     ) {
       return;
     }
@@ -744,16 +855,11 @@ function MessageItem({
         ) : (
           <>
             {fileParts.length > 0 ? (
-              <div className="flex max-w-[min(100%,42rem)] flex-wrap justify-end gap-2">
-                {fileParts.map((part, index) => (
-                  <AttachmentCard
-                    key={`${part.url}-${index}`}
-                    part={part}
-                    messageId={hideActions ? undefined : message.id}
-                    onEdit={onEditImage}
-                  />
-                ))}
-              </div>
+              <UserAttachments
+                parts={fileParts}
+                messageId={hideActions ? undefined : message.id}
+                onEdit={onEditImage}
+              />
             ) : null}
             {omittedCount > 0 ? (
               <div className="flex max-w-[min(100%,42rem)] flex-wrap justify-end gap-2">

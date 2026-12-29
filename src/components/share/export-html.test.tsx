@@ -15,7 +15,6 @@ describe("serializeExportHtml", () => {
     const container = document.createElement("div");
     container.innerHTML = [
       '<a href="/api/files/f1">report.pdf</a>',
-      '<audio src="/api/files/a1"></audio>',
       '<a href="https://example.com/x">external</a>',
       '<button><img src="data:image/png;base64,AA=="></button>',
       "<button>  </button>",
@@ -31,9 +30,6 @@ describe("serializeExportHtml", () => {
     expect(html).toContain("<title>T &amp; &lt;x&gt;</title>");
     expect(doc.querySelector("a")?.getAttribute("href")).toBe(
       `${origin}/api/files/f1`,
-    );
-    expect(doc.querySelector("audio")?.getAttribute("src")).toBe(
-      `${origin}/api/files/a1`,
     );
     expect(
       doc.querySelector("a[href^='https://example.com']")?.getAttribute("href"),

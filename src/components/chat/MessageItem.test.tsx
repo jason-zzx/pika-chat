@@ -1789,88 +1789,27 @@ describe("MessageItem attachments", () => {
     expect(document.querySelector("div.bg-bubble p")).toBeNull();
   });
 
-  it("renders audio as a native player plus the name card", () => {
+  it("keeps mixed attachments in the order they were added, media as cards that open the file", () => {
     const parts = [
-      {
-        type: "file" as const,
-        url: "/api/files/a1",
-        mediaType: "audio/mpeg",
-        filename: "clip.mp3",
-        sizeBytes: 15_360,
-      },
+      { type: "file" as const, url: "/api/files/d1", mediaType: "application/pdf", filename: "report.pdf" },
+      { type: "file" as const, url: "/api/files/i1", mediaType: "image/png", filename: "photo.png" },
+      { type: "file" as const, url: "/api/files/a1", mediaType: "audio/mpeg", filename: "clip.mp3" },
+      { type: "file" as const, url: "/api/files/i2", mediaType: "image/png", filename: "chart.png" },
+      { type: "file" as const, url: "/api/files/v1", mediaType: "video/mp4", filename: "demo.mp4" },
     ];
     renderWithIntl(
       <MessageItem message={{ id: "user-1", role: "user", parts }} />,
     );
 
-    const audio = document.querySelector("audio");
-    expect(audio).not.toBeNull();
-    expect(audio).toHaveAttribute("src", "/api/files/a1");
-    // Native controls are the tap path — no hover anywhere in this card.
-    expect(audio).toHaveAttribute("controls");
-    expect(audio).toHaveAttribute("preload", "none");
-    expect(audio).toHaveAttribute(
-      "aria-label",
-      "Audio player for clip.mp3",
+    const cards = document.querySelectorAll('a[href^="/api/files/"], img');
+    expect(
+      [...cards].map((card) => card.getAttribute("href") ?? card.getAttribute("src")),
+    ).toEqual(parts.map((part) => part.url));
+    expect(document.querySelector("audio, video")).toBeNull();
+    expect(screen.getByRole("link", { name: "clip.mp3" })).toHaveAttribute(
+      "target",
+      "_blank",
     );
-    // The name card's accessible name folds in the size, so match the prefix.
-    expect(screen.getByRole("link", { name: /clip\.mp3/ })).toHaveAttribute(
-      "href",
-      "/api/files/a1",
-    );
-    expect(screen.getByText("15 KB")).toBeInTheDocument();
-  });
-
-  it("renders video as a native player", () => {
-    renderWithIntl(
-      <MessageItem
-        message={{
-          id: "user-1",
-          role: "user",
-          parts: [
-            {
-              type: "file",
-              url: "/api/files/v1",
-              mediaType: "video/mp4",
-              filename: "clip.mp4",
-            },
-          ],
-        }}
-      />,
-    );
-
-    const video = document.querySelector("video");
-    expect(video).toHaveAttribute("src", "/api/files/v1");
-    expect(video).toHaveAttribute("controls");
-    expect(video).toHaveAttribute("aria-label", "Video player for clip.mp4");
-  });
-
-  it("does not report a reveal when the media controls are tapped", () => {
-    const onReveal = vi.fn();
-    renderWithIntl(
-      <MessageItem
-        message={{
-          id: "user-1",
-          role: "user",
-          parts: [
-            {
-              type: "file",
-              url: "/api/files/a1",
-              mediaType: "audio/mpeg",
-              filename: "clip.mp3",
-            },
-          ],
-        }}
-        onReveal={onReveal}
-      />,
-    );
-
-    const audio = document.querySelector("audio");
-    if (!audio) {
-      throw new Error("expected an audio player");
-    }
-    fireEvent.click(audio);
-    expect(onReveal).not.toHaveBeenCalled();
   });
 });
 

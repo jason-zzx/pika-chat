@@ -16,7 +16,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { apiErrorMessage } from "@/lib/api/error-message";
 import { formatBytes } from "@/lib/files/format";
 import { cn } from "@/lib/utils";
 import type { StagedAttachment } from "@/stores/composer-store";
@@ -25,144 +24,160 @@ import AttachmentIcon from "./AttachmentIcon";
 
 type AttachmentChipProps = {
   attachment: StagedAttachment;
+  /** Marks the chip as the one a problem line below the row is about
+   * (AttachmentStrip renders the text; it does not fit in here). */
+  flagged: boolean;
   onRemove: () => void;
   onRetry: () => void;
   disabled?: boolean;
 };
 
 /**
- * One staged attachment: name + size + upload state, with visible (never
- * hover-only) warnings for an unreadable/empty/truncated file. A failed upload
- * offers retry next to remove.
+ * One staged attachment at a fixed size, so a row of them stays even: a square
+ * thumbnail for images, a small name + size card for everything else. A failed
+ * upload always takes the card form, which has room for retry next to remove.
  */
 export default function AttachmentChip({
   attachment,
+  flagged,
   onRemove,
   onRetry,
   disabled = false,
 }: AttachmentChipProps) {
   const t = useTranslations("Files");
-  const tErrors = useTranslations("Errors");
   const filenameRef = useRef<HTMLSpanElement>(null);
   const failed = attachment.status === "error";
-  // Image chips show a thumbnail served by our own authenticated route once
-  // the upload is ready. A local object URL (useMemo + revoke-on-unmount)
-  // tears under StrictMode's double-effect — the URL is revoked right after
-  // mount — so the chip never creates one. While uploading, the spinner
-  // keeps its place next to the category icon.
-  const previewUrl =
-    attachment.mediaType.startsWith("image/") && attachment.status === "ready"
-      ? attachment.url
-      : undefined;
-  const warnings: string[] = [];
-  if (failed) {
-    warnings.push(apiErrorMessage(attachment.error, tErrors, "file.uploadFailed"));
-  }
-  const extraction = attachment.extraction;
-  if (!failed && extraction) {
-    if (extraction.status === "empty") {
-      warnings.push(t("warning.empty"));
-    }
-    if (extraction.status === "failed") {
-      warnings.push(t("warning.failed"));
-    }
-    if (extraction.truncated) {
-      warnings.push(t("warning.truncated"));
-    }
-  }
+  const uploading = attachment.status === "uploading";
+  const isThumbnail = attachment.mediaType.startsWith("image/") && !failed;
 
   return (
     <div
       className={cn(
-        "flex max-w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm md:px-2 md:text-xs",
-        failed ? "border-destructive/50" : "border-border bg-background/60",
+        "relative h-14 shrink-0 rounded-lg border",
+        isThumbnail ? "w-14" : "flex w-30 flex-col justify-center px-2",
+        flagged ? "border-destructive/50" : "border-border bg-background/60",
       )}
     >
-      {previewUrl ? (
-        <span className="relative size-8 shrink-0 overflow-hidden rounded">
-          {/* eslint-disable-next-line @next/next/no-img-element -- attachment bytes are served by our own authenticated route; next/image would proxy and resize */}
-          <img
-            src={previewUrl}
-            alt=""
-            className="size-full object-cover"
+      {isThumbnail && uploading ? (
+        <span className="flex size-full items-center justify-center text-muted-foreground">
+          <Loader2Icon
+            aria-hidden="true"
+            className="size-5 animate-spin motion-reduce:animate-none"
           />
+          <span className="sr-only">{t("uploading")}</span>
         </span>
-      ) : attachment.status === "uploading" ? (
-        <Loader2Icon
-          aria-hidden="true"
-          className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+      ) : null}
+      {/* The thumbnail is served by our own authenticated route once the
+          upload is ready. A local object URL (useMemo + revoke-on-unmount)
+          tears under StrictMode's double-effect — the URL is revoked right
+          after mount — so the chip never creates one. */}
+      {isThumbnail && !uploading ? (
+        <SharedTooltip
+          payload={attachment.filename}
+          render={
+            // eslint-disable-next-line @next/next/no-img-element -- attachment bytes are served by our own authenticated route; next/image would proxy and resize
+            <img
+              src={attachment.url}
+              alt={attachment.filename}
+              className="size-full rounded-[inherit] object-cover"
+            />
+          }
         />
-      ) : (
-        <AttachmentIcon
-          mediaType={attachment.mediaType}
-          filename={attachment.filename}
-        />
-      )}
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <Tooltip
-          onOpenChange={(open, details) => {
-            const label = filenameRef.current;
-            if (open && label && label.scrollWidth <= label.clientWidth) {
-              details.cancel();
-            }
-          }}
-        >
-          <TooltipTrigger
+      ) : null}
+      {!isThumbnail ? (
+        <>
+          <div className="flex h-5 items-center gap-1 pr-6 text-xs text-muted-foreground">
+            {uploading ? (
+              <Loader2Icon
+                aria-hidden="true"
+                className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+              />
+            ) : flagged ? (
+              <AlertTriangleIcon
+                aria-hidden="true"
+                className="size-4 shrink-0 text-destructive"
+              />
+            ) : (
+              <AttachmentIcon
+                mediaType={attachment.mediaType}
+                filename={attachment.filename}
+              />
+            )}
+            {uploading ? (
+              <span className="truncate">{t("uploading")}</span>
+            ) : !failed && attachment.sizeBytes !== undefined ? (
+              <span className="truncate">
+                {formatBytes(attachment.sizeBytes)}
+              </span>
+            ) : null}
+          </div>
+          <Tooltip
+            onOpenChange={(open, details) => {
+              const label = filenameRef.current;
+              if (open && label && label.scrollWidth <= label.clientWidth) {
+                details.cancel();
+              }
+            }}
+          >
+            <TooltipTrigger
+              render={
+                <span
+                  ref={filenameRef}
+                  className="truncate text-sm font-medium md:text-xs"
+                />
+              }
+            >
+              {attachment.filename}
+            </TooltipTrigger>
+            <TooltipContent>{attachment.filename}</TooltipContent>
+          </Tooltip>
+        </>
+      ) : null}
+      <div
+        className={cn(
+          "absolute flex",
+          isThumbnail ? "top-0 right-0" : "top-1 right-0.5",
+        )}
+      >
+        {failed ? (
+          <SharedTooltip
+            payload={t("retry")}
             render={
-              <span
-                ref={filenameRef}
-                className="max-w-[12rem] truncate font-medium"
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("retry")}
+                disabled={disabled}
+                onClick={onRetry}
               />
             }
           >
-            {attachment.filename}
-          </TooltipTrigger>
-          <TooltipContent>{attachment.filename}</TooltipContent>
-        </Tooltip>
-        {attachment.status === "uploading" ? (
-          <span className="text-muted-foreground">{t("uploading")}</span>
-        ) : attachment.sizeBytes !== undefined ? (
-          <span className="text-muted-foreground">
-            {formatBytes(attachment.sizeBytes)}
-          </span>
+            <RotateCcwIcon aria-hidden="true" />
+          </SharedTooltip>
         ) : null}
-        {warnings.map((warning, index) => (
-          <span
-            key={index}
-            className="flex items-center gap-1 text-destructive"
-          >
-            <AlertTriangleIcon aria-hidden="true" className="size-3 shrink-0" />
-            {warning}
-          </span>
-        ))}
-      </div>
-      {failed ? (
-        <SharedTooltip
-          payload={t("retry")}
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("retry")}
-              disabled={disabled}
-              onClick={onRetry}
-            />
-          }
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className={cn(
+            isThumbnail && "hover:bg-transparent dark:hover:bg-transparent",
+          )}
+          aria-label={t("remove", { filename: attachment.filename })}
+          disabled={disabled}
+          onClick={onRemove}
         >
-          <RotateCcwIcon aria-hidden="true" />
-        </SharedTooltip>
-      ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label={t("remove", { filename: attachment.filename })}
-        disabled={disabled}
-        onClick={onRemove}
-      >
-        <XIcon aria-hidden="true" />
-      </Button>
+          <XIcon
+            aria-hidden="true"
+            // Over a thumbnail only this small disc is painted; the button
+            // around it keeps the full tap size.
+            className={cn(
+              isThumbnail &&
+                "size-4 rounded-full bg-background/85 p-0.5 text-foreground group-hover/button:bg-background",
+            )}
+          />
+        </Button>
+      </div>
     </div>
   );
 }

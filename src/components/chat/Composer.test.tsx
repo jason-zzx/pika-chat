@@ -1169,7 +1169,7 @@ describe("Composer image mode", () => {
     expect(
       screen.getByRole("button", { name: "Attach files" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("ref.png")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "ref.png" })).toBeInTheDocument();
     const input = document.querySelector("input[type=file]");
     expect(input?.getAttribute("accept")).toBe("image/*");
     // Search and reasoning stay hidden in image mode.

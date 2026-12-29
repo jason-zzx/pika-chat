@@ -184,9 +184,7 @@ export async function serializeExportHtml(
   // `doc` is an about:blank document, so `element.href` / `.src` would not
   // resolve root-relative URLs; resolve them against the live origin.
   for (const element of Array.from(
-    doc.body.querySelectorAll(
-      "a[href^='/'], img[src^='/'], audio[src^='/'], video[src^='/']",
-    ),
+    doc.body.querySelectorAll("a[href^='/'], img[src^='/']"),
   )) {
     const name = element.hasAttribute("href") ? "href" : "src";
     element.setAttribute(

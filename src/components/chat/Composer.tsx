@@ -46,7 +46,7 @@ import {
   type StagedAttachment,
 } from "@/stores/composer-store";
 
-import AttachmentChip from "./AttachmentChip";
+import AttachmentStrip from "./AttachmentStrip";
 import AssistantPicker from "./AssistantPicker";
 import ComposerPickerContent from "./ComposerPickerContent";
 import { stagedAttachmentSlotCount } from "./use-composer-attachments";
@@ -262,24 +262,21 @@ export default function Composer({
           className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-muted/40 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20"
         >
           {attachments.length > 0 && attachmentsEnabled ? (
-            <div className="flex flex-wrap gap-2 px-3 pt-2">
-              {attachments.map((attachment) => (
-                <AttachmentChip
-                  key={attachment.id}
-                  attachment={attachment}
-                  disabled={locked}
-                  onRemove={() => onRemoveAttachment?.(attachment.id)}
-                  onRetry={() => onRetryAttachment?.(attachment.id)}
-                />
-              ))}
+            <>
+              <AttachmentStrip
+                attachments={attachments}
+                disabled={locked}
+                onRemove={(id) => onRemoveAttachment?.(id)}
+                onRetry={(id) => onRetryAttachment?.(id)}
+              />
               {/* Restored or model-switched chips can exceed the cap, which
                   holds the send; say why. */}
               {attachmentSlots > attachmentLimit ? (
-                <p role="alert" className="w-full text-xs text-destructive">
+                <p role="alert" className="px-3 pb-1 text-xs text-destructive">
                   {tErrors("file.tooMany", { max: attachmentLimit })}
                 </p>
               ) : null}
-            </div>
+            </>
           ) : null}
           {skills?.selected && (
             <div className="mx-3 mt-2 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 self-start rounded-lg border border-border bg-background/60 py-1 pr-1 pl-2.5 text-sm md:text-xs">

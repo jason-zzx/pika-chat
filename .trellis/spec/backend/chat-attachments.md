@@ -352,7 +352,7 @@ revoking a share cannot recall a URL already signed, so a revoked share's files
 stay reachable for at most 5 min. With the flag off — bytes;
 `Content-Type` from the row; `inline` only for the exact classified types
 (`IMAGE_MEDIA_TYPES`, `AUDIO_MEDIA_TYPES`, `VIDEO_MEDIA_TYPES`,
-`PDF_MEDIA_TYPE` — the message's native player fetches them), `attachment` for
+`PDF_MEDIA_TYPE` — the tab an attachment card opens plays or shows them), `attachment` for
 everything else; `Cache-Control: private, max-age=3600`;
 `X-Content-Type-Options: nosniff`.
 

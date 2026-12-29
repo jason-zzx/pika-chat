@@ -18,9 +18,10 @@ Modules:
 
 ```
 src/components/chat/use-composer-attachments.ts   staging + upload state machine
-src/components/chat/AttachmentChip.tsx            chip (status, warnings, actions)
+src/components/chat/AttachmentStrip.tsx           chip row + problem lines (composer and message editor)
+src/components/chat/AttachmentChip.tsx            one fixed-size chip (status, actions)
 src/components/chat/AttachmentIcon.tsx            category icon (shared with cards)
-src/components/chat/Composer.tsx                  picker/paste + chip row
+src/components/chat/Composer.tsx                  picker/paste + chip strip
 src/components/chat/ChatView.tsx                  content-area drop zone (enter/leave counter + overlay)
 src/components/chat/MessageItem.tsx               user-message attachment cards
 src/lib/api/files.ts                              uploadChatFile / deleteChatFile / uploadChatFileDirect / listChatFiles / getFileLimits
@@ -90,12 +91,25 @@ a referenced attachment staged via `stageReference` has no local `File`),
 - **Remove**: deletes the uploaded object via `DELETE /api/files/[id]` when the
   file is not yet referenced; a `409` means it is already on a message, so the
   chip is dropped without surfacing an error.
-- **Render**: user messages render file parts in part order (files precede
-  text); images as `<img src={url}>` thumbnails, audio as
-  `<audio controls preload="none">` and video as `<video controls preload="none">`
-  (both `src={url}`, the authenticated download endpoint) above the icon +
-  filename + `formatBytes(sizeBytes)` card, other files as just that card.
-  Native controls are the tap path on touch clients — no hover anywhere.
+- **Chip row** (`AttachmentStrip`): chips have a fixed size on every viewport
+  (56px square thumbnail for images, 120×56px name + size card for the rest and
+  for any failed upload), so a row stays even whatever the filenames are. Below
+  `md` the row never wraps: it scrolls sideways and moves to the end when a chip
+  is added. From `md` up it wraps. Problem text (upload error, empty / failed /
+  truncated extraction) does not fit in a chip: it renders in full below the row
+  next to the filename, one line per distinct problem listing every file it
+  applies to, and the chip carries the alert icon and destructive border.
+- **Render**: user messages render files before text, always in part order —
+  people refer to attachments by position ("the second file"), and the model
+  gets the same order. Never group them by type. `UserAttachments` tiles two or
+  more into one grid: squares (cropped images, file cards with icon, name and
+  size) as soon as an image is among them, two columns for 2 or 4 and else
+  three; two columns of name cards when there is no image. A single attachment
+  keeps its natural size, and assistant images are never tiled: they are the
+  answer itself. Images render as `<img src={url}>` thumbnails, everything else
+  as an icon + filename + `formatBytes(sizeBytes)` card. Audio and video are
+  such cards too, without an in-message player: the link plays them in the
+  browser tab, the system player (desktop app) or the chosen app (Android).
   `sizeBytes` is optional — old rows render without a size. The image frame (rounded border) is drawn on the
   `<img>` itself, never on a wrapper: a shrink-wrapped container cannot track
   a replaced element capped by both `max-w` and `max-h` (its fit-content uses
@@ -128,10 +142,10 @@ a referenced attachment staged via `stageReference` has no local `File`),
 | `classifyFile()` returns null | error chip, `file.unsupportedType` — does not consume a slot |
 | accepted uploads already at 5 | error chip, `file.tooMany` with `{max}` |
 | upload request fails | error chip with a retry action; sending stays disabled |
-| upload rejected with `QUOTA_EXCEEDED` / 413 | error chip: `AttachmentChip` resolves the envelope's `messageKey` through `apiErrorMessage`, so it renders `file.quotaExceeded` with `{used}`/`{quota}` — does not consume a slot |
-| `extraction.status === "empty"` | visible "no extractable text" warning on the chip |
-| `extraction.status === "failed"` | visible "cannot read file" warning on the chip |
-| `extraction.truncated === true` | visible "content will be truncated" warning on the chip |
+| upload rejected with `QUOTA_EXCEEDED` / 413 | error chip: `AttachmentStrip` resolves the envelope's `messageKey` through `apiErrorMessage`, so it renders `file.quotaExceeded` with `{used}`/`{quota}` — does not consume a slot |
+| `extraction.status === "empty"` | flagged chip, visible "no extractable text" line below the row |
+| `extraction.status === "failed"` | flagged chip, visible "cannot read file" line below the row |
+| `extraction.truncated === true` | flagged chip, visible "content will be truncated" line below the row |
 | send request fails before `data-topic` | chips restored to the composer; error localized via `apiErrorMessageFromUnknown` |
 | more chips than the current cap (restored next to ones added meanwhile, or kept across a switch to a lower-cap image model) | send held; alert line under the chips, `file.tooMany` with `{max}` |
 | turn fails after `data-topic` | chips stay on the persisted user message; nothing is restored into the draft |

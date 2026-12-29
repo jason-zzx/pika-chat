@@ -30,8 +30,8 @@ export function contentDisposition(filename: string, inline: boolean): string {
   return `${kind}; filename="${asciiFallback(filename)}"; filename*=UTF-8''${rfc5987(filename)}`;
 }
 
-// Media is served inline so it plays in the message's native
-// `<audio>`/`<video>` player; everything else is a download. The stored type
+// Media is served inline so the tab an attachment card opens shows or plays it;
+// everything else is a download. The stored type
 // is client-declared and a file can still be accepted by its extension, so a
 // prefix match would let `image/svg+xml` uploaded as `x.txt` render as a
 // scriptable document on this origin — only exact classified types qualify.
