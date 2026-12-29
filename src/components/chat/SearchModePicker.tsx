@@ -246,6 +246,7 @@ export default function SearchModePicker({
               type="button"
               variant="outline"
               size="icon-sm"
+              data-active={active || undefined}
               aria-label={t("tools.label")}
               disabled={disabled}
               className={triggerClassName}

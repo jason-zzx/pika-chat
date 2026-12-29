@@ -194,6 +194,7 @@ export default function ShareSelectionBar({
     <div
       role="toolbar"
       tabIndex={-1}
+      data-slot="share-selection-bar"
       data-pika-overlay="open"
       aria-label={t("barLabel")}
       className="flex shrink-0 flex-col gap-3 border-t border-border bg-background p-3"
