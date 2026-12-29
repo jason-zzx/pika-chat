@@ -44,7 +44,7 @@ export default function ExtensionsScreen({ initialTab, redirectUri }: Extensions
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <div className="border-b border-border">
+      <div data-slot="extensions-tabs" className="border-b border-border">
         <div role="tablist" aria-label={t("tabsLabel")} className="flex min-w-0 items-center gap-5">
           {tabs.map((tab) => {
             const selected = activeTab === tab.key;

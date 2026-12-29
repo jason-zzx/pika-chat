@@ -25,7 +25,10 @@ export default function SearchHitNav({
 }: SearchHitNavProps) {
   const t = useTranslations("Search.palette");
   return (
-    <div className="absolute bottom-20 right-4 z-10 flex items-center gap-1 rounded-lg border border-border bg-popover px-2 py-1 text-sm text-popover-foreground shadow-md">
+    <div
+      data-slot="search-hit-nav"
+      className="absolute bottom-20 right-4 z-10 flex items-center gap-1 rounded-lg border border-border bg-popover px-2 py-1 text-sm text-popover-foreground shadow-md"
+    >
       <span className="px-1 tabular-nums">
         {index + 1} / {total}
       </span>

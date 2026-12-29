@@ -249,6 +249,7 @@ export default function Composer({
 
   return (
     <form
+      data-slot="chat-composer"
       className={cn(
         "flex min-h-0 w-full shrink-0 flex-col p-3",
         expanded && "max-h-[max(50%,18rem)]",
@@ -256,7 +257,10 @@ export default function Composer({
       onSubmit={handleSubmit}
     >
       <div className="mx-auto flex min-h-0 w-full max-w-[52.5rem] flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-muted/40 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20">
+        <div
+          data-slot="composer-card"
+          className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-muted/40 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20"
+        >
           {attachments.length > 0 && attachmentsEnabled ? (
             <div className="flex flex-wrap gap-2 px-3 pt-2">
               {attachments.map((attachment) => (
@@ -346,7 +350,10 @@ export default function Composer({
               </SharedTooltip>
             ) : null}
           </div>
-          <div className="relative flex items-end justify-between gap-1.5 p-1.5 md:gap-2">
+          <div
+            data-slot="composer-toolbar"
+            className="relative flex items-end justify-between gap-1.5 p-1.5 md:gap-2"
+          >
             <button
               type="button"
               tabIndex={-1}
@@ -528,6 +535,7 @@ function ReasoningEffortSelect({
             type="button"
             variant="outline"
             size="icon-sm"
+            data-active={active || undefined}
             aria-label={t("reasoningEffort")}
             disabled={disabled}
             className={cn(

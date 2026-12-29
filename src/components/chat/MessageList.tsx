@@ -19,6 +19,7 @@ import { createPortal, flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useInstanceMode } from "@/hooks/use-instance-mode";
 import type {
   ChatFilePart,
   ChatQuote,
@@ -347,6 +348,7 @@ export default function MessageList({
 }: MessageListProps) {
   const t = useTranslations("Chat.MessageList");
   const tCompression = useTranslations("Chat.Compression");
+  const { embedded } = useInstanceMode();
   const summaryUpToMessageId = compression?.upToMessageId ?? null;
   const summaryUpToGroupId = compression?.upToGroupId ?? null;
   const summaryText = compression?.summaryText ?? null;
@@ -1048,6 +1050,22 @@ export default function MessageList({
   );
 
   if (messages.length === 0) {
+    if (embedded && assistantName) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 p-6 text-center">
+          <div
+            aria-hidden="true"
+            className="flex size-14 items-center justify-center rounded-2xl bg-secondary text-3xl"
+          >
+            {assistantIcon}
+          </div>
+          <p className="text-base font-semibold text-foreground">
+            {assistantName}
+          </p>
+          <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         <p className="text-base text-muted-foreground md:text-sm">{t("empty")}</p>

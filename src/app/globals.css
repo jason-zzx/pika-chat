@@ -273,6 +273,16 @@ html[data-embed="mobile"] {
   --font-geist-sans: system-ui, -apple-system, "Roboto", "Noto Sans CJK SC", sans-serif;
   -webkit-tap-highlight-color: transparent;
 
+  --embed-card-border: color-mix(in oklab, var(--border) 70%, transparent);
+  --embed-composer-ring: color-mix(in oklab, var(--ring) 22%, transparent);
+  --embed-composer-shadow: 0 1px 4px rgb(0 0 0 / 0.04);
+
+  &.dark {
+    --embed-card-border: color-mix(in oklab, var(--border) 45%, transparent);
+    --embed-composer-ring: color-mix(in oklab, var(--ring) 28%, transparent);
+    --embed-composer-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  }
+
   body {
     overscroll-behavior-y: contain;
     user-select: none;
@@ -325,10 +335,10 @@ html[data-embed="mobile"] {
   }
 
   [data-slot="settings-section"] > div:first-child h2 {
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--muted-foreground);
-    letter-spacing: 0;
+    letter-spacing: 0.015em;
   }
 
   [data-slot="settings-section"] > div:first-child p {
@@ -337,9 +347,9 @@ html[data-embed="mobile"] {
   }
 
   [data-slot="settings-card"] {
-    border-radius: 1.25rem;
+    border-radius: 1.125rem;
     box-shadow: none;
-    border-color: transparent;
+    border: 1px solid var(--embed-card-border);
   }
 
   [data-slot="settings-card"] :is(.divide-y > :not(:first-child), .border-b, .border-t) {
@@ -355,8 +365,9 @@ html[data-embed="mobile"] {
 
   [data-slot="provider-list"] {
     gap: 0;
-    border-radius: 1.25rem;
+    border-radius: 1.125rem;
     background-color: var(--card);
+    border: 1px solid var(--embed-card-border);
     overflow: hidden;
   }
 
@@ -376,8 +387,113 @@ html[data-embed="mobile"] {
     display: none;
   }
 
-  /* Match native M3 pill buttons, inputs, switches, and dialogs inside embedded settings pages (chat toolbar untouched). */
-  :is([data-slot="page-container"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  [data-slot="extensions-tabs"] {
+    border-bottom: 0;
+  }
+
+  [data-slot="extensions-tabs"] [role="tablist"] {
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 9999px;
+    background-color: var(--secondary);
+  }
+
+  [data-slot="extensions-tabs"] [role="tab"] {
+    flex: 1 1 0%;
+    justify-content: center;
+    margin-bottom: 0;
+    height: 2.5rem;
+    border-bottom: 0;
+    border-radius: 9999px;
+    padding-inline: 0.75rem;
+  }
+
+  [data-slot="extensions-tabs"] [role="tab"][aria-selected="true"] {
+    background-color: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+
+  [data-slot="auth-container"] {
+    padding-top: 3.5rem;
+  }
+
+  [data-slot="auth-container"] form {
+    gap: 0.875rem;
+    border-radius: 1.125rem;
+    padding: 1.125rem;
+    background-color: var(--card);
+    border: 1px solid var(--embed-card-border);
+  }
+
+  [data-slot="auth-container"] form label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+
+  [data-slot="auth-container"] form button[type="submit"] {
+    margin-top: 0.25rem;
+  }
+
+  [data-slot="auth-container"] form > p:has(a) {
+    text-align: center;
+    padding-top: 0.125rem;
+  }
+
+  /* Same look as the native error containers. */
+  [data-slot="auth-container"] p.text-destructive {
+    border-radius: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    color: color-mix(in oklab, var(--destructive) 60%, var(--foreground));
+    background-color: color-mix(in oklab, var(--destructive) 12%, var(--background));
+  }
+
+  [data-slot="auth-container"] #twoFactorCode {
+    min-height: 3.25rem;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: 0.28em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-slot="chat-composer"] [data-slot="composer-card"] {
+    border-radius: 1.5rem;
+    background-color: var(--card);
+    border-color: var(--embed-card-border);
+    box-shadow: var(--embed-composer-shadow);
+  }
+
+  [data-slot="chat-composer"] [data-slot="composer-card"]:focus-within {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 2px var(--embed-composer-ring), var(--embed-composer-shadow);
+  }
+
+  [data-slot="composer-toolbar"] .group\/button:not(.bg-primary) {
+    border-radius: 9999px;
+    border-color: transparent;
+  }
+
+  [data-slot="composer-toolbar"] .group\/button:not([data-active="true"], .bg-primary) {
+    background-color: transparent;
+  }
+
+  [data-slot="search-hit-nav"] {
+    border-radius: 9999px;
+    padding: 0.25rem 0.5rem;
+    border-color: var(--embed-card-border);
+  }
+
+  /* Match native M3 pill buttons, inputs, switches, and dialogs across embedded pages (composer toolbar handled separately). */
+  :is(
+    [data-slot="page-container"],
+    [data-slot="auth-container"],
+    [data-slot="share-selection-bar"],
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"]
+  ) {
     /* `.group\/button` covers every Button even when Base UI `render` overwrites `data-slot`. */
     .group\/button {
       border-radius: 9999px;
@@ -456,11 +572,18 @@ html[data-embed="mobile"] {
     }
   }
 
+  /* Match native 48dp PillButton height on auth pages so full-width buttons don't look flat. */
+  [data-slot="auth-container"] .group\/button:not(:is(.size-6, .size-7, .size-8, .size-9)) {
+    min-height: 3rem;
+    padding: 0.75rem 1.25rem;
+    font-size: 0.9375rem;
+  }
+
   :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
-    border-radius: 1.5rem;
+    border-radius: 1.75rem;
     border-color: transparent;
     box-shadow: none;
-    background-color: var(--card);
+    background-color: var(--popover);
     max-height: calc(100dvh - 2rem);
   }
 
@@ -471,9 +594,4 @@ html[data-embed="mobile"] {
   :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.overflow-hidden) {
     overflow-y: auto;
   }
-}
-
-/* Light preset themes map native surfaceContainerLow to --sidebar (dark presets already use --card). */
-html[data-embed="mobile"][data-theme]:not(.dark) {
-  --card: var(--sidebar);
 }
