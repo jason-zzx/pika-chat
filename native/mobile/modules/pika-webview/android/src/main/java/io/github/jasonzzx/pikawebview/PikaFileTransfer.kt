@@ -69,14 +69,14 @@ object PikaFileTransfer {
     startChooser(activity, send, R.string.pika_share)
   }
 
-  fun saveBytes(activity: Activity, name: String, mimeType: String, bytes: ByteArray) =
+  fun saveBytes(activity: Activity, name: String, bytes: ByteArray) =
     inBackground(activity, R.string.pika_save_failed) {
-      save(activity, resolveName(name, mimeType)) { it.write(bytes) }
+      save(activity, PikaHttpFetch.sanitizeFileName(name)) { it.write(bytes) }
     }
 
-  fun shareBytes(activity: Activity, name: String, mimeType: String, bytes: ByteArray) =
+  fun shareBytes(activity: Activity, name: String, bytes: ByteArray) =
     inBackground(activity, R.string.pika_share_failed) {
-      share(activity, writeToShareCache(activity, resolveName(name, mimeType)) { it.write(bytes) })
+      share(activity, writeToShareCache(activity, PikaHttpFetch.sanitizeFileName(name)) { it.write(bytes) })
     }
 
   fun saveLocalFile(activity: Activity, file: File) =
@@ -107,9 +107,6 @@ object PikaFileTransfer {
       toast(activity, PikaLocale.localizedContext(activity).getString(R.string.pika_saved, file.name))
     }
   }
-
-  private fun resolveName(name: String, mimeType: String) =
-    PikaHttpFetch.completeFileName(PikaHttpFetch.sanitizeFileName(name), PikaHttpFetch.extensionOf(mimeType))
 
   // Android 8–9 saves through the system picker: writing shared folders there needs a storage permission.
   private fun save(activity: Activity, name: String, write: (OutputStream) -> Unit) {

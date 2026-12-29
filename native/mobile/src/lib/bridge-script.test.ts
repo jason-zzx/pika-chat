@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildBridgeScript } from "./bridge-script";
 
@@ -68,11 +68,16 @@ function runScript(role: "chat" | "embed" | "auth", initialDynamicCss = "") {
 /** A link whose `closest("a[download]")` finds itself. */
 class FakeElement {
   href: string;
+  protocol: string;
   origin: string;
   pathname: string;
-  constructor(href: string) {
+  constructor(
+    href: string,
+    readonly download = "",
+  ) {
     const url = new URL(href);
     this.href = href;
+    this.protocol = url.protocol;
     this.origin = url.origin;
     this.pathname = url.pathname;
   }
@@ -127,12 +132,7 @@ describe("buildBridgeScript", () => {
       { type: "setGenerating", active: true },
       { type: "setTemporaryTopic", topicId: "t1" },
       { type: "setTemporaryTopic", topicId: null },
-      {
-        type: "file",
-        action: "save",
-        name: "a.zip",
-        mimeType: "application/zip",
-      },
+      { type: "file", action: "save", name: "a.zip" },
       data,
     ]);
     expect(posted.at(-1)).toBe(data);
@@ -161,27 +161,55 @@ describe("buildBridgeScript", () => {
     expect(await cancelled).toBeNull();
   });
 
-  it("takes over download links to files of the server in embed pages only", () => {
-    expect(runScript("chat").listeners.has("click")).toBe(false);
+  /** Clicks a download link and returns whether the script took it over. */
+  function click(
+    { listeners }: ReturnType<typeof runScript>,
+    link: FakeElement,
+  ) {
+    let prevented = false;
+    listeners.get("click")?.({
+      target: link,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    return prevented;
+  }
 
-    const { posted, listeners } = runScript("embed");
-    const click = (href: string) => {
-      let prevented = false;
-      listeners.get("click")?.({
-        target: new FakeElement(href),
-        preventDefault: () => {
-          prevented = true;
-        },
-      });
-      return prevented;
-    };
-    expect(click("https://chat.example/api/files/f1")).toBe(true);
-    expect(posted.slice(1)).toEqual([
+  it("takes over download links to files of the server in embed pages only", () => {
+    const file = new FakeElement("https://chat.example/api/files/f1");
+    expect(click(runScript("chat"), file)).toBe(false);
+
+    const embed = runScript("embed");
+    expect(click(embed, file)).toBe(true);
+    expect(embed.posted.slice(1)).toEqual([
       { type: "download", url: "https://chat.example/api/files/f1" },
     ]);
-    expect(click("https://chat.example/api/files/f1/other")).toBe(false);
-    expect(click("https://other.example/api/files/f1")).toBe(false);
-    expect(posted).toHaveLength(2);
+    for (const href of [
+      "https://chat.example/api/files/f1/other",
+      "https://other.example/api/files/f1",
+    ]) {
+      expect(click(embed, new FakeElement(href))).toBe(false);
+    }
+    expect(embed.posted).toHaveLength(2);
+  });
+
+  it("saves blobs that the page offers as a download", async () => {
+    const url = URL.createObjectURL(new Blob(["fn main() {}"]));
+    const link = new FakeElement(url, "file.rs");
+    expect(click(runScript("auth"), link)).toBe(false);
+
+    const chat = runScript("chat");
+    expect(click(chat, link)).toBe(true);
+    await vi.waitFor(() => expect(chat.posted).toHaveLength(3));
+    expect(chat.posted[1]).toEqual({
+      type: "file",
+      action: "save",
+      name: "file.rs",
+    });
+    expect(new TextDecoder().decode(chat.posted[2] as ArrayBuffer)).toBe(
+      "fn main() {}",
+    );
   });
 
   it("queues host events arriving before onHostEvent subscription and replays them in order", () => {

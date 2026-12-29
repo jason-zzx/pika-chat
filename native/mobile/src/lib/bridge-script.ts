@@ -54,8 +54,8 @@ export type NativeToWebMessage =
  *   methods so shared components (e.g. ChatPoolBridge calling `notify`) never
  *   throw TypeError; Kotlin filters non-chat messages silently.
  * - `chat` receives `setGenerating` and `setTemporaryTopic`, `embed` receives
- *   `mcpOAuth` and downloads from `a[download]` links, and both receive
- *   `shareLink`, `shareFile` and `saveFile`.
+ *   `mcpOAuth` and downloads from `a[download]` links to the server's files, and
+ *   both receive `shareLink`, `shareFile`, `saveFile` and downloads of blobs.
  * - Only `role === "chat"` receives `window.pikaNative.mobile` (with queued
  *   host events, single-flight modal RPCs, live tools sheet session, draft/chat
  *   state reporters) and the 4-condition opt-in swipe guard.
@@ -179,12 +179,29 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
   if (cfg.role !== "auth") {
     // Kotlin pairs the header with the ArrayBuffer that directly follows it.
     var postFile = function(action, file) {
-      post({ type: "file", action: action, name: file.name, mimeType: file.type });
+      post({ type: "file", action: action, name: file.name });
       pikaNativeHost.postMessage(file.data);
     };
     base.shareLink = function(input) { post({ type: "shareLink", title: input.title, url: input.url }); };
     base.shareFile = function(file) { postFile("share", file); };
     base.saveFile = function(file) { postFile("save", file); };
+
+    // The WebView has no downloads of its own: it ignores blobs, and would open other links as a page.
+    document.addEventListener("click", function(ev) {
+      var a = ev.target instanceof Element ? ev.target.closest("a[download]") : null;
+      if (!a) return;
+      if (a.protocol === "blob:") {
+        ev.preventDefault();
+        // Streamdown revokes the URL right after its click, which a fetch that has begun survives.
+        fetch(a.href)
+          .then(function(res) { return res.arrayBuffer(); })
+          .then(function(data) { base.saveFile({ name: a.download, data: data }); });
+        return;
+      }
+      if (cfg.role !== "embed" || a.origin !== location.origin || !/^\\/api\\/files\\/[^/]+$/.test(a.pathname)) return;
+      ev.preventDefault();
+      post({ type: "download", url: a.href });
+    }, true);
   }
 
   if (cfg.role === "embed") {
@@ -202,14 +219,6 @@ export function buildBridgeScript(options: BridgeScriptOptions): string {
       },
       cancel: function() { post({ type: "mcpOAuthCancel" }); }
     });
-
-    // The WebView has no downloads of its own: it would open the link as a page.
-    document.addEventListener("click", function(ev) {
-      var a = ev.target instanceof Element ? ev.target.closest("a[download]") : null;
-      if (!a || a.origin !== location.origin || !/^\\/api\\/files\\/[^/]+$/.test(a.pathname)) return;
-      ev.preventDefault();
-      post({ type: "download", url: a.href });
-    }, true);
   }
 
   if (cfg.role === "chat") {
