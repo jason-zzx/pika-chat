@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Expo Android app conventions, WebView contracts, theme tokens, sheets, insets, and build rules"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Theme preset token rules, header band convention, and icon color tiers"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Web component boundaries, generated components/ui restrictions, and MessageList invariants"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "Bilingual copy requirements for any new web/mobile labels"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend lint, typecheck, accessibility, and contrast standards"}
