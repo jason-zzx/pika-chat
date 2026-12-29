@@ -385,6 +385,11 @@ describe("Composer", () => {
     expect(useComposerStore.getState().searchMode).toBe("off");
   });
 
+  it.each([false, true])("lights Tools for knowledge granted to a temporary chat, not for the defaults (%s)", (temporary) => {
+    renderComposer({ memory: { enabled: true, temporary }, knowledge: { enabled: true, temporary } });
+    expect(screen.getByRole("button", { name: "Tools" }).classList.contains("border-primary/40")).toBe(temporary);
+  });
+
   it("keeps only automatic switches in Tools, independently of the removable one-turn choice", async () => {
     const onSelect = vi.fn();
     const onToggle = vi.fn();
@@ -405,11 +410,10 @@ describe("Composer", () => {
     onSelect.mockClear();
     const clear = screen.getByRole("button", { name: "Clear Weekly and use auto" });
     const trigger = screen.getByRole("button", { name: "Tools" });
-    expect(trigger).not.toHaveClass("border-primary/40");
+    await vi.waitFor(() => expect(trigger).toHaveClass("border-primary/40"));
     fireEvent.click(trigger);
     const openSkills = await screen.findByRole("button", { name: /^Skills/ });
-    expect(openSkills).toHaveTextContent("Automatic use");
-    expect(listAssistantSkills).not.toHaveBeenCalled();
+    expect(openSkills).toHaveTextContent("1 enabled");
     fireEvent.click(openSkills);
     const review = await screen.findByRole("switch", { name: "Allow automatic use of Review" });
     expect(listAssistantSkills).toHaveBeenCalledWith("a1", expect.any(AbortSignal));
@@ -862,7 +866,8 @@ describe("Composer", () => {
       if (mode === "Off") {
         expect(trigger).toHaveClass(attach.className);
         expect(trigger).not.toHaveClass("border-primary/40");
-        expect(icon).toHaveClass("lucide-wrench", "text-icon");
+        expect(icon).toHaveClass("lucide-wrench");
+        expect(icon).not.toHaveClass("text-icon");
       } else {
         expect(trigger).toHaveClass("border-primary/40", "text-primary");
         expect(icon).toHaveClass("lucide-wrench");

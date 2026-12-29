@@ -70,9 +70,14 @@ Icons signal theme and state through three tiers; pick by role, not taste:
 
 | Tier | Class | Use for |
 |---|---|---|
-| Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), composer attach / tools (fixed `WrenchIcon` regardless of search mode or memory state) / compress / chat map, scroll-to-latest |
-| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (explicit reasoning effort, header temporary chat), favorited star, send and stop buttons |
-| Neutral | inherited / `text-muted-foreground` | Structural controls (back, sidebar toggle, search glyph, group chevrons), toggles in their off state, and icons repeated per message or block (message actions, code-block copy/download) |
+| Theme tint | `text-icon` on the `<svg>` | Persistent chrome actions: sidebar menu items (new assistant / topic, import, profile, settings nav), sidebar footer (mode, user, settings), topic-row hover actions, chat header actions (share, temporary chat, mobile new topic), scroll-to-latest |
+| State | `text-primary` (+ wash) | Something is on or selected: `TOGGLE_ACTIVE_CLASS` in `chat/ComposerSelectTrigger.tsx` (explicit reasoning effort, composer tools, header temporary chat), favorited star, send and stop buttons |
+| Neutral | inherited / `text-muted-foreground` | Structural controls (back, sidebar toggle, search glyph, group chevrons), toggles in their off state, composer toolbar icons (attach, tools, reasoning effort, chat map; a tinted icon beside a toggle reads as switched on), and icons repeated per message or block (message actions, code-block copy/download) |
+
+The composer tools button lights up only for what the user opted into: web
+search, any enabled MCP tool, any skill enabled for the assistant, or knowledge
+access granted to a temporary chat. Memory and the assistant's knowledge base
+are on by default, so counting them would leave it lit in every ordinary chat.
 
 `text-icon` is not a token: `@theme inline` in `globals.css` derives it as
 `color-mix(in oklab, var(--primary) 55%, var(--foreground))`, so every preset

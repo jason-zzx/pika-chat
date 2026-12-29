@@ -398,7 +398,7 @@ export default function Composer({
                       />
                     }
                   >
-                    <PaperclipIcon aria-hidden="true" className="text-icon" />
+                    <PaperclipIcon aria-hidden="true" />
                   </SharedTooltip>
                   <input
                     ref={fileInputRef}
@@ -449,7 +449,7 @@ export default function Composer({
                     />
                   }
                 >
-                  <MapIcon aria-hidden="true" className="text-icon" />
+                  <MapIcon aria-hidden="true" />
                 </SharedTooltip>
               ) : null}
               {inFlight ? (
