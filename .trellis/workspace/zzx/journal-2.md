@@ -354,3 +354,40 @@ Went through AC1-AC6 of the parent task 12-25-expo-mobile and archived it. Teste
 
 - Suggested before 1.4.0, not decided: package both desktop apps in one job per system, and retry only the DMG step
 - Open: the code block download button does nothing in the Android app; the armeabi-v7a APK and the splash screen on Android 8-11 were never run
+
+
+## Session 89: Android app visual polish
+<!-- trellis-session: v=2 fp=f740099ec64c7684 -->
+
+**Date**: 2026-12-29
+**Task**: Android app visual polish
+**Branch**: `dev-v1.4`
+
+### Summary
+
+Reviewed the plan for 12-28-mobile-style-polish three times, then checked the implementation another agent had made. Rewrote the overlay transitions, fixed content that stayed shifted left after connecting to a server and a composer that moved up when the tools sheet opened, and limited the landscape topic list to 640dp. A ponytail review then removed about 336 lines (one PillButton variant prop, a shared ErrorBanner, no wrapper views, CSS variables for the embedded pages). The user accepted the pages on their own phone.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c0775f8` | feat(mobile): derive calmer surfaces and readable colors for every theme |
+| `272e04b` | feat(mobile): restyle the native screens with shared components |
+| `4b4fac1` | feat(mobile): animate secondary screens and dim the topic list behind the chat |
+| `e108a66` | feat(mobile): match the embedded web pages to the native screens |
+| `d317ee4` | docs(trellis): record the mobile style polish and sync the specs |
+
+### Testing
+
+- [OK] Web 2629, mobile 47 and Kotlin 5 tests pass; lint, type checks and check:themes pass
+- [OK] Computed styles of the embedded pages are identical before and after the simplification in all 8 themes, light and dark
+- [OK] Release APK walked through on an Android 16 emulator; the error boxes of the assistant editor, knowledge and memory screens were not opened after the simplification
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Before 1.4.0: add these changes to both changelogs; servers need the matching version for the new chat, sign-in and embedded settings styles
+- Accepted as is: contrast of 4.38-4.49 for a few existing web colors in light themes
