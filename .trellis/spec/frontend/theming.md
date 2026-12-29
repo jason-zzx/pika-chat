@@ -87,17 +87,25 @@ legible on light surfaces.
 ## Header band
 
 Below `md` only (`max-md:bg-sidebar max-md:border-sidebar-border`),
-`InsetHeader` sits on the sidebar surface: the sidebar is off-canvas there, so
-this band is what carries the preset. From `md` up it stays the plain panel
-header — the visible sidebar frame already carries the preset. Its actions
-hover with `bg-sidebar-accent` at every width. Below `md`, `AppShell` gives
-`SidebarInset` its top safe-area inset as a `--sidebar` border
-(`border-t-[length:env(safe-area-inset-top)]`) instead of padding, so the band
-continues under an edge-to-edge status bar, as Android apps up to 1.3.0 have
-it. In the current Android app the inset is 0: the page starts below the status
-bar, and the app fills the area above it with the `--sidebar` color. Every mobile app
-page opens with an `InsetHeader` (chat views, and the settings layout's
-`md:hidden` one). From `md` up that border cannot carry the inset:
+`InsetHeader` sits on the sidebar surface for mobile browsers and installed
+PWAs: the sidebar is off-canvas there, so this band is what carries the preset.
+From `md` up it stays the plain panel header — the visible sidebar frame already
+carries the preset. Its actions hover with `bg-sidebar-accent` at every width.
+Below `md`, `AppShell` gives `SidebarInset` its top safe-area inset as a
+`--sidebar` border (`border-t-[length:env(safe-area-inset-top)]`) instead of
+padding, so the band continues under an edge-to-edge status bar, as Android
+apps up to 1.3.0 have it. Every mobile page opens with an `InsetHeader` (chat
+views, and the settings layout's `md:hidden` one).
+
+In the Expo Android app (`embedded` / `html[data-embed="mobile"]`), `InsetHeader`
+instead uses a unified surface header (`min-h-15 bg-background border-b border-border/35`)
+matching native `ScreenTopBar` (`60dp`) and `WorkspaceHub`, and `PikaWebView`
+passes `topInsetColor={colors.surface}` on both `auth` and `chat`. That keeps
+status bar, top bar, canvas, and bottom gesture bar on one seamless `surface`
+plane across Hub, Chat, Settings, and Auth while leaving mobile browsers and
+PWAs on `max-md:bg-sidebar`.
+
+From `md` up the safe-area border cannot carry the inset:
 `md:peer-data-[variant=inset]:border` (later and more specific) resets every
 side to 1px, which put `InsetHeader` under the status bar on landscape phones
 and tablets. There the floating inset's `m-2` top margin grows instead,

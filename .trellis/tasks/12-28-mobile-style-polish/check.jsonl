@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/guides/native-expo.md", "reason": "Verify Expo Android invariants, 48dp touch targets, 4-edge safe areas, and unmount-before-clear ordering"}
+{"file": ".trellis/spec/frontend/theming.md", "reason": "Verify WCAG AA contrast, theme token consistency, and non-embed browser/PWA preservation"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Verify MessageList logic untouched and no unauthorized ui/ primitive edits"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verify lint, typecheck, test coverage, and zero-regression checks"}
