@@ -1,19 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { MoreHorizIcon, PlusIcon } from "../../components/Icons";
+import { MoreVertIcon } from "../../components/Icons";
+import { PressableRipple } from "../../components/PressableRipple";
+import { PrimaryFab, useFabCollapse } from "../../components/PrimaryFab";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { StatusBanner } from "../../components/StatusBanner";
 import { useMessages } from "../../i18n";
 import { listAssistants, type AssistantSummary } from "../../lib/api";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle, RADIUS } from "../../theme/tokens";
 import { hubKeys } from "../hub/useHubData";
 
 type AllAssistantsScreenProps = {
@@ -40,6 +37,7 @@ export function AllAssistantsScreen({
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
   const t = useMessages();
+  const fab = useFabCollapse();
 
   const assistantsQuery = useQuery({
     queryKey: hubKeys.assistants(origin, userId),
@@ -48,37 +46,25 @@ export function AllAssistantsScreen({
   });
 
   const assistants = assistantsQuery.data?.assistants ?? [];
+  const cardStyle = cardSurface(colors);
 
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
-      <ScreenTopBar
-        title={t.assistants.allTitle}
-        onBack={onBack}
-        right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.hub.newAssistant}
-            onPress={onCreateAssistant}
-            style={({ pressed }) => [
-              styles.topActionBtn,
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            <PlusIcon size={22} color={colors.onSurface} />
-          </Pressable>
-        }
-      />
+      <ScreenTopBar title={t.assistants.allTitle} onBack={onBack} />
 
       {importing ? <StatusBanner text={t.hub.importingBanner} /> : null}
 
       <FlatList
         data={assistants}
         keyExtractor={(item) => item.id}
+        onScroll={fab.onScroll}
+        scrollEventThrottle={32}
         contentContainerStyle={[
           styles.listContent,
           {
             paddingLeft: 16 + insets.left,
             paddingRight: 16 + insets.right,
+            paddingBottom: 92 + insets.bottom,
           },
         ]}
         renderItem={({ item }) => {
@@ -88,21 +74,24 @@ export function AllAssistantsScreen({
             metaParts.push(item.defaultModelId);
           }
           return (
-            <Pressable
+            <PressableRipple
               accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               onPress={() => {
                 onSelectAssistant(item.id);
                 onBack();
               }}
               onLongPress={() => onOpenAssistantActions(item)}
-              style={({ pressed }) => [
+              style={[
                 styles.card,
-                {
-                  backgroundColor: active
-                    ? colors.primaryContainer
-                    : colors.surfaceContainerLow,
-                  opacity: pressed ? 0.85 : 1,
-                },
+                centeredColumnStyle,
+                active
+                  ? {
+                      backgroundColor: colors.activeWash,
+                      borderWidth: 1,
+                      borderColor: colors.primary,
+                    }
+                  : cardStyle,
               ]}
             >
               <View
@@ -120,14 +109,7 @@ export function AllAssistantsScreen({
               <View style={styles.cardBody}>
                 <Text
                   numberOfLines={1}
-                  style={[
-                    styles.name,
-                    {
-                      color: active
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
-                    },
-                  ]}
+                  style={[styles.name, { color: colors.onSurface }]}
                 >
                   {item.name}
                 </Text>
@@ -137,7 +119,7 @@ export function AllAssistantsScreen({
                     styles.meta,
                     {
                       color: active
-                        ? colors.onPrimaryContainer
+                        ? colors.onSurface
                         : colors.onSurfaceVariant,
                     },
                   ]}
@@ -145,52 +127,40 @@ export function AllAssistantsScreen({
                   {metaParts.join(" · ")}
                 </Text>
               </View>
-              <Pressable
+              <PressableRipple
+                borderless
                 accessibilityRole="button"
                 accessibilityLabel={item.name}
                 onPress={() => onOpenAssistantActions(item)}
                 style={styles.moreBtn}
               >
-                <MoreHorizIcon
+                <MoreVertIcon
                   size={20}
                   color={
-                    active ? colors.onPrimaryContainer : colors.onSurfaceVariant
+                    active ? colors.onSurface : colors.onSurfaceVariant
                   }
                 />
-              </Pressable>
-            </Pressable>
+              </PressableRipple>
+            </PressableRipple>
           );
         }}
       />
 
       <View
+        pointerEvents="box-none"
         style={[
-          styles.bottomBar,
+          styles.fabWrap,
           {
-            paddingLeft: 16 + insets.left,
-            paddingRight: 16 + insets.right,
-            paddingBottom: 14 + insets.bottom,
-            backgroundColor: colors.surface,
-            borderTopColor: colors.outlineVariant,
+            right: 16 + insets.right,
+            bottom: 16 + insets.bottom,
           },
         ]}
       >
-        <Pressable
-          accessibilityRole="button"
+        <PrimaryFab
+          label={t.hub.newAssistant}
+          expanded={fab.expanded}
           onPress={onCreateAssistant}
-          style={({ pressed }) => [
-            styles.createBtn,
-            {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.86 : 1,
-            },
-          ]}
-        >
-          <PlusIcon size={20} color={colors.onPrimary} />
-          <Text style={[styles.createBtnText, { color: colors.onPrimary }]}>
-            {t.hub.newAssistant}
-          </Text>
-        </Pressable>
+        />
       </View>
     </View>
   );
@@ -200,20 +170,13 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  topActionBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   listContent: {
     paddingTop: 12,
-    paddingBottom: 16,
     gap: 10,
   },
   card: {
-    borderRadius: 20,
+    borderRadius: RADIUS.lg,
+    overflow: "hidden",
     paddingLeft: 14,
     paddingRight: 6,
     paddingVertical: 12,
@@ -249,20 +212,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  bottomBar: {
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  createBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  createBtnText: {
-    fontSize: 15,
-    fontWeight: "600",
+  fabWrap: {
+    position: "absolute",
+    alignItems: "flex-end",
   },
 });

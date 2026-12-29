@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
+  Animated,
+  Easing,
   StyleSheet,
   Text,
   View,
@@ -11,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PikaWebViewModule, {
   PikaImageZoomView,
 } from "../../../modules/pika-webview";
+import { GradientFade } from "../../components/GradientFade";
 import {
   CheckIcon,
   CloseIcon,
@@ -20,8 +22,13 @@ import {
   RefreshIcon,
   ShareIcon,
 } from "../../components/Icons";
+import { PressableRipple } from "../../components/PressableRipple";
 import { useMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { MOTION, TOP_BAR_MIN_HEIGHT } from "../../theme/tokens";
+import { useReduceMotion } from "../../theme/useReduceMotion";
+
+const DARK_RIPPLE = "rgba(255, 255, 255, 0.22)";
 
 type ImagePreviewOverlayProps = {
   origin: string;
@@ -45,6 +52,8 @@ export function ImagePreviewOverlay({
   const [chromeVisible, setChromeVisible] = useState(true);
   const [dragProgress, setDragProgress] = useState(0);
   const [copyStatus, setCopyStatus] = useState<"idle" | "ok" | "error">("idle");
+  const chromeAnim = useRef(new Animated.Value(1)).current;
+  const chromeShift = useReduceMotion() ? 0 : 12;
 
   useEffect(() => {
     if (copyStatus === "idle") return;
@@ -67,6 +76,7 @@ export function ImagePreviewOverlay({
       setChromeVisible(true);
       setDragProgress(0);
       setCopyStatus("idle");
+      chromeAnim.setValue(1);
       return;
     }
     let active = true;
@@ -92,7 +102,19 @@ export function ImagePreviewOverlay({
     return () => {
       active = false;
     };
-  }, [origin, request, retryCount]);
+  }, [origin, request, retryCount, chromeAnim]);
+
+  const showChrome = Boolean(request) && chromeVisible && dragProgress < 0.05;
+
+  useEffect(() => {
+    if (!request) return;
+    Animated.timing(chromeAnim, {
+      toValue: showChrome ? 1 : 0,
+      duration: MOTION.chromeFadeMs,
+      easing: Easing.bezier(0.2, 0, 0, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [request, showChrome, chromeAnim]);
 
   if (!request) return null;
 
@@ -107,7 +129,14 @@ export function ImagePreviewOverlay({
   }
 
   const backdropAlpha = Math.max(0.15, 1 - dragProgress * 0.85);
-  const showChrome = chromeVisible && dragProgress < 0.05;
+  const topTranslateY = chromeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-chromeShift, 0],
+  });
+  const bottomTranslateY = chromeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [chromeShift, 0],
+  });
 
   return (
     <View
@@ -124,13 +153,14 @@ export function ImagePreviewOverlay({
       ) : failed ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{t.sheets.imageLoadFailed}</Text>
-          <Pressable
+          <PressableRipple
+            rippleColor={DARK_RIPPLE}
             onPress={() => setRetryCount((c) => c + 1)}
             style={styles.retryBtn}
           >
             <RefreshIcon size={18} color="#FFFFFF" />
             <Text style={styles.retryText}>{t.common.retry}</Text>
-          </Pressable>
+          </PressableRipple>
         </View>
       ) : filePath ? (
         <PikaImageZoomView
@@ -143,7 +173,22 @@ export function ImagePreviewOverlay({
         />
       ) : null}
 
-      {showChrome ? (
+      <Animated.View
+        pointerEvents={showChrome ? "box-none" : "none"}
+        style={[
+          styles.topBarWrap,
+          {
+            opacity: chromeAnim,
+            transform: [{ translateY: topTranslateY }],
+          },
+        ]}
+      >
+        <GradientFade
+          color="#0b0c0e"
+          direction="bottom-to-top"
+          opacity={0.78}
+          style={StyleSheet.absoluteFill}
+        />
         <View
           style={[
             styles.topBar,
@@ -151,104 +196,115 @@ export function ImagePreviewOverlay({
               paddingTop: insets.top + 4,
               paddingLeft: 8 + insets.left,
               paddingRight: 8 + insets.right,
-              height: 60 + insets.top,
+              minHeight: TOP_BAR_MIN_HEIGHT + insets.top + 12,
             },
           ]}
         >
-          <Pressable
+          <PressableRipple
+            borderless
+            rippleColor={DARK_RIPPLE}
             accessibilityRole="button"
             accessibilityLabel={t.common.close}
             onPress={() => onResolve(null)}
             style={styles.iconHit}
           >
             <CloseIcon size={24} color="#FFFFFF" />
-          </Pressable>
+          </PressableRipple>
           <Text numberOfLines={1} style={styles.filename}>
             {request.filename}
           </Text>
           <View style={styles.spacer} />
         </View>
-      ) : null}
+      </Animated.View>
 
-      {showChrome && filePath ? (
-        <View
+      {filePath ? (
+        <Animated.View
+          pointerEvents={showChrome ? "box-none" : "none"}
           style={[
-            styles.bottomBar,
+            styles.bottomBarWrap,
             {
-              paddingBottom: Math.max(insets.bottom, 16) + 8,
-              paddingLeft: insets.left,
-              paddingRight: insets.right,
+              opacity: chromeAnim,
+              transform: [{ translateY: bottomTranslateY }],
             },
           ]}
         >
-          <View style={styles.actionPill}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                void handleCopy();
-              }}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                pressed && { opacity: 0.75 },
-              ]}
-            >
-              {copyStatus === "ok" ? (
-                <CheckIcon size={20} color="#A7F3D0" />
-              ) : (
-                <CopyIcon size={20} color="#FFFFFF" />
-              )}
-              <Text style={styles.actionLabel}>
-                {copyStatus === "ok"
-                  ? t.sheets.copiedImage
-                  : copyStatus === "error"
-                    ? t.sheets.copyImageFailed
-                    : t.sheets.copyImage}
-              </Text>
-            </Pressable>
-
-            {request.canEdit ? (
-              <Pressable
+          <GradientFade
+            color="#0b0c0e"
+            direction="top-to-bottom"
+            opacity={0.78}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+                paddingLeft: insets.left,
+                paddingRight: insets.right,
+              },
+            ]}
+          >
+            <View style={styles.actionPill}>
+              <PressableRipple
+                rippleColor={DARK_RIPPLE}
                 accessibilityRole="button"
-                onPress={() => onResolve({ action: "edit" })}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  pressed && { opacity: 0.75 },
-                ]}
+                onPress={() => {
+                  void handleCopy();
+                }}
+                style={styles.actionBtn}
               >
-                <EditIcon size={20} color="#FFFFFF" />
-                <Text style={styles.actionLabel}>{t.sheets.editImage}</Text>
-              </Pressable>
-            ) : null}
+                {copyStatus === "ok" ? (
+                  <CheckIcon size={20} color="#A7F3D0" />
+                ) : (
+                  <CopyIcon size={20} color="#FFFFFF" />
+                )}
+                <Text style={styles.actionLabel}>
+                  {copyStatus === "ok"
+                    ? t.sheets.copiedImage
+                    : copyStatus === "error"
+                      ? t.sheets.copyImageFailed
+                      : t.sheets.copyImage}
+                </Text>
+              </PressableRipple>
 
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                void PikaWebViewModule.saveLocalFile(filePath);
-              }}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                pressed && { opacity: 0.75 },
-              ]}
-            >
-              <DownloadIcon size={20} color="#FFFFFF" />
-              <Text style={styles.actionLabel}>{t.sheets.saveImage}</Text>
-            </Pressable>
+              {request.canEdit ? (
+                <PressableRipple
+                  rippleColor={DARK_RIPPLE}
+                  accessibilityRole="button"
+                  onPress={() => onResolve({ action: "edit" })}
+                  style={styles.actionBtn}
+                >
+                  <EditIcon size={20} color="#FFFFFF" />
+                  <Text style={styles.actionLabel}>{t.sheets.editImage}</Text>
+                </PressableRipple>
+              ) : null}
 
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                void PikaWebViewModule.shareLocalFile(filePath);
-              }}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                pressed && { opacity: 0.75 },
-              ]}
-            >
-              <ShareIcon size={20} color="#FFFFFF" />
-              <Text style={styles.actionLabel}>{t.sheets.shareImage}</Text>
-            </Pressable>
+              <PressableRipple
+                rippleColor={DARK_RIPPLE}
+                accessibilityRole="button"
+                onPress={() => {
+                  void PikaWebViewModule.saveLocalFile(filePath);
+                }}
+                style={styles.actionBtn}
+              >
+                <DownloadIcon size={20} color="#FFFFFF" />
+                <Text style={styles.actionLabel}>{t.sheets.saveImage}</Text>
+              </PressableRipple>
+
+              <PressableRipple
+                rippleColor={DARK_RIPPLE}
+                accessibilityRole="button"
+                onPress={() => {
+                  void PikaWebViewModule.shareLocalFile(filePath);
+                }}
+                style={styles.actionBtn}
+              >
+                <ShareIcon size={20} color="#FFFFFF" />
+                <Text style={styles.actionLabel}>{t.sheets.shareImage}</Text>
+              </PressableRipple>
+            </View>
           </View>
-        </View>
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -269,10 +325,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   retryBtn: {
+    borderRadius: 999,
+    overflow: "hidden",
+    backgroundColor: "rgba(255,255,255,0.16)",
     minHeight: 48,
     paddingHorizontal: 20,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.16)",
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -282,14 +339,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
   },
-  topBar: {
+  topBarWrap: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(11, 12, 14, 0.6)",
+  },
+  topBar: {
     flexDirection: "row",
     alignItems: "center",
+    paddingBottom: 12,
   },
   iconHit: {
     width: 48,
@@ -308,13 +367,15 @@ const styles = StyleSheet.create({
   spacer: {
     width: 48,
   },
-  bottomBar: {
+  bottomBarWrap: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
+  },
+  bottomBar: {
     alignItems: "center",
-    paddingTop: 12,
+    paddingTop: 20,
   },
   actionPill: {
     flexDirection: "row",
@@ -327,10 +388,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   actionBtn: {
+    borderRadius: 20,
+    overflow: "hidden",
     flexShrink: 1,
     minWidth: 64,
     minHeight: 52,
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
     alignItems: "center",
     justifyContent: "center",
     gap: 4,

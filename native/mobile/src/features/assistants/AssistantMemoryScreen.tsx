@@ -5,24 +5,24 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   ToastAndroid,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ErrorBanner } from "../../components/ErrorBanner";
+import { FormField } from "../../components/FormField";
 import {
   DeleteIcon,
   EditIcon,
   ExternalLinkIcon,
 } from "../../components/Icons";
 import { ListState } from "../../components/ListState";
+import { ModalDialog } from "../../components/ModalDialog";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { intlLocale, useLocale, useMessages } from "../../i18n";
 import {
@@ -39,6 +39,7 @@ import {
   MEMORY_CONTENT_LIMIT,
 } from "../../lib/memory-budget";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle } from "../../theme/tokens";
 import { ConfirmDialog } from "../hub/HubSheets";
 
 type AssistantMemoryScreenProps = {
@@ -163,6 +164,8 @@ export function AssistantMemoryScreen({
     trimmedDraft !== editingEntry.content &&
     !updateMutation.isPending;
 
+  const cardStyle = cardSurface(colors);
+
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
       <ScreenTopBar
@@ -196,10 +199,7 @@ export function AssistantMemoryScreen({
         ListHeaderComponent={
           memoriesQuery.data && !showLoadError ? (
             <View
-              style={[
-                styles.budgetCard,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
+              style={[styles.budgetCard, cardStyle, centeredColumnStyle]}
             >
               <Text
                 style={[
@@ -223,11 +223,7 @@ export function AssistantMemoryScreen({
                   modifiers={[fillMaxWidth()]}
                 />
               </Host>
-              {budget.isFull ? (
-                <Text style={[styles.fullWarning, { color: colors.error }]}>
-                  {mm.fullWarning}
-                </Text>
-              ) : null}
+              {budget.isFull ? <ErrorBanner text={mm.fullWarning} /> : null}
             </View>
           ) : undefined
         }
@@ -243,38 +239,29 @@ export function AssistantMemoryScreen({
           />
         }
         renderItem={({ item }) => (
-          <View
-            style={[
-              styles.entryCard,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
+          <View style={[styles.entryCard, cardStyle, centeredColumnStyle]}>
             <Text style={[styles.entryText, { color: colors.onSurface }]}>
               {item.content}
             </Text>
             <View style={styles.entryActions}>
-              <Pressable
+              <PressableRipple
+                borderless
                 accessibilityRole="button"
                 accessibilityLabel={t.common.edit}
                 onPress={() => openEditor(item)}
-                style={({ pressed }) => [
-                  styles.iconBtn,
-                  pressed && { opacity: 0.72 },
-                ]}
+                style={styles.iconBtn}
               >
                 <EditIcon size={19} color={colors.onSurfaceVariant} />
-              </Pressable>
-              <Pressable
+              </PressableRipple>
+              <PressableRipple
+                borderless
                 accessibilityRole="button"
                 accessibilityLabel={t.common.delete}
                 onPress={() => setDeletingEntry(item)}
-                style={({ pressed }) => [
-                  styles.iconBtn,
-                  pressed && { opacity: 0.72 },
-                ]}
+                style={styles.iconBtn}
               >
                 <DeleteIcon size={19} color={colors.error} />
-              </Pressable>
+              </PressableRipple>
             </View>
           </View>
         )}
@@ -282,169 +269,96 @@ export function AssistantMemoryScreen({
 
       {/* Edit Memory Modal */}
       {editingEntry ? (
-        <Modal
-          transparent
-          visible
-          animationType="fade"
-          onRequestClose={() => setEditingEntry(null)}
+        <ModalDialog
+          title={mm.editTitle}
+          headerRight={
+            <Text style={[styles.counter, { color: colors.onSurfaceVariant }]}>
+              {`${draftContent.length}/${MEMORY_CONTENT_LIMIT}`}
+            </Text>
+          }
+          confirmDisabled={!canSaveDraft}
+          confirmPending={updateMutation.isPending}
+          onCancel={() => setEditingEntry(null)}
+          onConfirm={() => {
+            setEditError(null);
+            updateMutation.mutate({
+              id: editingEntry.id,
+              version: editingEntry.version,
+              content: trimmedDraft,
+            });
+          }}
         >
-          <KeyboardAvoidingView
-            style={styles.modalBackdrop}
-            behavior="height"
-          >
-            <View
+          <FormField
+            autoFocus
+            multiline
+            value={draftContent}
+            onChangeText={setDraftContent}
+            maxLength={MEMORY_CONTENT_LIMIT}
+            placeholder={mm.contentPlaceholder}
+            errorText={editError}
+          />
+
+          {editingEntry.source ? (
+            <PressableRipple
+              accessibilityRole="button"
+              disabled={verifyingSource || sourceUnavailable}
+              onPress={() => {
+                if (editingEntry.source) {
+                  void handlePressSource(editingEntry, editingEntry.source);
+                }
+              }}
               style={[
-                styles.modalCard,
-                { backgroundColor: colors.surfaceContainerHigh },
+                styles.sourceCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.cardBorder,
+                  opacity: sourceUnavailable ? 0.6 : 1,
+                },
               ]}
             >
-              <View style={styles.modalHeader}>
-                <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-                  {mm.editTitle}
-                </Text>
+              <View style={styles.flex1}>
                 <Text
                   style={[
-                    styles.counter,
+                    styles.sourceLabel,
                     { color: colors.onSurfaceVariant },
                   ]}
                 >
-                  {`${draftContent.length}/${MEMORY_CONTENT_LIMIT}`}
+                  {verifyingSource
+                    ? mm.sourceChecking
+                    : sourceUnavailable
+                      ? mm.sourceUnavailable
+                      : mm.sourceLabel}
                 </Text>
-              </View>
-
-              <TextInput
-                autoFocus
-                multiline
-                value={draftContent}
-                onChangeText={setDraftContent}
-                maxLength={MEMORY_CONTENT_LIMIT}
-                placeholder={mm.contentPlaceholder}
-                placeholderTextColor={colors.onSurfaceVariant}
-                textAlignVertical="top"
-                style={[
-                  styles.modalInput,
-                  {
-                    color: colors.onSurface,
-                    backgroundColor: colors.surface,
-                    borderColor: colors.outline,
-                  },
-                ]}
-              />
-
-              {editingEntry.source ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={verifyingSource || sourceUnavailable}
-                  onPress={() => {
-                    if (editingEntry.source) {
-                      void handlePressSource(editingEntry, editingEntry.source);
-                    }
-                  }}
-                  style={({ pressed }) => [
-                    styles.sourceCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.outlineVariant,
-                      opacity: sourceUnavailable
-                        ? 0.6
-                        : pressed
-                          ? 0.8
-                          : 1,
-                    },
+                <Text
+                  numberOfLines={1}
+                  style={[styles.sourceTitle, { color: colors.onSurface }]}
+                >
+                  {editingEntry.source.title}
+                </Text>
+                <Text
+                  style={[
+                    styles.sourceMeta,
+                    { color: colors.onSurfaceVariant },
                   ]}
                 >
-                  <View style={styles.flex1}>
-                    <Text
-                      style={[
-                        styles.sourceLabel,
-                        { color: colors.onSurfaceVariant },
-                      ]}
-                    >
-                      {verifyingSource
-                        ? mm.sourceChecking
-                        : sourceUnavailable
-                          ? mm.sourceUnavailable
-                          : mm.sourceLabel}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.sourceTitle,
-                        { color: colors.onSurface },
-                      ]}
-                    >
-                      {editingEntry.source.title}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.sourceMeta,
-                        { color: colors.onSurfaceVariant },
-                      ]}
-                    >
-                      {`${editingEntry.source.role === "user" ? mm.roleUser : mm.roleAssistant} · ${new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(editingEntry.source.createdAt))}`}
-                    </Text>
-                  </View>
-                  {verifyingSource ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
-                  ) : (
-                    <ExternalLinkIcon
-                      size={18}
-                      color={
-                        sourceUnavailable
-                          ? colors.onSurfaceVariant
-                          : colors.primary
-                      }
-                    />
-                  )}
-                </Pressable>
-              ) : null}
-
-              {editError ? (
-                <Text style={[styles.errorText, { color: colors.error }]}>
-                  {editError}
+                  {`${editingEntry.source.role === "user" ? mm.roleUser : mm.roleAssistant} · ${new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(editingEntry.source.createdAt))}`}
                 </Text>
-              ) : null}
-
-              <View style={styles.modalActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={updateMutation.isPending}
-                  onPress={() => setEditingEntry(null)}
-                  style={styles.modalBtn}
-                >
-                  <Text
-                    style={[styles.modalBtnText, { color: colors.primary }]}
-                  >
-                    {t.common.cancel}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!canSaveDraft}
-                  onPress={() => {
-                    setEditError(null);
-                    updateMutation.mutate({
-                      id: editingEntry.id,
-                      version: editingEntry.version,
-                      content: trimmedDraft,
-                    });
-                  }}
-                  style={[styles.modalBtn, !canSaveDraft && { opacity: 0.45 }]}
-                >
-                  {updateMutation.isPending ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
-                  ) : (
-                    <Text
-                      style={[styles.modalBtnText, { color: colors.primary }]}
-                    >
-                      {t.common.save}
-                    </Text>
-                  )}
-                </Pressable>
               </View>
-            </View>
-          </KeyboardAvoidingView>
-        </Modal>
+              {verifyingSource ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <ExternalLinkIcon
+                  size={18}
+                  color={
+                    sourceUnavailable
+                      ? colors.onSurfaceVariant
+                      : colors.primary
+                  }
+                />
+              )}
+            </PressableRipple>
+          ) : null}
+        </ModalDialog>
       ) : null}
 
       {deletingEntry ? (
@@ -472,7 +386,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   budgetCard: {
-    borderRadius: 20,
     padding: 16,
     gap: 10,
     marginBottom: 4,
@@ -482,12 +395,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
-  fullWarning: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   entryCard: {
-    borderRadius: 20,
     paddingLeft: 16,
     paddingRight: 6,
     paddingVertical: 12,
@@ -512,43 +420,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-  },
-  modalCard: {
-    borderRadius: 24,
-    padding: 20,
-    gap: 14,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-  },
   counter: {
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
-  modalInput: {
-    minHeight: 112,
-    maxHeight: 220,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    lineHeight: 21,
-  },
   sourceCard: {
     borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
+    overflow: "hidden",
     padding: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -566,23 +445,5 @@ const styles = StyleSheet.create({
   sourceMeta: {
     fontSize: 12,
     marginTop: 2,
-  },
-  errorText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  modalActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
-  modalBtn: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-  },
-  modalBtnText: {
-    fontSize: 15,
-    fontWeight: "600",
   },
 });

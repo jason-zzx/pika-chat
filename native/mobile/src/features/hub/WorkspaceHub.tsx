@@ -1,41 +1,39 @@
-import {
-  ExtendedFloatingActionButton,
-  Host,
-  Icon,
-  Text as ComposeText,
-} from "@expo/ui/jetpack-compose";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   ToastAndroid,
   View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  Collapsible,
+  CollapsibleChevron,
+} from "../../components/Collapsible";
+import { EmptyStateView } from "../../components/EmptyStateView";
+import { GradientFade } from "../../components/GradientFade";
+import {
+  ChatBubbleIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  COMPOSE_ICONS,
-  ContrastIcon,
   GridIcon,
-  MoonIcon,
-  MoreHorizIcon,
   PikaLogoMark,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
   StarIcon,
-  SunIcon,
+  WarningIcon,
 } from "../../components/Icons";
+import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
+import { PrimaryFab, useFabCollapse } from "../../components/PrimaryFab";
+import { SkeletonPulse } from "../../components/SkeletonPulse";
 import { StatusBanner } from "../../components/StatusBanner";
 import { useLocale, useMessages } from "../../i18n";
 import type {
@@ -45,12 +43,17 @@ import type {
   TopicSummary,
 } from "../../lib/api";
 import { formatRelativeTime } from "../../lib/relative-time";
-import type { ServerEntry, ThemeMode } from "../../lib/storage";
+import type { ServerEntry } from "../../lib/storage";
+import { groupTopicsByTime } from "../../lib/topic-groups";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import {
+  centeredColumnStyle,
+  RADIUS,
+  TOP_BAR_MIN_HEIGHT,
+} from "../../theme/tokens";
 import {
   AccountSheet,
   ConfirmDialog,
-  QuickThemeSheet,
   RenameTopicDialog,
   TopicActionSheet,
 } from "./HubSheets";
@@ -75,11 +78,16 @@ type WorkspaceHubProps = {
   onOpenSearch: () => void;
   onOpenServerSwitcher: () => void;
   onOpenSettings: () => void;
-  onSelectThemeMode: (mode: ThemeMode) => void;
   onSignOut: () => void;
   onCurrentTopicDeleted: (assistantId: string | null) => void;
   onInvalidateChat: (domains: MobileInvalidateDomain[]) => void;
 };
+
+type HubListRow =
+  | { kind: "section"; id: string; label: string }
+  | { kind: "topic"; id: string; topic: TopicSummary };
+
+const SKELETON_WIDTHS = ["68%", "52%", "62%", "46%"] as const;
 
 export function WorkspaceHub({
   server,
@@ -100,13 +108,11 @@ export function WorkspaceHub({
   onOpenSearch,
   onOpenServerSwitcher,
   onOpenSettings,
-  onSelectThemeMode,
   onSignOut,
   onCurrentTopicDeleted,
   onInvalidateChat,
 }: WorkspaceHubProps) {
-  const theme = usePikaTheme();
-  const { colors } = theme;
+  const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
   const t = useMessages();
   const locale = useLocale().locale === "zh-CN" ? "zh" : "en";
@@ -119,15 +125,13 @@ export function WorkspaceHub({
   });
 
   const [favoritesExpanded, setFavoritesExpanded] = useState(true);
-  const [fabExpanded, setFabExpanded] = useState(true);
-  const lastScrollYRef = useRef(0);
+  const fab = useFabCollapse();
   const [refreshing, setRefreshing] = useState(false);
 
   const [actionTopic, setActionTopic] = useState<TopicSummary | null>(null);
   const [renamingTopic, setRenamingTopic] = useState<TopicSummary | null>(null);
   const [deletingTopic, setDeletingTopic] = useState<TopicSummary | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
 
   // A tapped notification closes the Hub under its open sheets.
   useEffect(() => {
@@ -136,27 +140,57 @@ export function WorkspaceHub({
     setRenamingTopic(null);
     setDeletingTopic(null);
     setAccountOpen(false);
-    setThemeOpen(false);
   }, [hubOpen]);
 
   const effectiveAssistantId = hub.effectiveAssistantId;
-  const hasNewTopicDraft =
-    effectiveAssistantId !== null &&
-    draftKeys.has(`draft:${effectiveAssistantId}`);
 
-  function handleScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
-    const y = e.nativeEvent.contentOffset.y;
-    if (y <= 16) {
-      setFabExpanded(true);
-    } else if (y > lastScrollYRef.current + 12) {
-      setFabExpanded(false);
-    } else if (y < lastScrollYRef.current - 12) {
-      setFabExpanded(true);
+  const loadingInitial =
+    hub.assistantsQuery.isPending ||
+    (effectiveAssistantId !== null &&
+      hub.topicsQuery.isPending &&
+      hub.recentTopics.length === 0);
+  const hasAnyTopics =
+    hub.favorites.length > 0 || hub.recentTopics.length > 0;
+  const assistantsLoadError =
+    hub.assistantsQuery.isError && hub.assistants.length === 0;
+  const topicsLoadError =
+    hub.topicsQuery.isError && hub.recentTopics.length === 0;
+  const loadError = assistantsLoadError || topicsLoadError;
+  const isEmpty = !loadingInitial && !loadError && !hasAnyTopics;
+
+  const today = new Date().toDateString();
+  const listRows = useMemo<HubListRow[]>(() => {
+    if (loadingInitial || assistantsLoadError) return [];
+    const out: HubListRow[] = [];
+    for (const group of groupTopicsByTime(hub.recentTopics)) {
+      out.push({
+        kind: "section",
+        id: `sec:${group.bucket}`,
+        label: t.hub[group.bucket],
+      });
+      for (const topic of group.items) {
+        out.push({ kind: "topic", id: topic.id, topic });
+      }
     }
-    lastScrollYRef.current = y;
+    return out;
+  }, [loadingInitial, assistantsLoadError, hub.recentTopics, today, t]);
+
+  function handleToggleFavorite(topic: TopicSummary) {
+    hub.favoriteMutation.mutate(
+      { topicId: topic.id, favorite: !topic.isFavorite },
+      {
+        onSuccess: () => onInvalidateChat(["topics"]),
+        onError: () =>
+          ToastAndroid.show(t.hub.actionFailed, ToastAndroid.SHORT),
+      },
+    );
   }
 
-  function renderStatus(topic: TopicSummary, gen: GenerationSummary | undefined) {
+  function renderStatus(
+    topic: TopicSummary,
+    gen: GenerationSummary | undefined,
+    isActive: boolean,
+  ) {
     if ((gen?.pendingApprovalIds?.length ?? 0) > 0) {
       return (
         <View
@@ -180,7 +214,12 @@ export function WorkspaceHub({
       return (
         <View style={styles.generatingRow}>
           <ActivityIndicator size="small" color={colors.primary} />
-          <Text style={[styles.statusAccentText, { color: colors.primary }]}>
+          <Text
+            style={[
+              styles.statusAccentText,
+              { color: isActive ? colors.onSurface : colors.primary },
+            ]}
+          >
             {t.hub.generating}
           </Text>
         </View>
@@ -188,99 +227,86 @@ export function WorkspaceHub({
     }
     if (draftKeys.has(`topic:${topic.id}`)) {
       return (
-        <Text style={[styles.statusAccentText, { color: colors.primary }]}>
+        <Text
+          style={[
+            styles.statusAccentText,
+            { color: isActive ? colors.onSurface : colors.primary },
+          ]}
+        >
           {t.hub.draft}
         </Text>
       );
     }
     return (
-      <Text style={[styles.timeText, { color: colors.onSurfaceVariant }]}>
+      <Text
+        style={[
+          styles.timeText,
+          { color: isActive ? colors.onSurface : colors.onSurfaceVariant },
+        ]}
+      >
         {formatRelativeTime(topic.updatedAt, locale)}
       </Text>
     );
   }
 
-  function renderTopicRow(
-    topic: TopicSummary,
-    options: { first: boolean; last: boolean },
-  ) {
+  function renderTopicRow(topic: TopicSummary) {
     const isActive = topic.id === activeTopicId;
     const gen = hub.generationByTopic.get(topic.id);
 
     return (
-      <View
+      <PressableRipple
+        accessibilityRole="button"
+        accessibilityState={{ selected: isActive }}
+        accessibilityActions={[
+          {
+            name: "favorite",
+            label: topic.isFavorite ? t.hub.unfavorite : t.hub.favorite,
+          },
+          { name: "rename", label: t.hub.rename },
+          { name: "delete", label: t.common.delete },
+        ]}
+        onAccessibilityAction={(event) => {
+          switch (event.nativeEvent.actionName) {
+            case "favorite":
+              handleToggleFavorite(topic);
+              break;
+            case "rename":
+              setRenamingTopic(topic);
+              break;
+            case "delete":
+              setDeletingTopic(topic);
+              break;
+          }
+        }}
+        onPress={() => {
+          if (effectiveAssistantId) {
+            onOpenTopic(effectiveAssistantId, topic.id);
+          }
+        }}
+        onLongPress={() => setActionTopic(topic)}
         style={[
-          styles.topicRowShell,
-          { backgroundColor: colors.surfaceContainerLow },
-          options.first && styles.cardTopRadius,
-          options.last && styles.cardBottomRadius,
+          styles.topicRow,
+          isActive && { backgroundColor: colors.activeWash },
         ]}
       >
-        {!options.first ? (
-          <View
-            style={[
-              styles.rowDivider,
-              { backgroundColor: colors.outlineVariant },
-            ]}
-          />
-        ) : null}
-        <Pressable
-          onPress={() => {
-            if (effectiveAssistantId) {
-              onOpenTopic(effectiveAssistantId, topic.id);
-            }
-          }}
-          onLongPress={() => setActionTopic(topic)}
-          style={({ pressed }) => [
-            styles.topicRow,
-            isActive && { backgroundColor: colors.primaryContainer },
-            pressed && { opacity: 0.85 },
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.topicTitle,
+            {
+              color: colors.onSurface,
+              fontWeight: isActive ? "600" : "400",
+            },
           ]}
         >
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.topicTitle,
-              {
-                color: isActive ? colors.onPrimaryContainer : colors.onSurface,
-                fontWeight: isActive ? "600" : "400",
-              },
-            ]}
-          >
-            {topic.title}
-          </Text>
-          <View style={styles.topicMeta}>{renderStatus(topic, gen)}</View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.hub.topicActions}
-            onPress={() => setActionTopic(topic)}
-            style={styles.moreBtn}
-          >
-            <MoreHorizIcon
-              size={20}
-              color={
-                isActive ? colors.onPrimaryContainer : colors.onSurfaceVariant
-              }
-            />
-          </Pressable>
-        </Pressable>
-      </View>
+          {topic.title}
+        </Text>
+        <View style={styles.topicMeta}>
+          {renderStatus(topic, gen, isActive)}
+        </View>
+      </PressableRipple>
     );
   }
-
-  const loadingInitial =
-    hub.assistantsQuery.isPending ||
-    (effectiveAssistantId !== null &&
-      hub.topicsQuery.isPending &&
-      hub.recentTopics.length === 0);
-  const hasAnyTopics =
-    hub.favorites.length > 0 || hub.recentTopics.length > 0;
-  const assistantsLoadError =
-    hub.assistantsQuery.isError && hub.assistants.length === 0;
-  const topicsLoadError =
-    hub.topicsQuery.isError && hub.recentTopics.length === 0;
-  const loadError = assistantsLoadError || topicsLoadError;
-  const isEmpty = !loadingInitial && !loadError && !hasAnyTopics;
 
   const roleLabel =
     user.role === "super_admin"
@@ -289,18 +315,9 @@ export function WorkspaceHub({
         ? t.hub.roleAdmin
         : t.hub.roleUser;
 
-  const themeIcon =
-    theme.mode === "dark" ? (
-      <MoonIcon size={21} color={colors.onSurface} />
-    ) : theme.mode === "light" ? (
-      <SunIcon size={21} color={colors.onSurface} />
-    ) : (
-      <ContrastIcon size={21} color={colors.onSurface} />
-    );
-
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
-      {/* Top Bar (60dp + status bar inset) */}
+      {/* Top Bar (60dp + status bar inset, no bottom border) */}
       <View
         style={[
           styles.topBar,
@@ -308,22 +325,19 @@ export function WorkspaceHub({
             paddingTop: insets.top,
             paddingLeft: 16 + insets.left,
             paddingRight: 6 + insets.right,
-            height: 60 + insets.top,
+            minHeight: TOP_BAR_MIN_HEIGHT + insets.top,
             backgroundColor: colors.surface,
           },
         ]}
       >
-        <Pressable
+        <PressableRipple
           accessibilityRole="button"
           accessibilityLabel={t.servers.switchServer}
-          hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+          hitSlop={4}
           onPress={onOpenServerSwitcher}
-          style={({ pressed }) => [
+          style={[
             styles.serverPill,
-            {
-              backgroundColor: colors.surfaceContainerHigh,
-              opacity: pressed ? 0.82 : 1,
-            },
+            { backgroundColor: colors.surfaceContainerHigh },
           ]}
         >
           <PikaLogoMark size={22} />
@@ -334,139 +348,135 @@ export function WorkspaceHub({
             {server.name}
           </Text>
           <ChevronDownIcon size={16} color={colors.onSurfaceVariant} />
-        </Pressable>
+        </PressableRipple>
 
         <View style={styles.rowActions}>
-          <Pressable
+          <PressableRipple
+            borderless
             accessibilityRole="button"
             accessibilityLabel={t.hub.search}
             onPress={onOpenSearch}
             style={styles.iconHit}
           >
             <SearchIcon size={22} color={colors.onSurface} />
-          </Pressable>
-          <Pressable
+          </PressableRipple>
+          <PressableRipple
+            borderless
             accessibilityRole="button"
             accessibilityLabel={t.hub.backToChat}
             onPress={onBackToChat}
             style={styles.iconHit}
           >
             <ChevronRightIcon size={24} color={colors.onSurface} />
-          </Pressable>
+          </PressableRipple>
         </View>
       </View>
 
-      {/* Horizontal Assistant Pill Rail (52dp) with right-pinned actions */}
+      {/* Horizontal Assistant Pill Rail (minHeight 52dp) with edge fade & pinned actions */}
       <View style={styles.railContainer}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.railScroll}
-          contentContainerStyle={[
-            styles.railContent,
-            {
-              paddingLeft: 16 + insets.left,
-              paddingRight: 10,
-            },
-          ]}
-        >
-          {hub.assistants.map((assistant) => {
-            const active = assistant.id === effectiveAssistantId;
-            return (
-              <Pressable
-                key={assistant.id}
-                hitSlop={{ top: 5, bottom: 5 }}
-                onPress={() => {
-                  if (active) {
-                    onOpenAssistantActions(assistant);
-                  } else {
-                    onSelectAssistant(assistant.id);
-                  }
-                }}
-                onLongPress={() => onOpenAssistantActions(assistant)}
-                style={({ pressed }) => [
-                  styles.assistantPill,
-                  {
-                    backgroundColor: active
-                      ? colors.primaryContainer
-                      : colors.surfaceContainerHigh,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text style={styles.assistantEmoji}>{assistant.icon}</Text>
-                <Text
-                  numberOfLines={1}
+        <View style={styles.railScrollWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.railScroll}
+            contentContainerStyle={[
+              styles.railContent,
+              {
+                paddingLeft: 16 + insets.left,
+                paddingRight: 22,
+              },
+            ]}
+          >
+            {hub.assistants.map((assistant) => {
+              const active = assistant.id === effectiveAssistantId;
+              return (
+                <PressableRipple
+                  key={assistant.id}
+                  hitSlop={{ top: 5, bottom: 5 }}
+                  onPress={() => {
+                    if (active) {
+                      onOpenAssistantActions(assistant);
+                    } else {
+                      onSelectAssistant(assistant.id);
+                    }
+                  }}
+                  onLongPress={() => onOpenAssistantActions(assistant)}
                   style={[
-                    styles.assistantName,
+                    styles.assistantPill,
                     {
-                      color: active
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
+                      backgroundColor: active
+                        ? colors.primaryContainer
+                        : colors.surfaceContainerHigh,
                     },
                   ]}
                 >
-                  {assistant.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        {hub.assistants.length > 0 ? (
-          <View
-            style={[
-              styles.railDivider,
-              { backgroundColor: colors.outlineVariant },
-            ]}
-          />
-        ) : null}
+                  <Text style={styles.assistantEmoji}>{assistant.icon}</Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.assistantName,
+                      {
+                        color: active
+                          ? colors.onPrimaryContainer
+                          : colors.onSurface,
+                      },
+                    ]}
+                  >
+                    {assistant.name}
+                  </Text>
+                </PressableRipple>
+              );
+            })}
+          </ScrollView>
+          {hub.assistants.length > 0 ? (
+            <GradientFade
+              color={colors.surface}
+              direction="left-to-right"
+              style={styles.railFade}
+            />
+          ) : null}
+        </View>
         <View
           style={[
             styles.railPinnedActions,
             { paddingRight: 16 + insets.right },
           ]}
         >
-          <Pressable
+          <PressableRipple
             accessibilityRole="button"
             accessibilityLabel={t.hub.newAssistant}
             hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
             onPress={onCreateAssistant}
-            style={({ pressed }) => [
+            style={[
               styles.railIconPill,
-              {
-                backgroundColor: colors.surfaceContainerHigh,
-                opacity: pressed ? 0.8 : 1,
-              },
+              { backgroundColor: colors.surfaceContainerHigh },
             ]}
           >
             <PlusIcon size={18} color={colors.onSurface} />
-          </Pressable>
-          <Pressable
+          </PressableRipple>
+          <PressableRipple
             accessibilityRole="button"
             accessibilityLabel={t.hub.allAssistants}
             hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
             onPress={onOpenAllAssistants}
-            style={({ pressed }) => [
+            style={[
               styles.railIconPill,
-              {
-                backgroundColor: colors.surfaceContainerHigh,
-                opacity: pressed ? 0.8 : 1,
-              },
+              { backgroundColor: colors.surfaceContainerHigh },
             ]}
           >
             <GridIcon size={17} color={colors.onSurface} />
-          </Pressable>
+          </PressableRipple>
         </View>
       </View>
 
       {importing ? <StatusBanner text={t.hub.importingBanner} /> : null}
 
-      {/* Main Topic Lists */}
+      {/* Main Unboxed Flowing Topic List */}
       <View style={styles.flex1}>
         <FlatList
-          data={loadingInitial || assistantsLoadError ? [] : hub.recentTopics}
-          keyExtractor={(item) => item.id}
-          onScroll={handleScroll}
+          data={listRows}
+          keyExtractor={(row) => row.id}
+          onScroll={fab.onScroll}
           scrollEventThrottle={32}
           onEndReachedThreshold={0.4}
           onEndReached={() => {
@@ -489,60 +499,46 @@ export function WorkspaceHub({
               }}
             />
           }
-          contentContainerStyle={[
-            styles.listContent,
-            {
-              paddingLeft: 16 + insets.left,
-              paddingRight: 16 + insets.right,
-            },
-          ]}
+          style={{ marginLeft: insets.left, marginRight: insets.right }}
+          contentContainerStyle={[styles.listContent, centeredColumnStyle]}
           ListHeaderComponent={
-            <>
-              {!loadingInitial &&
-              !assistantsLoadError &&
-              hub.favorites.length > 0 ? (
-                <View style={styles.sectionBlock}>
-                  <Pressable
-                    onPress={() => setFavoritesExpanded((v) => !v)}
-                    style={styles.sectionHeader}
+            !loadingInitial &&
+            !assistantsLoadError &&
+            hub.favorites.length > 0 ? (
+              <View style={styles.favoritesBlock}>
+                <PressableRipple
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: favoritesExpanded }}
+                  onPress={() => setFavoritesExpanded((v) => !v)}
+                  style={styles.favoritesHeader}
+                >
+                  <StarIcon size={14} color={colors.primary} />
+                  <Text
+                    style={[
+                      styles.sectionTitle,
+                      { color: colors.onSurfaceVariant },
+                    ]}
                   >
-                    <StarIcon size={15} color={colors.primary} />
-                    <Text
-                      style={[
-                        styles.sectionTitle,
-                        { color: colors.onSurfaceVariant },
-                      ]}
-                    >
-                      {t.hub.favorites}
-                    </Text>
-                    <View style={styles.flex1} />
-                    {favoritesExpanded ? (
-                      <ChevronDownIcon
-                        size={16}
-                        color={colors.onSurfaceVariant}
-                      />
-                    ) : (
-                      <ChevronRightIcon
-                        size={16}
-                        color={colors.onSurfaceVariant}
-                      />
-                    )}
-                  </Pressable>
-                  {favoritesExpanded
-                    ? hub.favorites.map((topic, index) => (
-                        <View key={topic.id}>
-                          {renderTopicRow(topic, {
-                            first: index === 0,
-                            last: index === hub.favorites.length - 1,
-                          })}
-                        </View>
-                      ))
-                    : null}
-                </View>
-              ) : null}
-              {!loadingInitial &&
-              !loadError &&
-              hub.recentTopics.length > 0 ? (
+                    {t.hub.favorites}
+                  </Text>
+                  <View style={styles.flex1} />
+                  <CollapsibleChevron
+                    open={favoritesExpanded}
+                    size={15}
+                    color={colors.onSurfaceVariant}
+                  />
+                </PressableRipple>
+                <Collapsible open={favoritesExpanded}>
+                  {hub.favorites.map((topic) => (
+                    <View key={topic.id}>{renderTopicRow(topic)}</View>
+                  ))}
+                </Collapsible>
+              </View>
+            ) : undefined
+          }
+          renderItem={({ item: row }) => {
+            if (row.kind === "section") {
+              return (
                 <View style={styles.sectionHeader}>
                   <Text
                     style={[
@@ -550,84 +546,64 @@ export function WorkspaceHub({
                       { color: colors.onSurfaceVariant },
                     ]}
                   >
-                    {t.hub.recentTopics}
+                    {row.label}
                   </Text>
                 </View>
-              ) : null}
-            </>
-          }
-          renderItem={({ item, index }) =>
-            renderTopicRow(item, {
-              first: index === 0,
-              last: index === hub.recentTopics.length - 1,
-            })
-          }
+              );
+            }
+            return renderTopicRow(row.topic);
+          }}
           ListEmptyComponent={
             loadingInitial ? (
-              <View
-                style={[
-                  styles.skeletonCard,
-                  { backgroundColor: colors.surfaceContainerLow },
-                ]}
-              >
-                {[0, 1, 2, 3].map((row) => (
-                  <View key={row} style={styles.skeletonRow}>
-                    <View
-                      style={[
-                        styles.skeletonBar,
-                        {
-                          width: row % 2 === 0 ? "68%" : "52%",
-                          backgroundColor: colors.surfaceContainerHigh,
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.skeletonTime,
-                        { backgroundColor: colors.surfaceContainerHigh },
-                      ]}
-                    />
+              <View style={styles.skeletonList}>
+                {SKELETON_WIDTHS.map((width, idx) => (
+                  <View key={idx} style={styles.skeletonRow}>
+                    <SkeletonPulse style={[styles.skeletonBar, { width }]} />
+                    <SkeletonPulse style={styles.skeletonTime} />
                   </View>
                 ))}
               </View>
             ) : loadError ? (
-              <View style={styles.stateBox}>
-                <Text
-                  style={[styles.stateText, { color: colors.onSurfaceVariant }]}
-                >
-                  {t.hub.loadTopicsFailed}
-                </Text>
-                <Pressable
-                  onPress={() => {
-                    void hub.refreshAll();
-                  }}
-                  style={[styles.retryBtn, { backgroundColor: colors.primary }]}
-                >
-                  <RefreshIcon size={17} color={colors.onPrimary} />
-                  <Text
-                    style={[styles.retryBtnText, { color: colors.onPrimary }]}
-                  >
-                    {t.common.retry}
-                  </Text>
-                </Pressable>
-              </View>
+              <EmptyStateView
+                tone="error"
+                icon={<WarningIcon size={26} color={colors.onErrorContainer} />}
+                title={t.hub.loadTopicsFailed}
+                action={
+                  <PillButton
+                    label={t.common.retry}
+                    icon={RefreshIcon}
+                    onPress={() => {
+                      void hub.refreshAll();
+                    }}
+                  />
+                }
+              />
             ) : isEmpty ? (
-              <View style={styles.stateBox}>
-                <Text
-                  style={[styles.stateText, { color: colors.onSurfaceVariant }]}
-                >
-                  {t.hub.emptyTopics}
-                </Text>
-              </View>
+              <EmptyStateView
+                icon={
+                  <ChatBubbleIcon size={26} color={colors.onSurfaceVariant} />
+                }
+                title={t.hub.emptyTopics}
+              />
             ) : undefined
           }
           ListFooterComponent={
             hub.topicsQuery.isFetchingNextPage ? (
-              <View style={styles.footerSpinner}>
+              <View
+                style={[
+                  styles.footerSpinner,
+                  { marginBottom: 88 + insets.bottom },
+                ]}
+              >
                 <ActivityIndicator size="small" color={colors.primary} />
               </View>
             ) : hub.topicsQuery.isFetchNextPageError ? (
-              <View style={styles.footerError}>
+              <View
+                style={[
+                  styles.footerError,
+                  { marginBottom: 88 + insets.bottom },
+                ]}
+              >
                 <Text
                   style={[
                     styles.footerErrorText,
@@ -636,148 +612,112 @@ export function WorkspaceHub({
                 >
                   {t.hub.loadMoreFailed}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
+                <PillButton
+                  label={t.common.retry}
+                  variant="outlined"
+                  compact
+                  color={colors.primary}
+                  icon={RefreshIcon}
                   onPress={() => {
                     void hub.topicsQuery.fetchNextPage();
                   }}
-                  style={({ pressed }) => [
-                    styles.footerRetryBtn,
-                    {
-                      borderColor: colors.outline,
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                >
-                  <RefreshIcon size={16} color={colors.primary} />
-                  <Text
-                    style={[
-                      styles.footerRetryText,
-                      { color: colors.primary },
-                    ]}
-                  >
-                    {t.common.retry}
-                  </Text>
-                </Pressable>
+                />
               </View>
             ) : (
-              <View style={styles.fabClearance} />
+              <View style={{ height: 96 + insets.bottom }} />
             )
           }
         />
 
-        {/* Extended FAB: New Chat */}
-        {effectiveAssistantId ? (
-          <View
-            style={[styles.fabContainer, { right: 16 + insets.right }]}
-            pointerEvents="box-none"
-          >
-            <View>
-              <Host
-                matchContents
-                colorScheme={theme.resolvedScheme}
-                colorOverrides={theme.colorOverrides}
-              >
-                <ExtendedFloatingActionButton
-                  expanded={fabExpanded}
-                  onClick={() => onNewChat(effectiveAssistantId)}
-                >
-                  <ExtendedFloatingActionButton.Icon>
-                    <Icon source={COMPOSE_ICONS.add} size={22} />
-                  </ExtendedFloatingActionButton.Icon>
-                  <ExtendedFloatingActionButton.Text>
-                    <ComposeText>{t.hub.newTopic}</ComposeText>
-                  </ExtendedFloatingActionButton.Text>
-                </ExtendedFloatingActionButton>
-              </Host>
-              {hasNewTopicDraft ? (
-                <View
-                  pointerEvents="none"
-                  style={[
-                    styles.fabDraftDot,
-                    {
-                      backgroundColor: colors.primary,
-                      borderColor: colors.surface,
-                    },
-                  ]}
-                />
-              ) : null}
-            </View>
+        {/* Bottom Floating Dock + Primary FAB (seamless surface gesture bar) */}
+        <View style={styles.bottomDockOverlay} pointerEvents="box-none">
+          <View style={styles.bottomDockBackdrop} pointerEvents="box-none">
+            <GradientFade
+              color={colors.surface}
+              direction="top-to-bottom"
+              style={styles.bottomDockFade}
+            />
+            {/* Opaque, so it also keeps taps from the rows it hides. */}
+            <View
+              style={{
+                height: insets.bottom + 42,
+                backgroundColor: colors.surface,
+              }}
+            />
           </View>
-        ) : null}
-      </View>
 
-      {/* Bottom Thumb Bar (64dp + nav bar safe area) */}
-      <View
-        style={[
-          styles.bottomBar,
-          {
-            paddingBottom: insets.bottom,
-            paddingLeft: 12 + insets.left,
-            paddingRight: 8 + insets.right,
-            height: 64 + insets.bottom,
-            backgroundColor: colors.surfaceContainer,
-            borderTopColor: colors.outlineVariant,
-          },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t.hub.accountTitle}
-          onPress={() => setAccountOpen(true)}
-          style={({ pressed }) => [
-            styles.accountButton,
-            pressed && { opacity: 0.78 },
-          ]}
-        >
           <View
+            pointerEvents="box-none"
             style={[
-              styles.avatarCircle,
-              { backgroundColor: colors.primaryContainer },
+              styles.bottomDockRow,
+              {
+                paddingBottom: insets.bottom + 12,
+                paddingLeft: 14 + insets.left,
+                paddingRight: 14 + insets.right,
+              },
             ]}
           >
-            <Text
+            <View
               style={[
-                styles.avatarLetter,
-                { color: colors.onPrimaryContainer },
+                styles.dockPill,
+                {
+                  backgroundColor: colors.surfaceContainer,
+                  borderColor: colors.cardBorder,
+                },
               ]}
             >
-              {(user.name[0] ?? "U").toUpperCase()}
-            </Text>
-          </View>
-          <View style={styles.accountTextWrap}>
-            <Text
-              numberOfLines={1}
-              style={[styles.accountName, { color: colors.onSurface }]}
-            >
-              {user.name}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={[styles.accountRole, { color: colors.onSurfaceVariant }]}
-            >
-              {roleLabel}
-            </Text>
-          </View>
-        </Pressable>
+              <PressableRipple
+                accessibilityRole="button"
+                accessibilityLabel={t.hub.accountTitle}
+                hitSlop={{ top: 4, bottom: 4 }}
+                onPress={() => setAccountOpen(true)}
+                style={styles.accountButton}
+              >
+                <View
+                  style={[
+                    styles.avatarCircle,
+                    { backgroundColor: colors.primaryContainer },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.avatarLetter,
+                      { color: colors.onPrimaryContainer },
+                    ]}
+                  >
+                    {(user.name[0] ?? "U").toUpperCase()}
+                  </Text>
+                </View>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.accountName, { color: colors.onSurface }]}
+                >
+                  {user.name}
+                </Text>
+              </PressableRipple>
 
-        <View style={styles.rowActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.hub.themeTitle}
-            onPress={() => setThemeOpen(true)}
-            style={styles.iconHit}
-          >
-            {themeIcon}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.hub.settingsTitle}
-            onPress={onOpenSettings}
-            style={styles.iconHit}
-          >
-            <SettingsIcon size={22} color={colors.onSurface} />
-          </Pressable>
+              <PressableRipple
+                borderless
+                accessibilityRole="button"
+                accessibilityLabel={t.hub.settingsTitle}
+                hitSlop={4}
+                onPress={onOpenSettings}
+                style={styles.dockIconHit}
+              >
+                <SettingsIcon size={20} color={colors.onSurface} />
+              </PressableRipple>
+            </View>
+
+            {effectiveAssistantId ? (
+              <View style={styles.fabSlot}>
+                <PrimaryFab
+                  label={t.hub.newTopic}
+                  expanded={fab.expanded}
+                  onPress={() => onNewChat(effectiveAssistantId)}
+                />
+              </View>
+            ) : null}
+          </View>
         </View>
       </View>
 
@@ -785,16 +725,7 @@ export function WorkspaceHub({
       <TopicActionSheet
         topic={actionTopic}
         onClose={() => setActionTopic(null)}
-        onToggleFavorite={(topic) => {
-          hub.favoriteMutation.mutate(
-            { topicId: topic.id, favorite: !topic.isFavorite },
-            {
-              onSuccess: () => onInvalidateChat(["topics"]),
-              onError: () =>
-                ToastAndroid.show(t.hub.actionFailed, ToastAndroid.SHORT),
-            },
-          );
-        }}
+        onToggleFavorite={handleToggleFavorite}
         onRename={(topic) => setRenamingTopic(topic)}
         onDelete={(topic) => setDeletingTopic(topic)}
       />
@@ -847,13 +778,6 @@ export function WorkspaceHub({
         onSwitchServer={onOpenServerSwitcher}
         onSignOut={onSignOut}
       />
-
-      <QuickThemeSheet
-        open={themeOpen}
-        currentMode={theme.mode}
-        onClose={() => setThemeOpen(false)}
-        onSelectMode={onSelectThemeMode}
-      />
     </View>
   );
 }
@@ -867,10 +791,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  // Clip on the pressables, not on a parent: a clipping parent would cut off their hitSlop.
   serverPill: {
     maxWidth: "66%",
+    borderRadius: RADIUS.pill,
+    overflow: "hidden",
     minHeight: 40,
-    borderRadius: 999,
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -892,38 +818,47 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Room for the 38dp pills plus 5dp of hitSlop above and below (48dp touch targets).
   railContainer: {
-    height: 52,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
   },
-  railScroll: {
+  railScrollWrap: {
     flex: 1,
-    height: 52,
+    justifyContent: "center",
+    position: "relative",
+  },
+  railScroll: {
+    flexGrow: 0,
   },
   railContent: {
     gap: 8,
     alignItems: "center",
+    paddingVertical: 7,
   },
-  railDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 22,
-    opacity: 0.55,
-    marginRight: 8,
+  railFade: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 24,
   },
   railPinnedActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    paddingLeft: 4,
   },
   assistantPill: {
+    borderRadius: RADIUS.pill,
+    overflow: "hidden",
+    maxWidth: 180,
     minHeight: 38,
-    borderRadius: 999,
     paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    maxWidth: 180,
   },
   assistantEmoji: {
     fontSize: 16,
@@ -934,53 +869,48 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   railIconPill: {
+    borderRadius: RADIUS.pill,
+    overflow: "hidden",
     width: 38,
     height: 38,
-    borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
   },
   listContent: {
     paddingTop: 4,
   },
-  sectionBlock: {
-    marginBottom: 12,
+  favoritesBlock: {
+    marginBottom: 6,
   },
-  sectionHeader: {
+  favoritesHeader: {
     minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 4,
-    paddingVertical: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 6,
+  },
+  sectionHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 6,
   },
   sectionTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
-  },
-  topicRowShell: {
-    overflow: "hidden",
-  },
-  cardTopRadius: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-  },
-  cardBottomRadius: {
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-  },
-  rowDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
-    opacity: 0.4,
+    letterSpacing: 0.2,
   },
   topicRow: {
-    minHeight: 56,
+    marginHorizontal: 10,
+    marginVertical: 1,
+    borderRadius: 14,
+    overflow: "hidden",
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 16,
-    paddingRight: 4,
-    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 10,
   },
   topicTitle: {
     flex: 1,
@@ -992,7 +922,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   statusBadge: {
-    borderRadius: 999,
+    borderRadius: RADIUS.pill,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
@@ -1013,20 +943,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
-  moreBtn: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  skeletonCard: {
-    borderRadius: 20,
-    overflow: "hidden",
-    marginTop: 8,
+  skeletonList: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
   skeletonRow: {
-    height: 56,
-    paddingHorizontal: 16,
+    height: 50,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1036,41 +958,16 @@ const styles = StyleSheet.create({
     borderRadius: 7,
   },
   skeletonTime: {
-    width: 32,
+    width: 36,
     height: 12,
     borderRadius: 6,
-  },
-  stateBox: {
-    paddingVertical: 56,
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 24,
-  },
-  stateText: {
-    fontSize: 15,
-    textAlign: "center",
-    lineHeight: 22,
-  },
-  retryBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    paddingHorizontal: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  retryBtnText: {
-    fontSize: 14,
-    fontWeight: "600",
   },
   footerSpinner: {
     paddingVertical: 18,
     alignItems: "center",
-    marginBottom: 72,
   },
   footerError: {
     paddingVertical: 16,
-    marginBottom: 72,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1079,69 +976,80 @@ const styles = StyleSheet.create({
   footerErrorText: {
     fontSize: 13,
   },
-  footerRetryBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  footerRetryText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  fabClearance: {
-    height: 88,
-  },
-  fabContainer: {
+  bottomDockOverlay: {
     position: "absolute",
-    bottom: 16,
-    alignItems: "flex-end",
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
-  fabDraftDot: {
+  bottomDockBackdrop: {
     position: "absolute",
-    top: -2,
-    right: -2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
-  bottomBar: {
+  bottomDockFade: {
+    height: 44,
+  },
+  bottomDockRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 12,
+    paddingTop: 22,
   },
-  accountButton: {
-    flex: 1,
-    minHeight: 48,
+  dockPill: {
+    flexShrink: 1,
+    maxWidth: "56%",
+    minHeight: 52,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    paddingVertical: 6,
+    paddingLeft: 6,
+    paddingRight: 6,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 4,
+    elevation: 2,
+  },
+  accountButton: {
+    flexShrink: 1,
+    minWidth: 0,
+    borderRadius: RADIUS.pill,
+    overflow: "hidden",
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingLeft: 3,
     paddingRight: 8,
   },
   avatarCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   avatarLetter: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "700",
-  },
-  accountTextWrap: {
-    flex: 1,
   },
   accountName: {
     fontSize: 14,
     fontWeight: "600",
+    flexShrink: 1,
   },
-  accountRole: {
-    fontSize: 12,
+  dockIconHit: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  fabSlot: {
+    flexShrink: 0,
   },
 });

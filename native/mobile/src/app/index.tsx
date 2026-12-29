@@ -6,7 +6,6 @@ import {
   Appearance,
   AppState,
   BackHandler,
-  Pressable,
   StyleSheet,
   Text,
   ToastAndroid,
@@ -23,11 +22,14 @@ import PikaWebViewModule, {
   type PikaWebViewRef,
 } from "../../modules/pika-webview";
 import { AttachmentMenuSheet } from "../components/AttachmentMenuSheet";
+import { EmptyStateView } from "../components/EmptyStateView";
 import {
   RefreshIcon,
   ServerIcon,
   WarningIcon,
 } from "../components/Icons";
+import { PillButton } from "../components/PillButton";
+import { PressableRipple } from "../components/PressableRipple";
 import { AllAssistantsScreen } from "../features/assistants/AllAssistantsScreen";
 import { AssistantEditorScreen } from "../features/assistants/AssistantEditorScreen";
 import { AssistantKnowledgeScreen } from "../features/assistants/AssistantKnowledgeScreen";
@@ -108,6 +110,7 @@ import {
   type ThemeMode,
 } from "../lib/storage";
 import { usePikaTheme } from "../theme/PikaThemeProvider";
+import { RADIUS } from "../theme/tokens";
 
 const APP_VERSION = Constants.expoConfig?.version ?? "1.3.0";
 
@@ -176,45 +179,37 @@ function WebViewFailOverlay({
         styles.failOverlay,
         {
           backgroundColor: colors.surface,
-          paddingLeft: 28 + insets.left,
-          paddingRight: 28 + insets.right,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
         },
       ]}
     >
-      <WarningIcon size={40} color={colors.error} />
-      <Text style={[styles.failTitle, { color: colors.onSurface }]}>
-        {reason === "renderer"
-          ? t.chat.rendererCrashedTitle
-          : t.chat.loadFailedTitle}
-      </Text>
-      {hint ? (
-        <Text style={[styles.failHint, { color: colors.onSurfaceVariant }]}>
-          {hint}
-        </Text>
-      ) : null}
-      <View style={styles.failActions}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onRetry}
-          style={[styles.retryBtn, { backgroundColor: colors.primary }]}
-        >
-          <RefreshIcon size={18} color={colors.onPrimary} />
-          <Text style={[styles.retryText, { color: colors.onPrimary }]}>
-            {t.common.retry}
-          </Text>
-        </Pressable>
-        {secondaryAction ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={secondaryAction.onPress}
-            style={[styles.secondaryBtn, { borderColor: colors.outline }]}
-          >
-            <Text style={[styles.retryText, { color: colors.onSurface }]}>
-              {secondaryAction.label}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
+      <EmptyStateView
+        tone="error"
+        icon={<WarningIcon size={28} color={colors.onErrorContainer} />}
+        title={
+          reason === "renderer"
+            ? t.chat.rendererCrashedTitle
+            : t.chat.loadFailedTitle
+        }
+        description={hint}
+        action={
+          <View style={styles.failActions}>
+            <PillButton
+              label={t.common.retry}
+              icon={RefreshIcon}
+              onPress={onRetry}
+            />
+            {secondaryAction ? (
+              <PillButton
+                label={secondaryAction.label}
+                variant="outlined"
+                onPress={secondaryAction.onPress}
+              />
+            ) : null}
+          </View>
+        }
+      />
     </View>
   );
 }
@@ -1318,7 +1313,7 @@ export default function AppShell() {
             origin={phase.server.url}
             path="/sign-in"
             script={bridgeScript}
-            topInsetColor={colors.surfaceContainer}
+            topInsetColor={colors.surface}
             dynamicCss={theme.dynamicCss}
             onMessage={(e) => {
               const msg = JSON.parse(e.nativeEvent.data) as {
@@ -1361,28 +1356,25 @@ export default function AppShell() {
             }}
           />
 
-          <Pressable
+          <PressableRipple
             accessibilityRole="button"
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            hitSlop={6}
             onPress={() => setServerSwitcherOpen(true)}
-            style={({ pressed }) => [
+            style={[
               styles.authSwitchPill,
               {
                 top: insets.top + 8,
                 right: 12 + insets.right,
                 backgroundColor: colors.surfaceContainerHigh,
-                borderColor: colors.outlineVariant,
-                opacity: pressed ? 0.8 : 1,
+                borderColor: colors.cardBorder,
               },
             ]}
           >
             <ServerIcon size={16} color={colors.onSurface} />
-            <Text
-              style={[styles.authSwitchText, { color: colors.onSurface }]}
-            >
+            <Text style={[styles.authSwitchText, { color: colors.onSurface }]}>
               {t.servers.switchServer}
             </Text>
-          </Pressable>
+          </PressableRipple>
 
           {authFailed ? (
             <WebViewFailOverlay
@@ -1443,9 +1435,6 @@ export default function AppShell() {
               onOpenSearch={() => pushOverlay({ kind: "search" })}
               onOpenServerSwitcher={() => setServerSwitcherOpen(true)}
               onOpenSettings={() => pushOverlay({ kind: "settings-root" })}
-              onSelectThemeMode={(mode) => {
-                void handleUpdateAppearance({ mode });
-              }}
               onSignOut={() => {
                 void handleSignOut();
               }}
@@ -1474,7 +1463,7 @@ export default function AppShell() {
                 serverId={phase.server.id}
                 path={phase.initialPath}
                 script={bridgeScript}
-                topInsetColor={colors.surfaceContainer}
+                topInsetColor={colors.surface}
                 dynamicCss={theme.dynamicCss}
                 onMessage={(e) => handleChatMessage(e.nativeEvent.data)}
                 onLocation={(e) => {
@@ -1817,25 +1806,25 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  serverOverlay: {
+    zIndex: 40,
+  },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  serverOverlay: {
-    zIndex: 40,
-  },
   authSwitchPill: {
     position: "absolute",
-    right: 12,
-    height: 36,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    zIndex: 10,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    overflow: "hidden",
+    minHeight: 36,
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    zIndex: 10,
   },
   authSwitchText: {
     fontSize: 13,
@@ -1844,43 +1833,11 @@ const styles = StyleSheet.create({
   failOverlay: {
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 28,
-    gap: 14,
-  },
-  failTitle: {
-    fontSize: 19,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  failHint: {
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: "center",
-    maxWidth: 300,
   },
   failActions: {
     flexDirection: "row",
-    gap: 12,
-    marginTop: 4,
-  },
-  retryBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    paddingHorizontal: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  secondaryBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 20,
-    alignItems: "center",
+    flexWrap: "wrap",
     justifyContent: "center",
-  },
-  retryText: {
-    fontSize: 15,
-    fontWeight: "600",
+    gap: 12,
   },
 });

@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +13,7 @@ import { ChevronRightIcon } from "../../components/Icons";
 import { ListState } from "../../components/ListState";
 import { ModelPill } from "../../components/ModelPill";
 import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { useMessages } from "../../i18n";
 import {
@@ -29,6 +29,7 @@ import {
   decodeModelPick,
 } from "../../lib/models";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle } from "../../theme/tokens";
 import { ListSheet } from "../sheets/ListSheet";
 
 const SLOTS: readonly ModelPreferencePurpose[] = [
@@ -112,6 +113,7 @@ export function SettingsModelsScreen({
   }, [activeSlot, models, prefs, t]);
 
   const hasAnySet = SLOTS.some((slot) => Boolean(prefs[slot]));
+  const cardStyle = cardSurface(colors);
 
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
@@ -127,85 +129,78 @@ export function SettingsModelsScreen({
           },
         ]}
       >
-        <Text style={[styles.desc, { color: colors.onSurfaceVariant }]}>
-          {ms.description}
-        </Text>
+        <View style={[styles.inner, centeredColumnStyle]}>
+          <Text style={[styles.desc, { color: colors.onSurfaceVariant }]}>
+            {ms.description}
+          </Text>
 
-        {!prefsQuery.isSuccess || !modelsQuery.isSuccess ? (
-          <ListState
-            isPending={prefsQuery.isPending || modelsQuery.isPending}
-            isError={prefsQuery.isError || modelsQuery.isError}
-            errorText={ms.loadFailed}
-            onRetry={() => {
-              void prefsQuery.refetch();
-              void modelsQuery.refetch();
-            }}
-          />
-        ) : (
-          <>
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
-              {SLOTS.map((slot, idx) => (
-                <View key={slot}>
-                  {idx > 0 ? (
-                    <View
-                      style={[
-                        styles.divider,
-                        { backgroundColor: colors.outlineVariant },
-                      ]}
-                    />
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={locked}
-                    onPress={() => setActiveSlot(slot)}
-                    style={({ pressed }) => [
-                      styles.slotRow,
-                      locked && { opacity: 0.55 },
-                      pressed && !locked && { opacity: 0.78 },
-                    ]}
-                  >
-                    <View style={styles.slotTextCol}>
-                      <Text
-                        style={[
-                          styles.slotTitle,
-                          { color: colors.onSurface },
-                        ]}
-                      >
-                        {slotCopy[slot].title}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.slotDesc,
-                          { color: colors.onSurfaceVariant },
-                        ]}
-                      >
-                        {slotCopy[slot].desc}
-                      </Text>
-                      <ModelPill models={models} pair={prefs[slot]} />
-                    </View>
-                    <ChevronRightIcon
-                      size={20}
-                      color={colors.onSurfaceVariant}
-                    />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-
-            <PillButton
-              label={ms.resetAll}
-              outlined
-              pending={saveMutation.isPending}
-              disabled={locked || !hasAnySet}
-              onPress={() => saveMutation.mutate({})}
+          {!prefsQuery.isSuccess || !modelsQuery.isSuccess ? (
+            <ListState
+              isPending={prefsQuery.isPending || modelsQuery.isPending}
+              isError={prefsQuery.isError || modelsQuery.isError}
+              errorText={ms.loadFailed}
+              onRetry={() => {
+                void prefsQuery.refetch();
+                void modelsQuery.refetch();
+              }}
             />
-          </>
-        )}
+          ) : (
+            <>
+              <View style={[styles.card, cardStyle]}>
+                {SLOTS.map((slot, idx) => (
+                  <View key={slot}>
+                    {idx > 0 ? (
+                      <View
+                        style={[
+                          styles.divider,
+                          { backgroundColor: colors.outlineVariant },
+                        ]}
+                      />
+                    ) : null}
+                    <PressableRipple
+                      accessibilityRole="button"
+                      disabled={locked}
+                      onPress={() => setActiveSlot(slot)}
+                      style={[styles.slotRow, locked && { opacity: 0.55 }]}
+                    >
+                      <View style={styles.slotTextCol}>
+                        <Text
+                          style={[
+                            styles.slotTitle,
+                            { color: colors.onSurface },
+                          ]}
+                        >
+                          {slotCopy[slot].title}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.slotDesc,
+                            { color: colors.onSurfaceVariant },
+                          ]}
+                        >
+                          {slotCopy[slot].desc}
+                        </Text>
+                        <ModelPill models={models} pair={prefs[slot]} />
+                      </View>
+                      <ChevronRightIcon
+                        size={20}
+                        color={colors.onSurfaceVariant}
+                      />
+                    </PressableRipple>
+                  </View>
+                ))}
+              </View>
+
+              <PillButton
+                label={ms.resetAll}
+                variant="outlined"
+                pending={saveMutation.isPending}
+                disabled={locked || !hasAnySet}
+                onPress={() => saveMutation.mutate({})}
+              />
+            </>
+          )}
+        </View>
       </ScrollView>
 
       <ListSheet
@@ -230,6 +225,8 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 12,
+  },
+  inner: {
     gap: 16,
   },
   desc: {
@@ -238,7 +235,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   card: {
-    borderRadius: 20,
     overflow: "hidden",
   },
   divider: {

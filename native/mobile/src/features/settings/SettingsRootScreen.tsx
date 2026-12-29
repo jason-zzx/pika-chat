@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  ChevronRightIcon,
   ExtensionIcon,
   FolderIcon,
   GlobeIcon,
@@ -15,11 +16,13 @@ import {
   TuneIcon,
   UsersIcon,
 } from "../../components/Icons";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { useMessages } from "../../i18n";
 import { getModelPreferences, type SessionUser } from "../../lib/api";
 import type { WorkspaceOverlay } from "../../lib/embed-invalidation";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle } from "../../theme/tokens";
 
 type SettingsRootScreenProps = {
   origin: string;
@@ -80,13 +83,13 @@ export function SettingsRootScreen({
         {
           title: t.settings.general,
           summary: generalSummary,
-          icon: <TuneIcon size={22} color={iconColor} />,
+          icon: <TuneIcon size={18} color={iconColor} />,
           overlay: { kind: "settings-general" },
         },
         {
           title: t.settings.models,
           summary: chatModelSummary,
-          icon: <SparklesIcon size={22} color={iconColor} />,
+          icon: <SparklesIcon size={18} color={iconColor} />,
           overlay: { kind: "settings-models" },
         },
       ],
@@ -96,17 +99,17 @@ export function SettingsRootScreen({
       rows: [
         {
           title: t.settings.providers,
-          icon: <LayersIcon size={22} color={iconColor} />,
+          icon: <LayersIcon size={18} color={iconColor} />,
           overlay: { kind: "embed", href: "/settings/providers" },
         },
         {
           title: t.settings.search,
-          icon: <GlobeIcon size={22} color={iconColor} />,
+          icon: <GlobeIcon size={18} color={iconColor} />,
           overlay: { kind: "embed", href: "/settings/search" },
         },
         {
           title: t.settings.extensions,
-          icon: <ExtensionIcon size={22} color={iconColor} />,
+          icon: <ExtensionIcon size={18} color={iconColor} />,
           overlay: { kind: "embed", href: "/settings/extensions" },
         },
       ],
@@ -116,24 +119,24 @@ export function SettingsRootScreen({
       rows: [
         {
           title: t.settings.files,
-          icon: <FolderIcon size={22} color={iconColor} />,
+          icon: <FolderIcon size={18} color={iconColor} />,
           overlay: { kind: "embed", href: "/settings/files" },
         },
         {
           title: t.settings.shares,
-          icon: <LinkIcon size={22} color={iconColor} />,
+          icon: <LinkIcon size={18} color={iconColor} />,
           overlay: { kind: "settings-shares" },
         },
         {
           title: t.settings.account,
-          icon: <ShieldIcon size={22} color={iconColor} />,
+          icon: <ShieldIcon size={18} color={iconColor} />,
           overlay: { kind: "settings-account" },
         },
         ...(isAdmin
           ? [
               {
                 title: t.settings.users,
-                icon: <UsersIcon size={22} color={iconColor} />,
+                icon: <UsersIcon size={18} color={iconColor} />,
                 overlay: { kind: "embed", href: "/settings/users" } as const,
               },
             ]
@@ -146,16 +149,18 @@ export function SettingsRootScreen({
         {
           title: t.settings.about,
           summary: `v${appVersion}`,
-          icon: <InfoIcon size={22} color={iconColor} />,
+          icon: <InfoIcon size={18} color={iconColor} />,
           overlay: { kind: "settings-about" },
         },
       ],
     },
   ];
 
+  const cardStyle = cardSurface(colors);
+
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
-      <ScreenTopBar title={t.settings.title} onBack={onBack} />
+      <ScreenTopBar onBack={onBack} />
       <ScrollView
         style={styles.flex1}
         contentContainerStyle={[
@@ -163,65 +168,76 @@ export function SettingsRootScreen({
           {
             paddingLeft: 16 + insets.left,
             paddingRight: 16 + insets.right,
-            paddingBottom: 24 + insets.bottom,
+            paddingBottom: 28 + insets.bottom,
           },
         ]}
       >
-        {groups.map((group) => (
-          <View key={group.title} style={styles.groupBlock}>
-            <Text
-              style={[styles.groupTitle, { color: colors.onSurfaceVariant }]}
-            >
-              {group.title}
-            </Text>
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
-              {group.rows.map((row, idx) => (
-                <View key={row.title}>
-                  {idx > 0 ? (
-                    <View
-                      style={[
-                        styles.divider,
-                        { backgroundColor: colors.outlineVariant },
-                      ]}
-                    />
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => onOpenOverlay(row.overlay)}
-                    style={({ pressed }) => [
-                      styles.row,
-                      pressed && { opacity: 0.78 },
-                    ]}
-                  >
-                    <View style={styles.rowIcon}>{row.icon}</View>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.rowTitle, { color: colors.onSurface }]}
-                    >
-                      {row.title}
-                    </Text>
-                    {row.summary ? (
-                      <Text
-                        numberOfLines={1}
+        <View style={[styles.inner, centeredColumnStyle]}>
+          <Text style={[styles.largeTitle, { color: colors.onSurface }]}>
+            {t.settings.title}
+          </Text>
+
+          {groups.map((group) => (
+            <View key={group.title} style={styles.groupBlock}>
+              <Text
+                style={[styles.groupTitle, { color: colors.onSurfaceVariant }]}
+              >
+                {group.title}
+              </Text>
+              <View style={[styles.card, cardStyle]}>
+                {group.rows.map((row, idx) => (
+                  <View key={row.title}>
+                    {idx > 0 ? (
+                      <View
                         style={[
-                          styles.rowSummary,
-                          { color: colors.onSurfaceVariant },
+                          styles.divider,
+                          { backgroundColor: colors.outlineVariant },
+                        ]}
+                      />
+                    ) : null}
+                    <PressableRipple
+                      accessibilityRole="button"
+                      onPress={() => onOpenOverlay(row.overlay)}
+                      style={styles.row}
+                    >
+                      <View
+                        style={[
+                          styles.rowIconTile,
+                          { backgroundColor: colors.surfaceContainerHigh },
                         ]}
                       >
-                        {row.summary}
+                        {row.icon}
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.rowTitle, { color: colors.onSurface }]}
+                      >
+                        {row.title}
                       </Text>
-                    ) : null}
-                  </Pressable>
-                </View>
-              ))}
+                      {row.summary ? (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.rowSummary,
+                            { color: colors.onSurfaceVariant },
+                          ]}
+                        >
+                          {row.summary}
+                        </Text>
+                      ) : (
+                        <View style={styles.flex1} />
+                      )}
+                      <ChevronRightIcon
+                        size={18}
+                        color={colors.onSurfaceVariant}
+                      />
+                    </PressableRipple>
+                  </View>
+                ))}
+              </View>
             </View>
-          </View>
-        ))}
+          ))}
+        </View>
       </ScrollView>
     </View>
   );
@@ -232,41 +248,54 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingTop: 12,
+    paddingTop: 2,
+  },
+  inner: {
     gap: 18,
+  },
+  largeTitle: {
+    fontSize: 26,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+    paddingHorizontal: 4,
+    paddingBottom: 4,
   },
   groupBlock: {
     gap: 8,
   },
   groupTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
-    paddingHorizontal: 8,
+    letterSpacing: 0.2,
+    paddingHorizontal: 6,
   },
   card: {
-    borderRadius: 20,
     overflow: "hidden",
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 56,
+    marginLeft: 58,
     opacity: 0.5,
   },
   row: {
-    minHeight: 58,
-    paddingHorizontal: 16,
+    minHeight: 56,
+    paddingLeft: 14,
+    paddingRight: 12,
     paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
+    gap: 12,
   },
-  rowIcon: {
-    width: 24,
+  rowIconTile: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   rowTitle: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: "500",
     flexShrink: 0,
   },

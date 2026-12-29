@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -7,7 +7,9 @@ import {
   type FileChooserRequestEvent,
   type PikaWebViewRef,
 } from "../../../modules/pika-webview";
+import { EmptyStateView } from "../../components/EmptyStateView";
 import { RefreshIcon, WarningIcon } from "../../components/Icons";
+import { PillButton } from "../../components/PillButton";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { resolveEmbedTitle, useMessages } from "../../i18n";
 import { buildBridgeScript } from "../../lib/bridge-script";
@@ -79,7 +81,7 @@ export function EmbedSettingsOverlay({
     <View
       style={[
         StyleSheet.absoluteFill,
-        { backgroundColor: colors.surface, zIndex: 30 },
+        { backgroundColor: colors.surface },
       ]}
     >
       <ScreenTopBar
@@ -140,31 +142,31 @@ export function EmbedSettingsOverlay({
               styles.failOverlay,
               {
                 backgroundColor: colors.surface,
-                paddingLeft: 24 + insets.left,
-                paddingRight: 24 + insets.right,
+                paddingLeft: insets.left,
+                paddingRight: insets.right,
               },
             ]}
           >
-            <WarningIcon size={36} color={colors.error} />
-            <Text style={[styles.failTitle, { color: colors.onSurface }]}>
-              {failedReason === "renderer"
-                ? t.chat.rendererCrashedTitle
-                : t.chat.loadFailedTitle}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setFailedReason(null);
-                setLoaded(false);
-                void webRef.current?.reload();
-              }}
-              style={[styles.retryBtn, { backgroundColor: colors.primary }]}
-            >
-              <RefreshIcon size={18} color={colors.onPrimary} />
-              <Text style={[styles.retryText, { color: colors.onPrimary }]}>
-                {t.common.retry}
-              </Text>
-            </Pressable>
+            <EmptyStateView
+              tone="error"
+              icon={<WarningIcon size={28} color={colors.onErrorContainer} />}
+              title={
+                failedReason === "renderer"
+                  ? t.chat.rendererCrashedTitle
+                  : t.chat.loadFailedTitle
+              }
+              action={
+                <PillButton
+                  label={t.common.retry}
+                  icon={RefreshIcon}
+                  onPress={() => {
+                    setFailedReason(null);
+                    setLoaded(false);
+                    void webRef.current?.reload();
+                  }}
+                />
+              }
+            />
           </View>
         ) : null}
       </View>
@@ -183,24 +185,5 @@ const styles = StyleSheet.create({
   failOverlay: {
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
-    gap: 14,
-  },
-  failTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  retryBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    paddingHorizontal: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  retryText: {
-    fontSize: 15,
-    fontWeight: "600",
   },
 });
