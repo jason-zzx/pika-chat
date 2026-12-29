@@ -27,6 +27,7 @@ function renderChip(attachment: StagedAttachment) {
   return renderWithIntl(
     <AttachmentChip
       attachment={attachment}
+      flagged={false}
       onRemove={() => undefined}
       onRetry={() => undefined}
     />,
@@ -40,6 +41,8 @@ describe("AttachmentChip image preview", () => {
     const image = container.querySelector("img");
     expect(image).not.toBeNull();
     expect(image).toHaveAttribute("src", "/api/files/file-1");
+    // The square has no room for the name, so it is the image's label.
+    expect(image).toHaveAttribute("alt", "photo.png");
   });
 
   it("shows the spinner instead of a thumbnail while uploading", () => {
@@ -65,17 +68,28 @@ describe("AttachmentChip image preview", () => {
   });
 
   it("renders the formatted size when sizeBytes is known", () => {
-    renderChip(stagedAttachment({ sizeBytes: 2048 }));
+    renderChip(
+      stagedAttachment({
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        sizeBytes: 2048,
+      }),
+    );
 
     expect(screen.getByText("2.0 KB")).toBeInTheDocument();
   });
 
   it("renders no size line at all when sizeBytes is unknown", () => {
-    renderChip(stagedAttachment({ sizeBytes: undefined }));
+    renderChip(
+      stagedAttachment({
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        sizeBytes: undefined,
+      }),
+    );
 
     // A zero-fallback would render a misleading "0 B".
-    expect(screen.queryByText("0 B")).toBeNull();
-    const column = screen.getByText("photo.png").parentElement;
-    expect(column?.querySelectorAll(":scope > span")).toHaveLength(1);
+    expect(screen.getByText("notes.txt")).toBeInTheDocument();
+    expect(screen.queryByText(/\d B$/)).toBeNull();
   });
 });

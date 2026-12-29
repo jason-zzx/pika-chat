@@ -23,7 +23,7 @@ import type {
 } from "@/lib/schemas/chat";
 import type { StagedAttachment } from "@/stores/composer-store";
 
-import AttachmentChip from "./AttachmentChip";
+import AttachmentStrip from "./AttachmentStrip";
 import QuoteCard from "./QuoteCard";
 import {
   stagedAttachmentSlotCount,
@@ -188,15 +188,13 @@ export default function UserMessageEditor({
   return (
     <div className="flex w-full max-w-[min(100%,42rem)] flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20">
       {attachments.length > 0 ? (
-        <div className="flex flex-wrap gap-2 px-1 pt-1">
-          {attachments.map((attachment) => (
-            <AttachmentChip
-              key={attachment.id}
-              attachment={attachment}
-              onRemove={() => removeAttachment(attachment.id)}
-              onRetry={() => retryAttachment(attachment.id)}
-            />
-          ))}
+        // Bleeds over the editor's padding so the row scrolls edge to edge.
+        <div className="-mx-2 -mt-1">
+          <AttachmentStrip
+            attachments={attachments}
+            onRemove={removeAttachment}
+            onRetry={retryAttachment}
+          />
         </div>
       ) : null}
       {quote ? (

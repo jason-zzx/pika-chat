@@ -1134,10 +1134,6 @@
     "retry": "重试上传",
     "remove": "移除 {filename}",
     "dropHint": "松开以添加附件",
-    "preview": {
-      "audio": "{filename} 的音频播放器",
-      "video": "{filename} 的视频播放器"
-    },
     "warning": {
       "empty": "无可提取的文本",
       "failed": "无法读取此文件",

@@ -1134,10 +1134,6 @@
     "retry": "Retry upload",
     "remove": "Remove {filename}",
     "dropHint": "Release to attach files",
-    "preview": {
-      "audio": "Audio player for {filename}",
-      "video": "Video player for {filename}"
-    },
     "warning": {
       "empty": "No extractable text",
       "failed": "This file cannot be read",

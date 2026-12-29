@@ -197,7 +197,7 @@ const MessageRow = memo(function MessageRow({
           !selectable ||
           window.getSelection()?.isCollapsed === false ||
           (event.target instanceof Element &&
-            event.target.closest("a, audio, video, button, [role=checkbox]"))
+            event.target.closest("a, button, [role=checkbox]"))
         ) {
           return;
         }
