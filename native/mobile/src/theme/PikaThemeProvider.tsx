@@ -19,18 +19,35 @@ import {
   writeAppearance,
   type ThemeMode,
 } from "../lib/storage";
-import { buildDynamicCss, toRgbHex } from "./dynamic-tokens";
+import {
+  buildDynamicCss,
+  deriveColorTokens,
+  toRgbHex,
+} from "./dynamic-tokens";
 import {
   PRESET_PALETTES,
   type GeneratedPresetName,
 } from "./presets.generated";
 
-type ColorTokenKey = keyof typeof PRESET_PALETTES.paper.light;
-export type PikaColorTokens = Record<ColorTokenKey, string>;
+type BaseColorTokenKey = keyof typeof PRESET_PALETTES.paper.light;
+export type PikaColorTokens = Record<BaseColorTokenKey, string> & {
+  /** Clean elevated canvas for BottomSheets and Dialogs (never sidebar-tinted). */
+  sheetBg: string;
+  /** Low-saturation primary wash (10% light / 13% dark) for selected RN rows. */
+  activeWash: string;
+  /** Opaque pre-mixed active wash over `sheetBg` for Compose `ListItem` containerColor. */
+  activeWashOpaque: string;
+  /** Unified 1dp card border color (70% light / 45% dark outlineVariant, matching Web embed). */
+  cardBorder: string;
+  /** Subtle 35% outlineVariant bottom border for default secondary TopBars. */
+  topBarBorder: string;
+  /** Android native `android_ripple` ink color. */
+  rippleColor: string;
+};
 
-const COLOR_TOKEN_KEYS = Object.keys(
+const BASE_COLOR_TOKEN_KEYS = Object.keys(
   PRESET_PALETTES.paper.light,
-) as ColorTokenKey[];
+) as BaseColorTokenKey[];
 
 export type PikaThemeValue = {
   mode: ThemeMode;
@@ -100,19 +117,24 @@ export function PikaThemeProvider({ children }: { children: ReactNode }) {
       preset in PRESET_PALETTES
         ? PRESET_PALETTES[preset as GeneratedPresetName][resolvedScheme]
         : undefined;
-    const colors: PikaColorTokens =
+    const baseColors =
       presetColors ??
       (Object.fromEntries(
-        COLOR_TOKEN_KEYS.map((key) => [key, toRgbHex(materialColors[key])]),
-      ) as PikaColorTokens);
+        BASE_COLOR_TOKEN_KEYS.map((key) => [key, toRgbHex(materialColors[key])]),
+      ) as Record<BaseColorTokenKey, string>);
 
     return {
       mode,
       preset,
       resolvedScheme,
-      colors,
+      colors: {
+        ...baseColors,
+        ...deriveColorTokens(baseColors, resolvedScheme),
+      },
       colorOverrides: presetColors ?? materialColors,
-      dynamicCss: presetColors ? "" : buildDynamicCss(materialColors),
+      dynamicCss: presetColors
+        ? ""
+        : buildDynamicCss(materialColors, resolvedScheme),
       setPreference,
       systemBarOverride,
       setSystemBarOverride,
