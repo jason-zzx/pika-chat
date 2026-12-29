@@ -15,25 +15,27 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { EmptyStateView } from "../../components/EmptyStateView";
+import { FormField } from "../../components/FormField";
 import {
-  ArrowBackIcon,
   COMPOSE_ICONS,
-  DeleteIcon,
-  EditIcon,
+  MoreVertIcon,
   PikaLogoMark,
   PlusIcon,
   RefreshIcon,
+  ServerIcon,
   WarningIcon,
 } from "../../components/Icons";
+import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
+import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { useMessages } from "../../i18n";
 import {
   checkServerHealth,
@@ -43,49 +45,11 @@ import {
 import { ensureLanPermission } from "../../lib/lan-permission";
 import { normalizeOrigin, type ServerEntry } from "../../lib/storage";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle, RADIUS } from "../../theme/tokens";
 import { ConfirmDialog } from "../hub/HubSheets";
 import { BottomSheet } from "../sheets/sheet-layout";
 
 const APP_VERSION = Constants.expoConfig?.version ?? "1.3.0";
-
-function TopBar({ title, onBack }: { title: string; onBack?: () => void }) {
-  const { colors } = usePikaTheme();
-  const insets = useSafeAreaInsets();
-  const t = useMessages();
-  return (
-    <View
-      style={[
-        styles.topBar,
-        {
-          paddingTop: insets.top,
-          paddingLeft: 8 + insets.left,
-          paddingRight: 8 + insets.right,
-          height: 60 + insets.top,
-          backgroundColor: colors.surface,
-        },
-      ]}
-    >
-      {onBack ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t.common.back}
-          onPress={onBack}
-          style={styles.iconHit}
-        >
-          <ArrowBackIcon size={22} color={colors.onSurface} />
-        </Pressable>
-      ) : (
-        <View style={styles.topBarSpacer} />
-      )}
-      <Text
-        numberOfLines={1}
-        style={[styles.topBarTitle, { color: colors.onSurface }]}
-      >
-        {title}
-      </Text>
-    </View>
-  );
-}
 
 export function WelcomeScreen({ onAddServer }: { onAddServer: () => void }) {
   const { colors } = usePikaTheme();
@@ -115,22 +79,11 @@ export function WelcomeScreen({ onAddServer }: { onAddServer: () => void }) {
         >
           {t.servers.welcomeSubtitle}
         </Text>
-        <Pressable
-          accessibilityRole="button"
+        <PillButton
+          label={t.servers.addServer}
+          icon={PlusIcon}
           onPress={onAddServer}
-          style={({ pressed }) => [
-            styles.primaryButton,
-            {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.88 : 1,
-            },
-          ]}
-        >
-          <PlusIcon size={20} color={colors.onPrimary} />
-          <Text style={[styles.primaryButtonText, { color: colors.onPrimary }]}>
-            {t.servers.addServer}
-          </Text>
-        </Pressable>
+        />
       </View>
       <Text style={[styles.footerVersion, { color: colors.onSurfaceVariant }]}>
         {t.common.version(APP_VERSION)}
@@ -159,7 +112,9 @@ export function ServerListScreen({
   const { colors } = usePikaTheme();
   const insets = useSafeAreaInsets();
   const t = useMessages();
+  const [menuTarget, setMenuTarget] = useState<ServerEntry | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ServerEntry | null>(null);
+  const cardStyle = cardSurface(colors);
 
   return (
     <View
@@ -171,7 +126,7 @@ export function ServerListScreen({
         },
       ]}
     >
-      <TopBar title={t.servers.manageServers} onBack={onBack} />
+      <ScreenTopBar title={t.servers.manageServers} onBack={onBack} />
 
       <ScrollView
         style={styles.flex1}
@@ -183,140 +138,164 @@ export function ServerListScreen({
           },
         ]}
       >
-        {servers.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={[styles.bodyText, { color: colors.onSurfaceVariant }]}>
-              {t.servers.emptyList}
-            </Text>
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.cardGroup,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            {servers.map((server, idx) => {
-              const isCurrent = server.id === activeServerId;
-              return (
-                <View key={server.id}>
-                  {idx > 0 ? (
-                    <View
+        <View style={[styles.inner, centeredColumnStyle]}>
+          {servers.length === 0 ? (
+            <EmptyStateView
+              icon={<ServerIcon size={26} color={colors.onSurfaceVariant} />}
+              title={t.servers.emptyList}
+            />
+          ) : (
+            <View style={[styles.cardGroup, cardStyle]}>
+              {servers.map((server, idx) => {
+                const isCurrent = server.id === activeServerId;
+                return (
+                  <View key={server.id}>
+                    {idx > 0 ? (
+                      <View
+                        style={[
+                          styles.rowDivider,
+                          { backgroundColor: colors.outlineVariant },
+                        ]}
+                      />
+                    ) : null}
+                    <PressableRipple
+                      onPress={() => onSelect(server)}
                       style={[
-                        styles.rowDivider,
-                        { backgroundColor: colors.outlineVariant },
+                        styles.serverRow,
+                        isCurrent && { backgroundColor: colors.activeWash },
                       ]}
-                    />
-                  ) : null}
-                  <Pressable
-                    onPress={() => onSelect(server)}
-                    style={({ pressed }) => [
-                      styles.serverRow,
-                      isCurrent && {
-                        backgroundColor: colors.primaryContainer,
-                      },
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <View style={styles.serverInfo}>
-                      <View style={styles.serverNameRow}>
+                    >
+                      <View style={styles.serverInfo}>
+                        <View style={styles.serverNameRow}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.serverName,
+                              { color: colors.onSurface },
+                            ]}
+                          >
+                            {server.name}
+                          </Text>
+                          {isCurrent ? (
+                            <View
+                              style={[
+                                styles.badge,
+                                { backgroundColor: colors.primary },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.badgeText,
+                                  { color: colors.onPrimary },
+                                ]}
+                              >
+                                {t.servers.currentBadge}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
                         <Text
                           numberOfLines={1}
                           style={[
-                            styles.serverName,
+                            styles.serverUrl,
                             {
                               color: isCurrent
-                                ? colors.onPrimaryContainer
-                                : colors.onSurface,
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
                             },
                           ]}
                         >
-                          {server.name}
+                          {server.url}
                         </Text>
-                        {isCurrent ? (
-                          <View
-                            style={[
-                              styles.badge,
-                              { backgroundColor: colors.primary },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.badgeText,
-                                { color: colors.onPrimary },
-                              ]}
-                            >
-                              {t.servers.currentBadge}
-                            </Text>
-                          </View>
-                        ) : null}
                       </View>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.serverUrl,
-                          {
-                            color: isCurrent
-                              ? colors.onPrimaryContainer
-                              : colors.onSurfaceVariant,
-                          },
-                        ]}
+                      <PressableRipple
+                        borderless
+                        accessibilityRole="button"
+                        accessibilityLabel={t.servers.moreActions}
+                        onPress={() => setMenuTarget(server)}
+                        style={styles.iconHit}
                       >
-                        {server.url}
-                      </Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t.common.edit}
-                      onPress={() => onEdit(server)}
-                      style={styles.iconHit}
-                    >
-                      <EditIcon
-                        size={19}
-                        color={
-                          isCurrent
-                            ? colors.onPrimaryContainer
-                            : colors.onSurfaceVariant
-                        }
-                      />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t.common.delete}
-                      onPress={() => setConfirmDelete(server)}
-                      style={styles.iconHit}
-                    >
-                      <DeleteIcon size={19} color={colors.error} />
-                    </Pressable>
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-        )}
+                        <MoreVertIcon
+                          size={20}
+                          color={
+                            isCurrent
+                              ? colors.onSurface
+                              : colors.onSurfaceVariant
+                          }
+                        />
+                      </PressableRipple>
+                    </PressableRipple>
+                  </View>
+                );
+              })}
+            </View>
+          )}
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={onAdd}
-          style={({ pressed }) => [
-            styles.primaryButton,
-            styles.addServerBtn,
-            {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.88 : 1,
-            },
-          ]}
-        >
-          <PlusIcon size={20} color={colors.onPrimary} />
-          <Text style={[styles.primaryButtonText, { color: colors.onPrimary }]}>
-            {t.servers.addServer}
+          <PillButton
+            label={t.servers.addServer}
+            icon={PlusIcon}
+            onPress={onAdd}
+          />
+
+          <Text
+            style={[styles.footerVersion, { color: colors.onSurfaceVariant }]}
+          >
+            {t.common.version(APP_VERSION)}
           </Text>
-        </Pressable>
-
-        <Text style={[styles.footerVersion, { color: colors.onSurfaceVariant }]}>
-          {t.common.version(APP_VERSION)}
-        </Text>
+        </View>
       </ScrollView>
+
+      {menuTarget ? (
+        <BottomSheet onDismiss={() => setMenuTarget(null)}>
+          <Column modifiers={[verticalScroll(), padding(0, 0, 0, 24)]}>
+            <ComposeText
+              modifiers={[padding(20, 4, 20, 8)]}
+              style={{ typography: "titleMedium" }}
+              maxLines={1}
+            >
+              {menuTarget.name}
+            </ComposeText>
+            <ListItem
+              colors={{ containerColor: colors.sheetBg }}
+              modifiers={[
+                clickable(() => {
+                  const target = menuTarget;
+                  setMenuTarget(null);
+                  onEdit(target);
+                }),
+              ]}
+            >
+              <ListItem.LeadingContent>
+                <Icon source={COMPOSE_ICONS.edit} size={22} />
+              </ListItem.LeadingContent>
+              <ListItem.HeadlineContent>
+                <ComposeText>{t.common.edit}</ComposeText>
+              </ListItem.HeadlineContent>
+            </ListItem>
+            <ListItem
+              colors={{
+                containerColor: colors.sheetBg,
+                contentColor: colors.error,
+                leadingContentColor: colors.error,
+              }}
+              modifiers={[
+                clickable(() => {
+                  const target = menuTarget;
+                  setMenuTarget(null);
+                  setConfirmDelete(target);
+                }),
+              ]}
+            >
+              <ListItem.LeadingContent>
+                <Icon source={COMPOSE_ICONS.delete} size={22} />
+              </ListItem.LeadingContent>
+              <ListItem.HeadlineContent>
+                <ComposeText>{t.common.delete}</ComposeText>
+              </ListItem.HeadlineContent>
+            </ListItem>
+          </Column>
+        </BottomSheet>
+      ) : null}
 
       {confirmDelete ? (
         <ConfirmDialog
@@ -464,6 +443,8 @@ export function ServerFormScreen({
           ? { title: t.servers.lanDeniedTitle, body: t.servers.lanDeniedBody }
           : null;
 
+  const cardStyle = cardSurface(colors);
+
   return (
     <View
       style={[
@@ -474,7 +455,7 @@ export function ServerFormScreen({
         },
       ]}
     >
-      <TopBar
+      <ScreenTopBar
         title={initial ? t.servers.editServer : t.servers.addServer}
         onBack={onBack}
       />
@@ -490,170 +471,103 @@ export function ServerFormScreen({
           },
         ]}
       >
-        <View
-          style={[
-            styles.formCard,
-            { backgroundColor: colors.surfaceContainerLow },
-          ]}
-        >
-          <Text style={[styles.fieldLabel, { color: colors.onSurfaceVariant }]}>
-            {t.servers.nameLabel}
-          </Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder={t.servers.namePlaceholder}
-            placeholderTextColor={colors.onSurfaceVariant}
-            style={[
-              styles.textInput,
-              {
-                color: colors.onSurface,
-                backgroundColor: colors.surface,
-                borderColor: colors.outline,
-              },
-            ]}
-          />
+        <View style={[styles.inner, centeredColumnStyle]}>
+          <View style={[styles.formCard, cardStyle]}>
+            <FormField
+              label={t.servers.nameLabel}
+              value={name}
+              onChangeText={setName}
+              placeholder={t.servers.namePlaceholder}
+            />
 
-          <Text
-            style={[
-              styles.fieldLabel,
-              styles.fieldGap,
-              { color: colors.onSurfaceVariant },
-            ]}
-          >
-            {t.servers.urlLabel}
-          </Text>
-          <TextInput
-            value={urlInput}
-            onChangeText={(next) => {
-              setUrlInput(next);
-              submitSeqRef.current++;
-              if (checkState.kind !== "idle") {
-                setCheckState({ kind: "idle" });
-              }
-            }}
-            placeholder={t.servers.urlPlaceholder}
-            placeholderTextColor={colors.onSurfaceVariant}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="go"
-            onSubmitEditing={() => {
+            <FormField
+              label={t.servers.urlLabel}
+              value={urlInput}
+              onChangeText={(next) => {
+                setUrlInput(next);
+                submitSeqRef.current++;
+                if (checkState.kind !== "idle") {
+                  setCheckState({ kind: "idle" });
+                }
+              }}
+              placeholder={t.servers.urlPlaceholder}
+              errorText={urlInvalid ? t.servers.invalidUrl : null}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="go"
+              onSubmitEditing={() => {
+                void handleSubmit();
+              }}
+            />
+          </View>
+
+          {alert ? (
+            <View
+              style={[
+                styles.alertCard,
+                { backgroundColor: colors.errorContainer },
+              ]}
+            >
+              <WarningIcon size={22} color={colors.onErrorContainer} />
+              <View style={styles.flex1}>
+                <Text
+                  style={[styles.alertTitle, { color: colors.onErrorContainer }]}
+                >
+                  {alert.title}
+                </Text>
+                <Text
+                  style={[styles.alertBody, { color: colors.onErrorContainer }]}
+                >
+                  {alert.body}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          <PillButton
+            label={
+              checkState.kind === "checking"
+                ? t.servers.checking
+                : checkState.kind === "unreachable" ||
+                    checkState.kind === "lan-denied"
+                  ? t.common.retry
+                  : t.servers.connectAndSave
+            }
+            pending={checkState.kind === "checking"}
+            disabled={!canSubmit}
+            onPress={() => {
               void handleSubmit();
             }}
-            style={[
-              styles.textInput,
-              {
-                color: colors.onSurface,
-                backgroundColor: colors.surface,
-                borderColor: urlInvalid ? colors.error : colors.outline,
-              },
-            ]}
           />
-          {urlInvalid ? (
-            <Text style={[styles.errorHint, { color: colors.error }]}>
-              {t.servers.invalidUrl}
-            </Text>
+
+          {checkState.kind === "unreachable" ? (
+            <PillButton
+              label={t.servers.saveAnyway}
+              variant="outlined"
+              onPress={() => {
+                void handleSaveAnyway();
+              }}
+            />
           ) : null}
+
+          {checkState.kind === "lan-denied" ? <AppSettingsButton /> : null}
         </View>
-
-        {alert ? (
-          <View
-            style={[
-              styles.alertCard,
-              {
-                backgroundColor: colors.surfaceContainerHigh,
-                borderColor: colors.error,
-              },
-            ]}
-          >
-            <WarningIcon size={22} color={colors.error} />
-            <View style={styles.flex1}>
-              <Text style={[styles.alertTitle, { color: colors.error }]}>
-                {alert.title}
-              </Text>
-              <Text
-                style={[styles.alertBody, { color: colors.onSurfaceVariant }]}
-              >
-                {alert.body}
-              </Text>
-            </View>
-          </View>
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={!canSubmit}
-          onPress={() => {
-            void handleSubmit();
-          }}
-          style={({ pressed }) => [
-            styles.primaryButton,
-            {
-              backgroundColor: colors.primary,
-              opacity: !canSubmit ? 0.45 : pressed ? 0.88 : 1,
-            },
-          ]}
-        >
-          {checkState.kind === "checking" ? (
-            <ActivityIndicator size="small" color={colors.onPrimary} />
-          ) : null}
-          <Text style={[styles.primaryButtonText, { color: colors.onPrimary }]}>
-            {checkState.kind === "checking"
-              ? t.servers.checking
-              : checkState.kind === "unreachable" ||
-                  checkState.kind === "lan-denied"
-                ? t.common.retry
-                : t.servers.connectAndSave}
-          </Text>
-        </Pressable>
-
-        {checkState.kind === "unreachable" ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              void handleSaveAnyway();
-            }}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              {
-                borderColor: colors.outline,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[styles.secondaryButtonText, { color: colors.onSurface }]}
-            >
-              {t.servers.saveAnyway}
-            </Text>
-          </Pressable>
-        ) : null}
-
-        {checkState.kind === "lan-denied" ? <AppSettingsButton /> : null}
       </ScrollView>
     </View>
   );
 }
 
 function AppSettingsButton() {
-  const { colors } = usePikaTheme();
   const t = useMessages();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <PillButton
+      label={t.servers.openAppSettings}
+      variant="outlined"
       onPress={() => {
         void Linking.openSettings();
       }}
-      style={({ pressed }) => [
-        styles.secondaryButton,
-        { borderColor: colors.outline, opacity: pressed ? 0.75 : 1 },
-      ]}
-    >
-      <Text style={[styles.secondaryButtonText, { color: colors.onSurface }]}>
-        {t.servers.openAppSettings}
-      </Text>
-    </Pressable>
+    />
   );
 }
 
@@ -716,7 +630,14 @@ export function ConnectingScreen({
         {mode === "connecting" ? (
           <ActivityIndicator size="large" color={colors.primary} />
         ) : (
-          <WarningIcon size={40} color={colors.error} />
+          <View
+            style={[
+              styles.errorBadge,
+              { backgroundColor: colors.errorContainer },
+            ]}
+          >
+            <WarningIcon size={32} color={colors.onErrorContainer} />
+          </View>
         )}
         <Text style={[styles.welcomeTitle, { color: colors.onSurface }]}>
           {title}
@@ -733,73 +654,29 @@ export function ConnectingScreen({
         ) : null}
 
         {mode === "connecting" ? (
-          <Pressable
-            accessibilityRole="button"
+          <PillButton
+            label={t.servers.switchServer}
+            variant="outlined"
             onPress={onManageServers}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              { borderColor: colors.outline, opacity: pressed ? 0.75 : 1 },
-            ]}
-          >
-            <Text
-              style={[styles.secondaryButtonText, { color: colors.onSurface }]}
-            >
-              {t.servers.switchServer}
-            </Text>
-          </Pressable>
+          />
         ) : mode === "incompatible" ? (
-          <Pressable
-            accessibilityRole="button"
+          <PillButton
+            label={t.servers.manageServers}
             onPress={onManageServers}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              { backgroundColor: colors.primary, opacity: pressed ? 0.88 : 1 },
-            ]}
-          >
-            <Text
-              style={[styles.primaryButtonText, { color: colors.onPrimary }]}
-            >
-              {t.servers.manageServers}
-            </Text>
-          </Pressable>
+          />
         ) : (
           <View style={styles.actionRow}>
-            <Pressable
-              accessibilityRole="button"
+            <PillButton
+              label={t.common.retry}
+              icon={RefreshIcon}
               onPress={onRetry}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: pressed ? 0.88 : 1,
-                },
-              ]}
-            >
-              <RefreshIcon size={18} color={colors.onPrimary} />
-              <Text
-                style={[styles.primaryButtonText, { color: colors.onPrimary }]}
-              >
-                {t.common.retry}
-              </Text>
-            </Pressable>
+            />
             {mode === "lan-denied" ? <AppSettingsButton /> : null}
-            <Pressable
-              accessibilityRole="button"
+            <PillButton
+              label={t.servers.manageServers}
+              variant="outlined"
               onPress={onManageServers}
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                { borderColor: colors.outline, opacity: pressed ? 0.75 : 1 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.secondaryButtonText,
-                  { color: colors.onSurface },
-                ]}
-              >
-                {t.servers.manageServers}
-              </Text>
-            </Pressable>
+            />
           </View>
         )}
       </View>
@@ -846,12 +723,12 @@ export function ServerSwitcherSheet({
               colors={
                 active
                   ? {
-                      containerColor: colors.primaryContainer,
-                      contentColor: colors.onPrimaryContainer,
-                      supportingContentColor: colors.onPrimaryContainer,
-                      trailingContentColor: colors.onPrimaryContainer,
+                      containerColor: colors.activeWashOpaque,
+                      contentColor: colors.onSurface,
+                      supportingContentColor: colors.onSurface,
+                      trailingContentColor: colors.primary,
                     }
-                  : undefined
+                  : { containerColor: colors.sheetBg }
               }
               modifiers={[
                 clickable(() => {
@@ -861,7 +738,12 @@ export function ServerSwitcherSheet({
               ]}
             >
               <ListItem.HeadlineContent>
-                <ComposeText maxLines={1}>{server.name}</ComposeText>
+                <ComposeText
+                  maxLines={1}
+                  style={{ fontWeight: active ? "600" : "400" }}
+                >
+                  {server.name}
+                </ComposeText>
               </ListItem.HeadlineContent>
               <ListItem.SupportingContent>
                 <ComposeText maxLines={1}>{server.url}</ComposeText>
@@ -876,6 +758,7 @@ export function ServerSwitcherSheet({
         })}
         <HorizontalDivider modifiers={[padding(16, 4, 16, 4)]} />
         <ListItem
+          colors={{ containerColor: colors.sheetBg }}
           modifiers={[
             clickable(() => {
               onClose();
@@ -891,6 +774,7 @@ export function ServerSwitcherSheet({
           </ListItem.HeadlineContent>
         </ListItem>
         <ListItem
+          colors={{ containerColor: colors.sheetBg }}
           modifiers={[
             clickable(() => {
               onClose();
@@ -921,6 +805,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     gap: 14,
   },
+  errorBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   welcomeTitle: {
     fontSize: 22,
     fontWeight: "600",
@@ -940,19 +831,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     fontVariant: ["tabular-nums"],
   },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  topBarSpacer: {
-    width: 12,
-  },
-  topBarTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "600",
-  },
   iconHit: {
     width: 48,
     height: 48,
@@ -961,18 +839,12 @@ const styles = StyleSheet.create({
     borderRadius: 24,
   },
   scrollContent: {
-    padding: 16,
+    paddingVertical: 16,
+  },
+  inner: {
     gap: 16,
   },
-  emptyBox: {
-    paddingVertical: 40,
-    alignItems: "center",
-  },
-  bodyText: {
-    fontSize: 15,
-  },
   cardGroup: {
-    borderRadius: 20,
     overflow: "hidden",
   },
   rowDivider: {
@@ -1006,7 +878,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   badge: {
-    borderRadius: 999,
+    borderRadius: RADIUS.pill,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
@@ -1015,34 +887,14 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   formCard: {
-    borderRadius: 20,
     padding: 16,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    marginBottom: 6,
-  },
-  fieldGap: {
-    marginTop: 14,
-  },
-  textInput: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: 16,
-  },
-  errorHint: {
-    fontSize: 13,
-    marginTop: 6,
+    gap: 14,
   },
   alertCard: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
     borderRadius: 16,
-    borderWidth: 1,
     padding: 14,
   },
   alertTitle: {
@@ -1053,34 +905,6 @@ const styles = StyleSheet.create({
   alertBody: {
     fontSize: 13,
     lineHeight: 19,
-  },
-  primaryButton: {
-    minHeight: 48,
-    borderRadius: 999,
-    paddingHorizontal: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  primaryButtonText: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  addServerBtn: {
-    alignSelf: "stretch",
-  },
-  secondaryButton: {
-    minHeight: 48,
-    borderRadius: 999,
-    paddingHorizontal: 22,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  secondaryButtonText: {
-    fontSize: 15,
-    fontWeight: "600",
   },
   actionRow: {
     flexDirection: "row",

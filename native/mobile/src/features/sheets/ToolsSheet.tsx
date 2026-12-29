@@ -27,22 +27,19 @@ import {
   weight,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useEffect, useState } from "react";
-import {
-  AccessibilityInfo,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Switch as RNSwitch,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 
 import {
   ChevronRightIcon,
   COMPOSE_ICONS,
   WarningIcon,
 } from "../../components/Icons";
+import { M3Switch } from "../../components/M3Switch";
+import { PressableRipple } from "../../components/PressableRipple";
+import { SkeletonPulse } from "../../components/SkeletonPulse";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { RADIUS } from "../../theme/tokens";
+import { useReduceMotion } from "../../theme/useReduceMotion";
 import { BottomSheet, SheetSearchBar, useSheetLayout } from "./sheet-layout";
 
 type ToolsRoute =
@@ -66,13 +63,11 @@ function SubStatus({
   retryLabel,
   onRetry,
   errorColor,
-  mutedColor,
 }: {
   error?: string;
   retryLabel: string;
   onRetry: () => void;
   errorColor: string;
-  mutedColor: string;
 }) {
   if (error) {
     return (
@@ -85,9 +80,16 @@ function SubStatus({
     );
   }
   return (
-    <ComposeText modifiers={[padding(20, 16, 20, 16)]} color={mutedColor}>
-      …
-    </ComposeText>
+    <RNHostView matchContents={{ vertical: true }} modifiers={[fillMaxWidth()]}>
+      <View style={styles.skeletonList}>
+        {(["64%", "50%", "58%"] as const).map((width, idx) => (
+          <View key={idx} style={styles.skeletonRow}>
+            <SkeletonPulse style={[styles.skeletonBar, { width }]} />
+            <SkeletonPulse style={styles.skeletonToggle} />
+          </View>
+        ))}
+      </View>
+    </RNHostView>
   );
 }
 
@@ -106,10 +108,10 @@ function ToggleRow({
 }) {
   const { colors } = usePikaTheme();
   return (
-    <Pressable
+    <PressableRipple
       disabled={disabled}
       onPress={() => onToggle(!value)}
-      style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.8 }]}
+      style={styles.listRow}
     >
       <View style={styles.rowTextWrap}>
         <Text
@@ -127,17 +129,13 @@ function ToggleRow({
           </Text>
         ) : null}
       </View>
-      <RNSwitch
+      <M3Switch
         value={value}
         disabled={disabled}
-        trackColor={{
-          false: colors.surfaceContainerHighest,
-          true: colors.primary,
-        }}
-        thumbColor={value ? colors.onPrimary : colors.outline}
+        accessibilityLabel={title}
         onValueChange={onToggle}
       />
-    </Pressable>
+    </PressableRipple>
   );
 }
 
@@ -152,22 +150,7 @@ export function ToolsSheet({
   const [stack, setStack] = useState<ToolsRoute[]>([{ kind: "root" }]);
   const [dir, setDir] = useState<1 | -1>(1);
   const [mcpQuery, setMcpQuery] = useState("");
-  const [reduceMotion, setReduceMotion] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (active) setReduceMotion(enabled);
-    });
-    const sub = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      setReduceMotion,
-    );
-    return () => {
-      active = false;
-      sub.remove();
-    };
-  }, []);
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
     if (!snapshot) {
@@ -364,20 +347,21 @@ export function ToolsSheet({
               {snapshot.title}
             </ComposeText>
             {rootToggles.map(({ key, icon, item, onChange }) => (
-              <ListItem key={key}>
+              <ListItem key={key} colors={{ containerColor: colors.sheetBg }}>
                 <ListItem.LeadingContent>
                   <Icon source={icon} size={22} />
                 </ListItem.LeadingContent>
                 <ListItem.HeadlineContent>
                   <ComposeText>{item.label}</ComposeText>
                 </ListItem.HeadlineContent>
-                <ListItem.SupportingContent>
-                  <ComposeText maxLines={1}>{item.hint}</ComposeText>
-                </ListItem.SupportingContent>
                 <ListItem.TrailingContent>
                   <ComposeSwitch
                     value={item.enabled}
                     enabled={!item.disabled}
+                    colors={{
+                      uncheckedThumbColor: colors.onSurfaceVariant,
+                      uncheckedBorderColor: colors.onSurfaceVariant,
+                    }}
                     onCheckedChange={onChange}
                   />
                 </ListItem.TrailingContent>
@@ -389,6 +373,7 @@ export function ToolsSheet({
             {rootNavItems.map((entry) => (
               <ListItem
                 key={entry.route}
+                colors={{ containerColor: colors.sheetBg }}
                 modifiers={[clickable(() => pushRoute({ kind: entry.route }))]}
               >
                 <ListItem.LeadingContent>
@@ -439,6 +424,15 @@ export function ToolsSheet({
               return (
                 <ListItem
                   key={opt.value}
+                  colors={
+                    selected
+                      ? {
+                          containerColor: colors.activeWashOpaque,
+                          contentColor: colors.onSurface,
+                          supportingContentColor: colors.onSurface,
+                        }
+                      : { containerColor: colors.sheetBg }
+                  }
                   modifiers={opt.disabled ? [] : [clickable(selectMode)]}
                 >
                   <ListItem.LeadingContent>
@@ -451,7 +445,9 @@ export function ToolsSheet({
                     />
                   </ListItem.LeadingContent>
                   <ListItem.HeadlineContent>
-                    <ComposeText>{opt.label}</ComposeText>
+                    <ComposeText style={{ fontWeight: selected ? "600" : "400" }}>
+                      {opt.label}
+                    </ComposeText>
                   </ListItem.HeadlineContent>
                   <ListItem.SupportingContent>
                     <ComposeText>{opt.description}</ComposeText>
@@ -509,7 +505,6 @@ export function ToolsSheet({
                   retryLabel={skills.retryLabel}
                   onRetry={() => onAction({ type: "retrySkills" })}
                   errorColor={colors.error}
-                  mutedColor={colors.onSurfaceVariant}
                 />
               ) : skills.items.length === 0 ? (
                 <ComposeText
@@ -576,7 +571,6 @@ export function ToolsSheet({
                   retryLabel={mcp.retryLabel}
                   onRetry={() => onAction({ type: "retryMcp" })}
                   errorColor={colors.error}
-                  mutedColor={colors.onSurfaceVariant}
                 />
               ) : mcp.servers.length === 0 ? (
                 <Column modifiers={[padding(20, 12, 20, 12)]}>
@@ -604,17 +598,14 @@ export function ToolsSheet({
                         maxHeight: maxSubBodyHeight,
                       }}
                       renderItem={({ item: server }) => (
-                        <Pressable
+                        <PressableRipple
                           onPress={() =>
                             pushRoute({
                               kind: "mcp-server",
                               serverId: server.id,
                             })
                           }
-                          style={({ pressed }) => [
-                            styles.listRow,
-                            pressed && { opacity: 0.8 },
-                          ]}
+                          style={styles.listRow}
                         >
                           <View style={styles.rowTextWrap}>
                             <Text
@@ -649,7 +640,7 @@ export function ToolsSheet({
                               color={colors.onSurfaceVariant}
                             />
                           </View>
-                        </Pressable>
+                        </PressableRipple>
                       )}
                     />
                   </View>
@@ -695,7 +686,6 @@ export function ToolsSheet({
                   retryLabel={mcp.retryLabel}
                   onRetry={() => onAction({ type: "retryMcp" })}
                   errorColor={colors.error}
-                  mutedColor={colors.onSurfaceVariant}
                 />
               ) : (
                 <RNHostView
@@ -748,7 +738,7 @@ export function ToolsSheet({
                           names: () => [],
                         },
                       ].map((btn) => (
-                        <Pressable
+                        <PressableRipple
                           key={btn.key}
                           accessibilityRole="button"
                           hitSlop={{ top: 6, bottom: 6 }}
@@ -760,12 +750,12 @@ export function ToolsSheet({
                               names: btn.names(),
                             })
                           }
-                          style={({ pressed }) => [
-                            btn.outlined ? styles.bulkBtn : styles.bulkTextBtn,
-                            btn.outlined && { borderColor: colors.outline },
-                            {
-                              opacity: mcp.saving ? 0.45 : pressed ? 0.75 : 1,
-                            },
+                          style={[
+                            styles.bulkBtn,
+                            btn.outlined
+                              ? { borderWidth: 1, borderColor: colors.outline }
+                              : styles.bulkTextBtn,
+                            mcp.saving && { opacity: 0.45 },
                           ]}
                         >
                           <Text
@@ -780,7 +770,7 @@ export function ToolsSheet({
                           >
                             {btn.label}
                           </Text>
-                        </Pressable>
+                        </PressableRipple>
                       ))}
                     </View>
 
@@ -882,17 +872,33 @@ const styles = StyleSheet.create({
   },
   bulkBtn: {
     minHeight: 36,
-    borderRadius: 999,
-    borderWidth: 1,
+    borderRadius: RADIUS.pill,
+    overflow: "hidden",
     paddingHorizontal: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   bulkTextBtn: {
-    minHeight: 36,
     paddingHorizontal: 8,
+  },
+  skeletonList: {
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+  },
+  skeletonRow: {
+    height: 52,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+  },
+  skeletonBar: {
+    height: 14,
+    borderRadius: 7,
+  },
+  skeletonToggle: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
   },
   bulkBtnText: {
     fontSize: 13,

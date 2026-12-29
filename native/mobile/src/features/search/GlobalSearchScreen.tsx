@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   FlatList,
   Keyboard,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -12,7 +11,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ArrowBackIcon, CloseIcon } from "../../components/Icons";
+import { EmptyStateView } from "../../components/EmptyStateView";
+import {
+  ArrowBackIcon,
+  CloseIcon,
+  SearchIcon,
+  WarningIcon,
+} from "../../components/Icons";
+import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
 import { useLocale, useMessages } from "../../i18n";
 import {
   listAssistants,
@@ -23,6 +30,11 @@ import {
 import { formatRelativeTime } from "../../lib/relative-time";
 import { buildHighlightSpans } from "../../lib/search-highlight";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import {
+  cardSurface,
+  centeredColumnStyle,
+  TOP_BAR_MIN_HEIGHT,
+} from "../../theme/tokens";
 import { hubKeys } from "../hub/useHubData";
 
 type SearchRow =
@@ -163,6 +175,7 @@ export function GlobalSearchScreen({
     (searching && rows.length === 0) ||
     searchQuery.isError ||
     rows.length === 0;
+  const cardStyle = cardSurface(colors);
 
   return (
     <View
@@ -171,7 +184,6 @@ export function GlobalSearchScreen({
         {
           backgroundColor: colors.surface,
           paddingBottom: insets.bottom,
-          zIndex: 25,
         },
       ]}
     >
@@ -179,16 +191,18 @@ export function GlobalSearchScreen({
         style={[
           styles.searchBar,
           {
-            paddingTop: insets.top,
+            paddingTop: insets.top + 4,
+            paddingBottom: 4,
             paddingLeft: 6 + insets.left,
             paddingRight: 6 + insets.right,
-            height: 64 + insets.top,
-            backgroundColor: colors.surfaceContainer,
-            borderBottomColor: colors.outlineVariant,
+            minHeight: TOP_BAR_MIN_HEIGHT + insets.top,
+            backgroundColor: colors.surface,
+            borderBottomColor: colors.topBarBorder,
           },
         ]}
       >
-        <Pressable
+        <PressableRipple
+          borderless
           accessibilityRole="button"
           accessibilityLabel={t.common.back}
           onPress={() => {
@@ -198,7 +212,7 @@ export function GlobalSearchScreen({
           style={styles.iconHit}
         >
           <ArrowBackIcon size={22} color={colors.onSurface} />
-        </Pressable>
+        </PressableRipple>
         <TextInput
           autoFocus
           value={query}
@@ -209,7 +223,8 @@ export function GlobalSearchScreen({
           style={[styles.input, { color: colors.onSurface }]}
         />
         {query.length > 0 ? (
-          <Pressable
+          <PressableRipple
+            borderless
             accessibilityRole="button"
             accessibilityLabel={t.sheets.clearSearch}
             onPress={() => {
@@ -219,7 +234,7 @@ export function GlobalSearchScreen({
             style={styles.iconHit}
           >
             <CloseIcon size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
+          </PressableRipple>
         ) : null}
       </View>
 
@@ -228,49 +243,39 @@ export function GlobalSearchScreen({
           style={[
             styles.emptyBox,
             {
-              paddingLeft: 28 + insets.left,
-              paddingRight: 28 + insets.right,
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
             },
           ]}
         >
           {trimmed.length === 0 ? (
-            <Text style={[styles.hintText, { color: colors.onSurfaceVariant }]}>
-              {t.search.emptyHint}
-            </Text>
+            <EmptyStateView
+              icon={<SearchIcon size={26} color={colors.onSurfaceVariant} />}
+              title={t.search.emptyHint}
+            />
           ) : searching && rows.length === 0 ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : searchQuery.isError ? (
-            <Text style={[styles.hintText, { color: colors.error }]}>
-              {t.search.failed}
-            </Text>
+            <EmptyStateView
+              tone="error"
+              icon={<WarningIcon size={26} color={colors.onErrorContainer} />}
+              title={t.search.failed}
+            />
           ) : (
-            <>
-              <Text
-                style={[styles.hintText, { color: colors.onSurfaceVariant }]}
-              >
-                {t.search.noResults(trimmed)}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setQuery("");
-                  setDebounced("");
-                }}
-                style={({ pressed }) => [
-                  styles.clearResultsBtn,
-                  {
-                    borderColor: colors.outline,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.clearResultsText, { color: colors.onSurface }]}
-                >
-                  {t.sheets.clearSearch}
-                </Text>
-              </Pressable>
-            </>
+            <EmptyStateView
+              icon={<SearchIcon size={26} color={colors.onSurfaceVariant} />}
+              title={t.search.noResults(trimmed)}
+              action={
+                <PillButton
+                  label={t.sheets.clearSearch}
+                  variant="outlined"
+                  onPress={() => {
+                    setQuery("");
+                    setDebounced("");
+                  }}
+                />
+              }
+            />
           )}
         </View>
       ) : (
@@ -291,6 +296,7 @@ export function GlobalSearchScreen({
                 <Text
                   style={[
                     styles.groupHeader,
+                    centeredColumnStyle,
                     { color: colors.onSurfaceVariant },
                   ]}
                 >
@@ -301,18 +307,12 @@ export function GlobalSearchScreen({
             if (item.kind === "topic") {
               const asst = assistantById.get(item.hit.assistantId);
               return (
-                <Pressable
+                <PressableRipple
                   onPress={() => {
                     Keyboard.dismiss();
                     onSelectTopic(item.hit.assistantId, item.hit.id);
                   }}
-                  style={({ pressed }) => [
-                    styles.resultCard,
-                    {
-                      backgroundColor: colors.surfaceContainerLow,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
+                  style={[styles.resultCard, cardStyle, centeredColumnStyle]}
                 >
                   <View style={styles.resultTop}>
                     <Text
@@ -339,20 +339,14 @@ export function GlobalSearchScreen({
                     numberOfLines={1}
                     style={[styles.resultTitle, { color: colors.onSurface }]}
                   />
-                </Pressable>
+                </PressableRipple>
               );
             }
             const asst = assistantById.get(item.hit.assistantId);
             return (
-              <Pressable
+              <PressableRipple
                 onPress={() => handleSelectMessage(item.hit)}
-                style={({ pressed }) => [
-                  styles.resultCard,
-                  {
-                    backgroundColor: colors.surfaceContainerLow,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
+                style={[styles.resultCard, cardStyle, centeredColumnStyle]}
               >
                 <View style={styles.resultTop}>
                   <Text
@@ -389,7 +383,7 @@ export function GlobalSearchScreen({
                   numberOfLines={2}
                   style={[styles.resultSnippet, { color: colors.onSurface }]}
                 />
-              </Pressable>
+              </PressableRipple>
             );
           }}
         />
@@ -405,7 +399,7 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
   },
   iconHit: {
     width: 48,
@@ -423,37 +417,21 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 14,
-  },
-  hintText: {
-    fontSize: 15,
-    textAlign: "center",
-  },
-  clearResultsBtn: {
-    minHeight: 48,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  clearResultsText: {
-    fontSize: 14,
-    fontWeight: "600",
   },
   listContent: {
-    padding: 16,
+    paddingVertical: 14,
     gap: 10,
   },
   groupHeader: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
+    letterSpacing: 0.2,
     marginTop: 6,
     marginBottom: 2,
     paddingHorizontal: 4,
   },
   resultCard: {
-    borderRadius: 16,
+    overflow: "hidden",
     padding: 14,
     gap: 6,
   },

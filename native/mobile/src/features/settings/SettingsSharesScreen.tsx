@@ -1,9 +1,21 @@
+import {
+  Column,
+  HorizontalDivider,
+  Icon,
+  ListItem,
+  Text as ComposeText,
+} from "@expo/ui/jetpack-compose";
+import {
+  alpha,
+  clickable,
+  padding,
+  verticalScroll,
+} from "@expo/ui/jetpack-compose/modifiers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   FlatList,
   Linking,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -14,11 +26,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import PikaWebViewModule from "../../../modules/pika-webview";
 import {
+  COMPOSE_ICONS,
   CopyIcon,
-  ExternalLinkIcon,
+  LinkIcon,
+  MoreVertIcon,
   ShareIcon,
 } from "../../components/Icons";
 import { ListState } from "../../components/ListState";
+import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { intlLocale, useLocale, useMessages } from "../../i18n";
 import {
@@ -30,7 +46,9 @@ import {
 } from "../../lib/api";
 import { resolveApiErrorMessage } from "../../lib/api-error-messages";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle, RADIUS } from "../../theme/tokens";
 import { ConfirmDialog } from "../hub/HubSheets";
+import { BottomSheet } from "../sheets/sheet-layout";
 
 type SettingsSharesScreenProps = {
   origin: string;
@@ -38,41 +56,6 @@ type SettingsSharesScreenProps = {
   onBack: () => void;
   onInvalidateChat: (domains: MobileInvalidateDomain[]) => void;
 };
-
-function ActionChip({
-  label,
-  icon,
-  danger = false,
-  disabled = false,
-  onPress,
-}: {
-  label: string;
-  icon?: (props: { size: number; color: string }) => ReactNode;
-  danger?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = usePikaTheme();
-  const color = danger ? colors.error : colors.onSurface;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      hitSlop={{ top: 4, bottom: 4 }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.actionChip,
-        {
-          borderColor: danger ? colors.error : colors.outline,
-          opacity: disabled ? 0.5 : pressed ? 0.78 : 1,
-        },
-      ]}
-    >
-      {icon?.({ size: 15, color })}
-      <Text style={[styles.actionText, { color }]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 export function SettingsSharesScreen({
   origin,
@@ -87,6 +70,7 @@ export function SettingsSharesScreen({
   const t = useMessages();
   const ss = t.settings.sharesScreen;
 
+  const [menuTarget, setMenuTarget] = useState<ShareSummary | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ShareSummary | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -131,6 +115,8 @@ export function SettingsSharesScreen({
     },
   });
 
+  const cardStyle = cardSurface(colors);
+
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
       <ScreenTopBar title={t.settings.shares} onBack={onBack} />
@@ -163,6 +149,7 @@ export function SettingsSharesScreen({
             isError={sharesQuery.isError}
             errorText={ss.loadFailed}
             emptyText={ss.empty}
+            emptyIcon={<LinkIcon size={26} color={colors.onSurfaceVariant} />}
             onRetry={() => {
               void sharesQuery.refetch();
             }}
@@ -180,19 +167,33 @@ export function SettingsSharesScreen({
           const isPublic = item.visibility === "public";
 
           return (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
+            <View style={[styles.card, cardStyle, centeredColumnStyle]}>
               <View style={styles.headerRow}>
-                <Text
-                  numberOfLines={2}
-                  style={[styles.title, { color: colors.onSurface }]}
+                <View style={styles.headerText}>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.title, { color: colors.onSurface }]}
+                  >
+                    {item.title}
+                  </Text>
+                  <Text
+                    style={[styles.meta, { color: colors.onSurfaceVariant }]}
+                  >
+                    {ss.meta(item.messageCount, created, expiry)}
+                  </Text>
+                </View>
+                <PressableRipple
+                  borderless
+                  accessibilityRole="button"
+                  accessibilityLabel={ss.moreActions}
+                  onPress={() => setMenuTarget(item)}
+                  style={styles.moreBtn}
                 >
-                  {item.title}
-                </Text>
+                  <MoreVertIcon size={20} color={colors.onSurfaceVariant} />
+                </PressableRipple>
+              </View>
+
+              <View style={styles.footerRow}>
                 <View
                   style={[
                     styles.badge,
@@ -216,57 +217,121 @@ export function SettingsSharesScreen({
                     {isPublic ? ss.visibilityPublic : ss.visibilityInstance}
                   </Text>
                 </View>
-              </View>
-
-              <Text style={[styles.meta, { color: colors.onSurfaceVariant }]}>
-                {ss.meta(item.messageCount, created, expiry)}
-              </Text>
-
-              <View style={styles.actionsRow}>
-                <ActionChip
-                  label={ss.copyLink}
-                  icon={CopyIcon}
-                  onPress={() => {
-                    void PikaWebViewModule.copyTextToClipboard(url).then(() =>
-                      ToastAndroid.show(ss.linkCopied, ToastAndroid.SHORT),
-                    );
-                  }}
-                />
-                <ActionChip
-                  label={ss.share}
-                  icon={ShareIcon}
-                  onPress={() => {
-                    void PikaWebViewModule.shareLink(item.title, url);
-                  }}
-                />
-                <ActionChip
-                  label={t.common.open}
-                  icon={ExternalLinkIcon}
-                  onPress={() => {
-                    void Linking.openURL(url);
-                  }}
-                />
-                <ActionChip
-                  label={isPublic ? ss.makeInstance : ss.makePublic}
-                  disabled={visibilityMutation.isPending}
-                  onPress={() =>
-                    visibilityMutation.mutate({
-                      id: item.id,
-                      visibility: isPublic ? "instance" : "public",
-                    })
-                  }
-                />
-                <ActionChip
-                  label={ss.revoke}
-                  danger
-                  disabled={revokeMutation.isPending}
-                  onPress={() => setRevokeTarget(item)}
-                />
+                <View style={styles.primaryActions}>
+                  <PillButton
+                    label={ss.copyLink}
+                    variant="tonal"
+                    compact
+                    icon={CopyIcon}
+                    onPress={() => {
+                      void PikaWebViewModule.copyTextToClipboard(url).then(() =>
+                        ToastAndroid.show(ss.linkCopied, ToastAndroid.SHORT),
+                      );
+                    }}
+                  />
+                  <PillButton
+                    label={ss.share}
+                    variant="tonal"
+                    compact
+                    icon={ShareIcon}
+                    onPress={() => {
+                      void PikaWebViewModule.shareLink(item.title, url);
+                    }}
+                  />
+                </View>
               </View>
             </View>
           );
         }}
       />
+
+      {menuTarget ? (
+        <BottomSheet onDismiss={() => setMenuTarget(null)}>
+          <Column modifiers={[verticalScroll(), padding(0, 0, 0, 24)]}>
+            <ComposeText
+              modifiers={[padding(20, 4, 20, 8)]}
+              style={{ typography: "titleMedium" }}
+              maxLines={1}
+            >
+              {menuTarget.title}
+            </ComposeText>
+            <ListItem
+              colors={{ containerColor: colors.sheetBg }}
+              modifiers={[
+                clickable(() => {
+                  const url = `${origin}/s/${encodeURIComponent(menuTarget.id)}`;
+                  setMenuTarget(null);
+                  void Linking.openURL(url);
+                }),
+              ]}
+            >
+              <ListItem.LeadingContent>
+                <Icon source={COMPOSE_ICONS.globe} size={22} />
+              </ListItem.LeadingContent>
+              <ListItem.HeadlineContent>
+                <ComposeText>{t.common.open}</ComposeText>
+              </ListItem.HeadlineContent>
+            </ListItem>
+            <ListItem
+              colors={{ containerColor: colors.sheetBg }}
+              modifiers={
+                visibilityMutation.isPending
+                  ? [alpha(0.5)]
+                  : [
+                      clickable(() => {
+                        const target = menuTarget;
+                        setMenuTarget(null);
+                        visibilityMutation.mutate({
+                          id: target.id,
+                          visibility:
+                            target.visibility === "public"
+                              ? "instance"
+                              : "public",
+                        });
+                      }),
+                    ]
+              }
+            >
+              <ListItem.LeadingContent>
+                <Icon source={COMPOSE_ICONS.edit} size={22} />
+              </ListItem.LeadingContent>
+              <ListItem.HeadlineContent>
+                <ComposeText>
+                  {menuTarget.visibility === "public"
+                    ? ss.makeInstance
+                    : ss.makePublic}
+                </ComposeText>
+              </ListItem.HeadlineContent>
+            </ListItem>
+            <HorizontalDivider modifiers={[padding(16, 4, 16, 4)]} />
+            <ListItem
+              colors={{
+                containerColor: colors.sheetBg,
+                contentColor: colors.error,
+                leadingContentColor: colors.error,
+              }}
+              modifiers={
+                revokeMutation.isPending
+                  ? [alpha(0.5)]
+                  : [
+                      clickable(() => {
+                        const target = menuTarget;
+                        setMenuTarget(null);
+                        setRevokeTarget(target);
+                      }),
+                    ]
+              }
+            >
+              <ListItem.LeadingContent>
+                <Icon source={COMPOSE_ICONS.delete} size={22} />
+              </ListItem.LeadingContent>
+              <ListItem.HeadlineContent>
+                <ComposeText>{ss.revoke}</ComposeText>
+              </ListItem.HeadlineContent>
+            </ListItem>
+          </Column>
+        </BottomSheet>
+      ) : null}
 
       {revokeTarget ? (
         <ConfirmDialog
@@ -293,53 +358,58 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
-    borderRadius: 20,
-    padding: 16,
-    gap: 10,
+    paddingLeft: 16,
+    paddingRight: 8,
+    paddingTop: 12,
+    paddingBottom: 14,
+    gap: 12,
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 10,
+    gap: 4,
+  },
+  headerText: {
+    flex: 1,
+    gap: 4,
+    paddingTop: 2,
   },
   title: {
-    flex: 1,
     fontSize: 15,
     fontWeight: "600",
     lineHeight: 21,
-  },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    flexShrink: 0,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: "600",
   },
   meta: {
     fontSize: 12,
     lineHeight: 18,
   },
-  actionsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 2,
+  moreBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  actionChip: {
-    minHeight: 40,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
+  footerRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingRight: 8,
   },
-  actionText: {
-    fontSize: 13,
-    fontWeight: "500",
+  badge: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  badgeText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
+  primaryActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
 });

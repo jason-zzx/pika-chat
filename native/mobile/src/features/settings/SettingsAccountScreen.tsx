@@ -3,11 +3,9 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   ToastAndroid,
   View,
 } from "react-native";
@@ -15,7 +13,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
 
 import PikaWebViewModule from "../../../modules/pika-webview";
-import { CopyIcon, EyeIcon, EyeOffIcon } from "../../components/Icons";
+import { ErrorBanner } from "../../components/ErrorBanner";
+import { FormField } from "../../components/FormField";
+import { CopyIcon } from "../../components/Icons";
 import { PillButton } from "../../components/PillButton";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { useMessages } from "../../i18n";
@@ -32,6 +32,7 @@ import {
 } from "../../lib/api";
 import { resolveApiErrorMessage } from "../../lib/api-error-messages";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle, RADIUS } from "../../theme/tokens";
 import { ConfirmDialog } from "../hub/HubSheets";
 
 type SettingsAccountScreenProps = {
@@ -41,61 +42,6 @@ type SettingsAccountScreenProps = {
 };
 
 type TwoFactorAction = "regenerate" | "disable";
-
-function PasswordInput({
-  label,
-  value,
-  onChangeText,
-  editable = true,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (v: string) => void;
-  editable?: boolean;
-}) {
-  const { colors } = usePikaTheme();
-  const t = useMessages().settings.accountScreen;
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <View style={styles.fieldGroup}>
-      <Text style={[styles.fieldLabel, { color: colors.onSurfaceVariant }]}>
-        {label}
-      </Text>
-      <View
-        style={[
-          styles.passwordWrap,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.outline,
-          },
-        ]}
-      >
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          editable={editable}
-          secureTextEntry={!visible}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={[styles.passwordInput, { color: colors.onSurface }]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={visible ? t.hidePassword : t.showPassword}
-          onPress={() => setVisible((v) => !v)}
-          style={styles.eyeBtn}
-        >
-          {visible ? (
-            <EyeOffIcon size={19} color={colors.onSurfaceVariant} />
-          ) : (
-            <EyeIcon size={19} color={colors.onSurfaceVariant} />
-          )}
-        </Pressable>
-      </View>
-    </View>
-  );
-}
 
 export function SettingsAccountScreen({
   origin,
@@ -258,6 +204,7 @@ export function SettingsAccountScreen({
   }
 
   const manualSecret = totpUri && new URL(totpUri).searchParams.get("secret");
+  const cardStyle = cardSurface(colors);
 
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
@@ -275,397 +222,389 @@ export function SettingsAccountScreen({
             },
           ]}
         >
-          {/* Card 1: Change Password */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
-              {ac.passwordSection}
-            </Text>
-            <Text
-              style={[styles.cardDesc, { color: colors.onSurfaceVariant }]}
-            >
-              {ac.passwordHint}
-            </Text>
-
-            <PasswordInput
-              label={ac.currentPassword}
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
-              editable={!pwdPending}
-            />
-            <PasswordInput
-              label={ac.newPassword}
-              value={newPassword}
-              onChangeText={setNewPassword}
-              editable={!pwdPending}
-            />
-            <PasswordInput
-              label={ac.confirmPassword}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              editable={!pwdPending}
-            />
-
-            {pwdError ? (
-              <Text style={[styles.errorText, { color: colors.error }]}>
-                {pwdError}
-              </Text>
-            ) : null}
-            {pwdSuccess ? (
-              <Text style={[styles.noticeText, { color: colors.primary }]}>
-                {pwdSuccess}
-              </Text>
-            ) : null}
-
-            <PillButton
-              label={ac.updatePassword}
-              pending={pwdPending}
-              onPress={() => {
-                void handleChangePassword();
-              }}
-            />
-          </View>
-
-          {/* Card 2: Two-Factor Authentication */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <View style={styles.tfHeaderRow}>
+          <View style={[styles.inner, centeredColumnStyle]}>
+            {/* Card 1: Change Password */}
+            <View style={[styles.card, cardStyle]}>
               <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
-                {ac.twoFactorSection}
+                {ac.passwordSection}
               </Text>
-              {twoFactorView !== "loading" ? (
-                <View
-                  style={[
-                    styles.statusBadge,
-                    {
-                      backgroundColor:
-                        twoFactorView === "on"
-                          ? colors.primaryContainer
-                          : colors.surfaceContainerHigh,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusBadgeText,
-                      {
-                        color:
-                          twoFactorView === "on"
-                            ? colors.onPrimaryContainer
-                            : colors.onSurfaceVariant,
-                      },
-                    ]}
-                  >
-                    {twoFactorView === "on" ? ac.statusOn : ac.statusOff}
-                  </Text>
-                </View>
+              <Text
+                style={[styles.cardDesc, { color: colors.onSurfaceVariant }]}
+              >
+                {ac.passwordHint}
+              </Text>
+
+              <FormField
+                label={ac.currentPassword}
+                value={currentPassword}
+                onChangeText={setCurrentPassword}
+                editable={!pwdPending}
+                secureToggle
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <FormField
+                label={ac.newPassword}
+                value={newPassword}
+                onChangeText={setNewPassword}
+                editable={!pwdPending}
+                secureToggle
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <FormField
+                label={ac.confirmPassword}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                editable={!pwdPending}
+                secureToggle
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+
+              {pwdError ? <ErrorBanner text={pwdError} /> : null}
+              {pwdSuccess ? (
+                <Text style={[styles.noticeText, { color: colors.primary }]}>
+                  {pwdSuccess}
+                </Text>
               ) : null}
+
+              <PillButton
+                label={ac.updatePassword}
+                pending={pwdPending}
+                onPress={() => {
+                  void handleChangePassword();
+                }}
+              />
             </View>
-            <Text
-              style={[styles.cardDesc, { color: colors.onSurfaceVariant }]}
-            >
-              {ac.twoFactorDesc}
-            </Text>
 
-            {twoFactorView === "loading" ? (
-              sessionQuery.isError ? (
-                <PillButton
-                  label={t.common.retry}
-                  outlined
-                  onPress={() => {
-                    void sessionQuery.refetch();
-                  }}
-                />
-              ) : (
-                <ActivityIndicator size="small" color={colors.primary} />
-              )
-            ) : null}
-
-            {tfError ? (
-              <Text style={[styles.errorText, { color: colors.error }]}>
-                {tfError}
-              </Text>
-            ) : null}
-            {tfWarning ? (
-              <View
-                style={[
-                  styles.warningBox,
-                  { backgroundColor: colors.surfaceContainerHigh },
-                ]}
-              >
-                <Text style={[styles.errorText, { color: colors.error }]}>
-                  {tfWarning}
+            {/* Card 2: Two-Factor Authentication */}
+            <View style={[styles.card, cardStyle]}>
+              <View style={styles.tfHeaderRow}>
+                <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+                  {ac.twoFactorSection}
                 </Text>
-              </View>
-            ) : null}
-            {tfNotice ? (
-              <Text style={[styles.noticeText, { color: colors.primary }]}>
-                {tfNotice}
-              </Text>
-            ) : null}
-
-            {/* View: OFF */}
-            {twoFactorView === "off" ? (
-              <View style={styles.subStack}>
-                <PasswordInput
-                  label={ac.currentPassword}
-                  value={tfPassword}
-                  onChangeText={setTfPassword}
-                  editable={!tfPending}
-                />
-                <PillButton
-                  label={ac.enableAction}
-                  pending={tfPending}
-                  disabled={tfPending || !tfPassword}
-                  onPress={() => {
-                    void runTwoFactor(startEnrollment);
-                  }}
-                />
-              </View>
-            ) : null}
-
-            {/* View: ENROLLING */}
-            {twoFactorView === "enrolling" ? (
-              <View style={styles.subStack}>
-                <Text
-                  style={[styles.stepHeading, { color: colors.onSurface }]}
-                >
-                  {ac.scanStepTitle}
-                </Text>
-                <Text
-                  style={[styles.cardDesc, { color: colors.onSurfaceVariant }]}
-                >
-                  {ac.scanStepDesc}
-                </Text>
-
-                {qrSvg ? (
-                  <View style={styles.qrCard}>
-                    <SvgXml xml={qrSvg} width={180} height={180} />
-                  </View>
-                ) : null}
-
-                {manualSecret ? (
-                  <View style={styles.secretRow}>
-                    <Text
-                      selectable
-                      style={[
-                        styles.secretText,
-                        {
-                          color: colors.onSurface,
-                          backgroundColor: colors.surface,
-                          borderColor: colors.outlineVariant,
-                        },
-                      ]}
-                    >
-                      {manualSecret}
-                    </Text>
-                    <PillButton
-                      label={ac.copySecret}
-                      outlined
-                      icon={CopyIcon}
-                      onPress={() => {
-                        void PikaWebViewModule.copyTextToClipboard(
-                          manualSecret,
-                        ).then(() =>
-                          ToastAndroid.show(
-                            ac.secretCopied,
-                            ToastAndroid.SHORT,
-                          ),
-                        );
-                      }}
-                    />
-                  </View>
-                ) : null}
-
-                <Text
-                  style={[styles.stepHeading, { color: colors.onSurface }]}
-                >
-                  {ac.verifyStepTitle}
-                </Text>
-                <TextInput
-                  value={verifyCode}
-                  onChangeText={setVerifyCode}
-                  editable={!tfPending}
-                  keyboardType="number-pad"
-                  placeholder={ac.verifyCodePlaceholder}
-                  placeholderTextColor={colors.onSurfaceVariant}
-                  style={[
-                    styles.codeInput,
-                    {
-                      color: colors.onSurface,
-                      backgroundColor: colors.surface,
-                      borderColor: colors.outline,
-                    },
-                  ]}
-                />
-
-                <View style={styles.actionRow}>
-                  <PillButton
-                    label={ac.verifyAndEnable}
-                    pending={tfPending}
-                    disabled={
-                      tfPending || verifyCode.replace(/\s+/g, "").length < 6
-                    }
-                    style={styles.flex1}
-                    onPress={() => {
-                      void runTwoFactor(verifyEnrollment);
-                    }}
-                  />
-                  <PillButton
-                    label={t.common.cancel}
-                    outlined
-                    disabled={tfPending}
-                    onPress={closeEnrollment}
-                  />
-                </View>
-              </View>
-            ) : null}
-
-            {/* Backup Codes Display */}
-            {visibleCodes ? (
-              <View
-                style={[
-                  styles.codesCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.outlineVariant,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.stepHeading, { color: colors.onSurface }]}
-                >
-                  {ac.backupCodesTitle}
-                </Text>
-                <Text
-                  style={[styles.cardDesc, { color: colors.onSurfaceVariant }]}
-                >
-                  {ac.backupCodesDesc}
-                </Text>
-                <View style={styles.codesGrid}>
-                  {visibleCodes.map((code) => (
-                    <Text
-                      key={code}
-                      selectable
-                      style={[
-                        styles.codeChip,
-                        {
-                          color: colors.onSurface,
-                          backgroundColor: colors.surfaceContainerHigh,
-                        },
-                      ]}
-                    >
-                      {code}
-                    </Text>
-                  ))}
-                </View>
-                <View style={styles.actionRow}>
-                  <PillButton
-                    label={ac.copyAllCodes}
-                    outlined
-                    icon={CopyIcon}
-                    style={styles.flex1}
-                    onPress={() => {
-                      void PikaWebViewModule.copyTextToClipboard(
-                        visibleCodes.join("\n"),
-                      ).then(() =>
-                        ToastAndroid.show(ac.codesCopied, ToastAndroid.SHORT),
-                      );
-                    }}
-                  />
-                  <PillButton
-                    label={ac.savedCodesDone}
-                    style={styles.flex1}
-                    onPress={() => setVisibleCodes(null)}
-                  />
-                </View>
-              </View>
-            ) : null}
-
-            {/* View: ON */}
-            {twoFactorView === "on" ? (
-              <View style={styles.subStack}>
-                {activeAction === null ? (
-                  <View style={styles.actionRow}>
-                    <PillButton
-                      label={ac.regenerateAction}
-                      outlined
-                      style={styles.flex1}
-                      onPress={() => openAction("regenerate")}
-                    />
-                    <PillButton
-                      label={ac.disableAction}
-                      outlined
-                      color={colors.error}
-                      style={styles.flex1}
-                      onPress={() => openAction("disable")}
-                    />
-                  </View>
-                ) : (
+                {twoFactorView !== "loading" ? (
                   <View
                     style={[
-                      styles.confirmBox,
+                      styles.statusBadge,
                       {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.outlineVariant,
+                        backgroundColor:
+                          twoFactorView === "on"
+                            ? colors.primaryContainer
+                            : colors.surfaceContainerHigh,
                       },
                     ]}
                   >
                     <Text
-                      style={[styles.stepHeading, { color: colors.onSurface }]}
-                    >
-                      {activeAction === "regenerate"
-                        ? ac.regenerateConfirmTitle
-                        : ac.disableConfirmTitle}
-                    </Text>
-                    <Text
                       style={[
-                        styles.cardDesc,
-                        { color: colors.onSurfaceVariant },
+                        styles.statusBadgeText,
+                        {
+                          color:
+                            twoFactorView === "on"
+                              ? colors.onPrimaryContainer
+                              : colors.onSurfaceVariant,
+                        },
                       ]}
                     >
-                      {activeAction === "regenerate"
-                        ? ac.regenerateConfirmDesc
-                        : ac.disableConfirmDesc}
+                      {twoFactorView === "on" ? ac.statusOn : ac.statusOff}
                     </Text>
-                    <PasswordInput
-                      label={ac.currentPassword}
-                      value={tfPassword}
-                      onChangeText={setTfPassword}
-                      editable={!tfPending}
-                    />
-                    <View style={styles.actionRow}>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                style={[styles.cardDesc, { color: colors.onSurfaceVariant }]}
+              >
+                {ac.twoFactorDesc}
+              </Text>
+
+              {twoFactorView === "loading" ? (
+                sessionQuery.isError ? (
+                  <PillButton
+                    label={t.common.retry}
+                    variant="outlined"
+                    onPress={() => {
+                      void sessionQuery.refetch();
+                    }}
+                  />
+                ) : (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                )
+              ) : null}
+
+              {tfError ? <ErrorBanner text={tfError} /> : null}
+              {tfWarning ? <ErrorBanner text={tfWarning} /> : null}
+              {tfNotice ? (
+                <Text style={[styles.noticeText, { color: colors.primary }]}>
+                  {tfNotice}
+                </Text>
+              ) : null}
+
+              {/* View: OFF */}
+              {twoFactorView === "off" ? (
+                <View style={styles.subStack}>
+                  <FormField
+                    label={ac.currentPassword}
+                    value={tfPassword}
+                    onChangeText={setTfPassword}
+                    editable={!tfPending}
+                    secureToggle
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <PillButton
+                    label={ac.enableAction}
+                    pending={tfPending}
+                    disabled={tfPending || !tfPassword}
+                    onPress={() => {
+                      void runTwoFactor(startEnrollment);
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {/* View: ENROLLING */}
+              {twoFactorView === "enrolling" ? (
+                <View style={styles.subStack}>
+                  <Text
+                    style={[styles.stepHeading, { color: colors.onSurface }]}
+                  >
+                    {ac.scanStepTitle}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.cardDesc,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    {ac.scanStepDesc}
+                  </Text>
+
+                  {qrSvg ? (
+                    <View style={styles.qrCard}>
+                      <SvgXml xml={qrSvg} width={180} height={180} />
+                    </View>
+                  ) : null}
+
+                  {manualSecret ? (
+                    <View style={styles.secretRow}>
+                      <Text
+                        selectable
+                        style={[
+                          styles.secretText,
+                          {
+                            color: colors.onSurface,
+                            backgroundColor: colors.surface,
+                            borderColor: colors.cardBorder,
+                          },
+                        ]}
+                      >
+                        {manualSecret}
+                      </Text>
                       <PillButton
-                        label={t.common.cancel}
-                        outlined
-                        disabled={tfPending}
-                        onPress={() => openAction(null)}
-                      />
-                      <PillButton
-                        label={t.common.confirm}
-                        color={activeAction === "disable" ? colors.error : undefined}
-                        pending={tfPending}
-                        disabled={tfPending || !tfPassword}
-                        style={styles.flex1}
+                        label={ac.copySecret}
+                        variant="outlined"
+                        icon={CopyIcon}
                         onPress={() => {
-                          void runTwoFactor(
-                            activeAction === "regenerate" ? regenerateCodes : disable,
+                          void PikaWebViewModule.copyTextToClipboard(
+                            manualSecret,
+                          ).then(() =>
+                            ToastAndroid.show(
+                              ac.secretCopied,
+                              ToastAndroid.SHORT,
+                            ),
                           );
                         }}
                       />
                     </View>
+                  ) : null}
+
+                  <Text
+                    style={[styles.stepHeading, { color: colors.onSurface }]}
+                  >
+                    {ac.verifyStepTitle}
+                  </Text>
+                  <FormField
+                    value={verifyCode}
+                    onChangeText={setVerifyCode}
+                    editable={!tfPending}
+                    keyboardType="number-pad"
+                    placeholder={ac.verifyCodePlaceholder}
+                    style={styles.codeInput}
+                  />
+
+                  <View style={styles.actionRow}>
+                    <PillButton
+                      label={ac.verifyAndEnable}
+                      pending={tfPending}
+                      disabled={
+                        tfPending || verifyCode.replace(/\s+/g, "").length < 6
+                      }
+                      style={styles.flex1}
+                      onPress={() => {
+                        void runTwoFactor(verifyEnrollment);
+                      }}
+                    />
+                    <PillButton
+                      label={t.common.cancel}
+                      variant="outlined"
+                      disabled={tfPending}
+                      onPress={closeEnrollment}
+                    />
                   </View>
-                )}
-              </View>
-            ) : null}
+                </View>
+              ) : null}
+
+              {/* Backup Codes Display */}
+              {visibleCodes ? (
+                <View
+                  style={[
+                    styles.codesCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.stepHeading, { color: colors.onSurface }]}
+                  >
+                    {ac.backupCodesTitle}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.cardDesc,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    {ac.backupCodesDesc}
+                  </Text>
+                  <View style={styles.codesGrid}>
+                    {visibleCodes.map((code) => (
+                      <Text
+                        key={code}
+                        selectable
+                        style={[
+                          styles.codeChip,
+                          {
+                            color: colors.onSurface,
+                            backgroundColor: colors.surfaceContainerHigh,
+                          },
+                        ]}
+                      >
+                        {code}
+                      </Text>
+                    ))}
+                  </View>
+                  <View style={styles.actionRow}>
+                    <PillButton
+                      label={ac.copyAllCodes}
+                      variant="outlined"
+                      icon={CopyIcon}
+                      style={styles.flex1}
+                      onPress={() => {
+                        void PikaWebViewModule.copyTextToClipboard(
+                          visibleCodes.join("\n"),
+                        ).then(() =>
+                          ToastAndroid.show(ac.codesCopied, ToastAndroid.SHORT),
+                        );
+                      }}
+                    />
+                    <PillButton
+                      label={ac.savedCodesDone}
+                      style={styles.flex1}
+                      onPress={() => setVisibleCodes(null)}
+                    />
+                  </View>
+                </View>
+              ) : null}
+
+              {/* View: ON */}
+              {twoFactorView === "on" ? (
+                <View style={styles.subStack}>
+                  {activeAction === null ? (
+                    <View style={styles.actionRow}>
+                      <PillButton
+                        label={ac.regenerateAction}
+                        variant="outlined"
+                        style={styles.flex1}
+                        onPress={() => openAction("regenerate")}
+                      />
+                      <PillButton
+                        label={ac.disableAction}
+                        variant="outlined"
+                        color={colors.error}
+                        style={styles.flex1}
+                        onPress={() => openAction("disable")}
+                      />
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.confirmBox,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.cardBorder,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.stepHeading, { color: colors.onSurface }]}
+                      >
+                        {activeAction === "regenerate"
+                          ? ac.regenerateConfirmTitle
+                          : ac.disableConfirmTitle}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.cardDesc,
+                          { color: colors.onSurfaceVariant },
+                        ]}
+                      >
+                        {activeAction === "regenerate"
+                          ? ac.regenerateConfirmDesc
+                          : ac.disableConfirmDesc}
+                      </Text>
+                      <FormField
+                        label={ac.currentPassword}
+                        value={tfPassword}
+                        onChangeText={setTfPassword}
+                        editable={!tfPending}
+                        secureToggle
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                      <View style={styles.actionRow}>
+                        <PillButton
+                          label={t.common.cancel}
+                          variant="outlined"
+                          disabled={tfPending}
+                          onPress={() => openAction(null)}
+                        />
+                        <PillButton
+                          label={t.common.confirm}
+                          color={
+                            activeAction === "disable"
+                              ? colors.error
+                              : undefined
+                          }
+                          pending={tfPending}
+                          disabled={tfPending || !tfPassword}
+                          style={styles.flex1}
+                          onPress={() => {
+                            void runTwoFactor(
+                              activeAction === "regenerate"
+                                ? regenerateCodes
+                                : disable,
+                            );
+                          }}
+                        />
+                      </View>
+                    </View>
+                  )}
+                </View>
+              ) : null}
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -679,6 +618,7 @@ export function SettingsAccountScreen({
           onCancel={() => setConfirmLeaveCodes(false)}
           onConfirm={() => {
             backGuardRef.current = null;
+            setConfirmLeaveCodes(false);
             onBack();
           }}
         />
@@ -693,10 +633,11 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 12,
+  },
+  inner: {
     gap: 16,
   },
   card: {
-    borderRadius: 20,
     padding: 16,
     gap: 12,
   },
@@ -715,7 +656,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   statusBadge: {
-    borderRadius: 999,
+    borderRadius: RADIUS.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
@@ -723,44 +664,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
-  fieldGroup: {
-    gap: 6,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  passwordWrap: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingLeft: 14,
-  },
-  passwordInput: {
-    flex: 1,
-    fontSize: 15,
-    paddingVertical: 10,
-  },
-  eyeBtn: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  errorText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   noticeText: {
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "500",
-  },
-  warningBox: {
-    borderRadius: 12,
-    padding: 10,
   },
   subStack: {
     gap: 12,
@@ -784,24 +691,20 @@ const styles = StyleSheet.create({
   secretText: {
     flex: 1,
     borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontFamily: "monospace",
     fontSize: 13,
   },
   codeInput: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
     fontSize: 18,
     letterSpacing: 4,
     fontVariant: ["tabular-nums"],
   },
   codesCard: {
     borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     padding: 14,
     gap: 10,
   },
@@ -822,7 +725,7 @@ const styles = StyleSheet.create({
   },
   confirmBox: {
     borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     padding: 14,
     gap: 10,
   },

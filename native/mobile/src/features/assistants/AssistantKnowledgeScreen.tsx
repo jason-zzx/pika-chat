@@ -2,9 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { File, UploadType } from "expo-file-system";
 import { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -14,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import PikaWebViewModule from "../../../modules/pika-webview";
+import { ErrorBanner } from "../../components/ErrorBanner";
 import {
   DeleteIcon,
   ExternalLinkIcon,
@@ -21,6 +20,8 @@ import {
   WarningIcon,
 } from "../../components/Icons";
 import { ListState } from "../../components/ListState";
+import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { StatusBanner } from "../../components/StatusBanner";
 import { intlLocale, useLocale, useMessages } from "../../i18n";
@@ -38,6 +39,7 @@ import {
   type KnowledgeUploadPhase,
 } from "../../lib/knowledge-upload";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle } from "../../theme/tokens";
 import { ConfirmDialog } from "../hub/HubSheets";
 
 type AssistantKnowledgeScreenProps = {
@@ -171,6 +173,7 @@ export function AssistantKnowledgeScreen({
         : uploadPhase.progress !== null
           ? kn.uploadingProgress(uploadPhase.progress)
           : kn.uploading;
+  const cardStyle = cardSurface(colors);
 
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
@@ -179,26 +182,15 @@ export function AssistantKnowledgeScreen({
         subtitle={`${assistant.icon} ${assistant.name}`}
         onBack={onBack}
         right={
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+          <PillButton
+            label={kn.upload}
+            compact
+            icon={UploadIcon}
             disabled={uploadPhase !== null}
             onPress={() => {
               void handleUpload();
             }}
-            style={({ pressed }) => [
-              styles.uploadBtn,
-              {
-                backgroundColor: colors.primary,
-                opacity: uploadPhase !== null ? 0.55 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <UploadIcon size={16} color={colors.onPrimary} />
-            <Text style={[styles.uploadBtnText, { color: colors.onPrimary }]}>
-              {kn.upload}
-            </Text>
-          </Pressable>
+          />
         }
       />
 
@@ -206,18 +198,13 @@ export function AssistantKnowledgeScreen({
 
       {uploadError ? (
         <View
-          style={[
-            styles.errorBanner,
-            {
-              backgroundColor: colors.surfaceContainerHigh,
-              marginLeft: 16 + insets.left,
-              marginRight: 16 + insets.right,
-            },
-          ]}
+          style={{
+            paddingTop: 10,
+            paddingLeft: 16 + insets.left,
+            paddingRight: 16 + insets.right,
+          }}
         >
-          <Text style={[styles.errorText, { color: colors.error }]}>
-            {uploadError}
-          </Text>
+          <ErrorBanner text={uploadError} style={centeredColumnStyle} />
         </View>
       ) : null}
 
@@ -264,17 +251,10 @@ export function AssistantKnowledgeScreen({
                 : null;
 
           return (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
+            <View style={[styles.card, cardStyle, centeredColumnStyle]}>
               <View style={styles.docHeader}>
                 <View style={styles.docInfo}>
-                  <Text
-                    style={[styles.docName, { color: colors.onSurface }]}
-                  >
+                  <Text style={[styles.docName, { color: colors.onSurface }]}>
                     {item.filename}
                   </Text>
                   <Text
@@ -283,7 +263,8 @@ export function AssistantKnowledgeScreen({
                     {`${formatBytes(item.sizeBytes)} · ${new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}`}
                   </Text>
                 </View>
-                <Pressable
+                <PressableRipple
+                  borderless
                   accessibilityRole="button"
                   accessibilityLabel={kn.viewOriginal}
                   onPress={() => {
@@ -292,39 +273,39 @@ export function AssistantKnowledgeScreen({
                       originalUrl,
                     );
                   }}
-                  style={({ pressed }) => [
-                    styles.iconBtn,
-                    pressed && { opacity: 0.72 },
-                  ]}
+                  style={styles.iconBtn}
                 >
                   <ExternalLinkIcon
                     size={19}
                     color={colors.onSurfaceVariant}
                   />
-                </Pressable>
-                <Pressable
+                </PressableRipple>
+                <PressableRipple
+                  borderless
                   accessibilityRole="button"
                   accessibilityLabel={t.common.delete}
                   disabled={deleteMutation.isPending}
                   onPress={() => setDeletingDoc(item)}
-                  style={({ pressed }) => [
-                    styles.iconBtn,
-                    pressed && { opacity: 0.72 },
-                  ]}
+                  style={styles.iconBtn}
                 >
                   <DeleteIcon size={19} color={colors.error} />
-                </Pressable>
+                </PressableRipple>
               </View>
 
               {coverageText ? (
                 <View
                   style={[
                     styles.coverageRow,
-                    { backgroundColor: colors.surfaceContainerHigh },
+                    { backgroundColor: colors.errorContainer },
                   ]}
                 >
-                  <WarningIcon size={16} color={colors.error} />
-                  <Text style={[styles.coverageText, { color: colors.error }]}>
+                  <WarningIcon size={16} color={colors.onErrorContainer} />
+                  <Text
+                    style={[
+                      styles.coverageText,
+                      { color: colors.onErrorContainer },
+                    ]}
+                  >
                     {coverageText}
                   </Text>
                 </View>
@@ -356,6 +337,7 @@ export function AssistantKnowledgeScreen({
           onCancel={() => setConfirmCancelUpload(false)}
           onConfirm={() => {
             backGuardRef.current = null;
+            setConfirmCancelUpload(false);
             onBack();
           }}
         />
@@ -368,33 +350,11 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  uploadBtn: {
-    minHeight: 40,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  uploadBtnText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  errorBanner: {
-    marginTop: 10,
-    borderRadius: 14,
-    padding: 12,
-  },
-  errorText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   listContent: {
     paddingTop: 12,
     gap: 10,
   },
   card: {
-    borderRadius: 20,
     paddingLeft: 16,
     paddingRight: 6,
     paddingVertical: 12,

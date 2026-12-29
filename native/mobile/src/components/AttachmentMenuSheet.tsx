@@ -12,6 +12,7 @@ import type {
 } from "../../modules/pika-webview";
 import { BottomSheet } from "../features/sheets/sheet-layout";
 import { useMessages } from "../i18n";
+import { usePikaTheme } from "../theme/PikaThemeProvider";
 
 const MODE_ICONS: Record<AttachmentMode, ImageSourcePropType> = {
   camera: require("../../assets/icons/camera.xml"),
@@ -30,6 +31,7 @@ export function AttachmentMenuSheet({
   onSelect,
   onCancel,
 }: AttachmentMenuSheetProps) {
+  const { colors } = usePikaTheme();
   const t = useMessages().attachment;
   if (!request) return null;
 
@@ -45,6 +47,7 @@ export function AttachmentMenuSheet({
         {request.modes.map((mode) => (
           <ListItem
             key={mode}
+            colors={{ containerColor: colors.sheetBg }}
             modifiers={[clickable(() => onSelect(request.requestId, mode))]}
           >
             <ListItem.LeadingContent>

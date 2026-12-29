@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Linking,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +16,7 @@ import {
   PikaLogoMark,
 } from "../../components/Icons";
 import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { useMessages } from "../../i18n";
 import { checkServerHealth, CONNECT_TIMEOUT_MS } from "../../lib/api";
@@ -28,6 +28,7 @@ import {
   GITHUB_REPO_URL,
 } from "../../lib/updates";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle } from "../../theme/tokens";
 
 type SettingsAboutScreenProps = {
   origin: string;
@@ -75,6 +76,7 @@ export function SettingsAboutScreen({
     { label: ab.releasesLink, url: GITHUB_RELEASES_URL },
     { label: ab.issuesLink, url: GITHUB_ISSUES_URL },
   ];
+  const cardStyle = cardSurface(colors);
 
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
@@ -90,200 +92,193 @@ export function SettingsAboutScreen({
           },
         ]}
       >
-        {/* Brand Header */}
-        <View style={styles.brandBlock}>
-          <PikaLogoMark size={64} />
-          <Text style={[styles.brandName, { color: colors.onSurface }]}>
-            Pika Chat
-          </Text>
-          <Text
-            style={[styles.brandTagline, { color: colors.onSurfaceVariant }]}
-          >
-            {ab.tagline}
-          </Text>
-        </View>
-
-        {/* Version Info */}
-        <View style={styles.section}>
-          <Text
-            style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-          >
-            {ab.versionSection}
-          </Text>
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <View style={styles.kvRow}>
-              <Text style={[styles.rowLabel, { color: colors.onSurface }]}>
-                {ab.clientVersion}
-              </Text>
-              <Text
-                style={[styles.versionValue, { color: colors.onSurfaceVariant }]}
-              >
-                {`v${appVersion}`}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.divider,
-                { backgroundColor: colors.outlineVariant },
-              ]}
-            />
-            <View style={styles.kvRow}>
-              <Text style={[styles.rowLabel, { color: colors.onSurface }]}>
-                {ab.serverVersion}
-              </Text>
-              <Text
-                style={[styles.versionValue, { color: colors.onSurfaceVariant }]}
-              >
-                {serverVersionLabel}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.divider,
-                { backgroundColor: colors.outlineVariant },
-              ]}
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                void handleCopyVersion();
-              }}
-              style={({ pressed }) => [
-                styles.actionRowBtn,
-                pressed && { opacity: 0.78 },
-              ]}
+        <View style={[styles.inner, centeredColumnStyle]}>
+          {/* Brand Header */}
+          <View style={styles.brandBlock}>
+            <PikaLogoMark size={64} />
+            <Text style={[styles.brandName, { color: colors.onSurface }]}>
+              Pika Chat
+            </Text>
+            <Text
+              style={[styles.brandTagline, { color: colors.onSurfaceVariant }]}
             >
-              <CopyIcon size={18} color={colors.primary} />
-              <Text style={[styles.actionLink, { color: colors.primary }]}>
-                {ab.copyVersion}
-              </Text>
-            </Pressable>
+              {ab.tagline}
+            </Text>
           </View>
-        </View>
 
-        {/* Manual Update Check */}
-        <View style={styles.section}>
-          <Text
-            style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-          >
-            {ab.updateSection}
-          </Text>
-          <View
-            style={[
-              styles.card,
-              styles.updateCard,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <PillButton
-              label={updateCheck.isPending ? ab.checkingUpdates : ab.checkUpdates}
-              pending={updateCheck.isPending}
-              onPress={() => updateCheck.mutate()}
-            />
-
-            {newerRelease === null ? (
-              <Text
-                style={[styles.statusText, { color: colors.onSurfaceVariant }]}
-              >
-                {ab.upToDate(appVersion)}
-              </Text>
-            ) : newerRelease ? (
-              <View style={styles.updateResultBox}>
-                <Text style={[styles.statusText, { color: colors.primary }]}>
-                  {ab.updateAvailable(newerRelease.version)}
+          {/* Version Info */}
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+            >
+              {ab.versionSection}
+            </Text>
+            <View style={[styles.card, cardStyle]}>
+              <View style={styles.kvRow}>
+                <Text style={[styles.rowLabel, { color: colors.onSurface }]}>
+                  {ab.clientVersion}
                 </Text>
-                <PillButton
-                  label={ab.downloadUpdate}
-                  outlined
-                  color={colors.primary}
-                  icon={ExternalLinkIcon}
-                  onPress={() => {
-                    void Linking.openURL(newerRelease.url);
-                  }}
-                />
-              </View>
-            ) : updateCheck.isError ? (
-              <View style={styles.updateResultBox}>
-                <Text style={[styles.statusText, { color: colors.error }]}>
-                  {ab.updateCheckFailed}
-                </Text>
-                <PillButton
-                  label={ab.openReleases}
-                  outlined
-                  icon={ExternalLinkIcon}
-                  onPress={() => {
-                    void Linking.openURL(GITHUB_RELEASES_URL);
-                  }}
-                />
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Project Links */}
-        <View style={styles.section}>
-          <Text
-            style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-          >
-            {ab.linksSection}
-          </Text>
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            {links.map((link, idx) => (
-              <View key={link.url}>
-                {idx > 0 ? (
-                  <View
-                    style={[
-                      styles.divider,
-                      { backgroundColor: colors.outlineVariant },
-                    ]}
-                  />
-                ) : null}
-                <Pressable
-                  accessibilityRole="link"
-                  onPress={() => {
-                    void Linking.openURL(link.url);
-                  }}
-                  style={({ pressed }) => [
-                    styles.kvRow,
-                    pressed && { opacity: 0.78 },
+                <Text
+                  style={[
+                    styles.versionValue,
+                    { color: colors.onSurfaceVariant },
                   ]}
                 >
-                  <Text style={[styles.rowLabel, { color: colors.onSurface }]}>
-                    {link.label}
-                  </Text>
-                  <ExternalLinkIcon
-                    size={18}
-                    color={colors.onSurfaceVariant}
-                  />
-                </Pressable>
+                  {`v${appVersion}`}
+                </Text>
               </View>
-            ))}
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: colors.outlineVariant },
+                ]}
+              />
+              <View style={styles.kvRow}>
+                <Text style={[styles.rowLabel, { color: colors.onSurface }]}>
+                  {ab.serverVersion}
+                </Text>
+                <Text
+                  style={[
+                    styles.versionValue,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  {serverVersionLabel}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.divider,
+                  { backgroundColor: colors.outlineVariant },
+                ]}
+              />
+              <PressableRipple
+                accessibilityRole="button"
+                onPress={() => {
+                  void handleCopyVersion();
+                }}
+                style={styles.actionRowBtn}
+              >
+                <CopyIcon size={18} color={colors.primary} />
+                <Text style={[styles.actionLink, { color: colors.primary }]}>
+                  {ab.copyVersion}
+                </Text>
+              </PressableRipple>
+            </View>
           </View>
-        </View>
 
-        <Pressable
-          accessibilityRole="link"
-          onPress={() => {
-            void Linking.openURL(GITHUB_LICENSE_URL);
-          }}
-          style={styles.footerBtn}
-        >
-          <Text
-            style={[styles.footerText, { color: colors.onSurfaceVariant }]}
+          {/* Manual Update Check */}
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+            >
+              {ab.updateSection}
+            </Text>
+            <View style={[styles.card, styles.updateCard, cardStyle]}>
+              <PillButton
+                label={
+                  updateCheck.isPending ? ab.checkingUpdates : ab.checkUpdates
+                }
+                pending={updateCheck.isPending}
+                onPress={() => updateCheck.mutate()}
+              />
+
+              {newerRelease === null ? (
+                <Text
+                  style={[
+                    styles.statusText,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  {ab.upToDate(appVersion)}
+                </Text>
+              ) : newerRelease ? (
+                <View style={styles.updateResultBox}>
+                  <Text style={[styles.statusText, { color: colors.primary }]}>
+                    {ab.updateAvailable(newerRelease.version)}
+                  </Text>
+                  <PillButton
+                    label={ab.downloadUpdate}
+                    variant="outlined"
+                    color={colors.primary}
+                    icon={ExternalLinkIcon}
+                    onPress={() => {
+                      void Linking.openURL(newerRelease.url);
+                    }}
+                  />
+                </View>
+              ) : updateCheck.isError ? (
+                <View style={styles.updateResultBox}>
+                  <Text style={[styles.statusText, { color: colors.error }]}>
+                    {ab.updateCheckFailed}
+                  </Text>
+                  <PillButton
+                    label={ab.openReleases}
+                    variant="outlined"
+                    icon={ExternalLinkIcon}
+                    onPress={() => {
+                      void Linking.openURL(GITHUB_RELEASES_URL);
+                    }}
+                  />
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Project Links */}
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+            >
+              {ab.linksSection}
+            </Text>
+            <View style={[styles.card, cardStyle]}>
+              {links.map((link, idx) => (
+                <View key={link.url}>
+                  {idx > 0 ? (
+                    <View
+                      style={[
+                        styles.divider,
+                        { backgroundColor: colors.outlineVariant },
+                      ]}
+                    />
+                  ) : null}
+                  <PressableRipple
+                    accessibilityRole="link"
+                    onPress={() => {
+                      void Linking.openURL(link.url);
+                    }}
+                    style={styles.kvRow}
+                  >
+                    <Text
+                      style={[styles.rowLabel, { color: colors.onSurface }]}
+                    >
+                      {link.label}
+                    </Text>
+                    <ExternalLinkIcon
+                      size={18}
+                      color={colors.onSurfaceVariant}
+                    />
+                  </PressableRipple>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          <PressableRipple
+            accessibilityRole="link"
+            onPress={() => {
+              void Linking.openURL(GITHUB_LICENSE_URL);
+            }}
+            style={styles.footerBtn}
           >
-            {ab.licenseFooter}
-          </Text>
-        </Pressable>
+            <Text
+              style={[styles.footerText, { color: colors.onSurfaceVariant }]}
+            >
+              {ab.licenseFooter}
+            </Text>
+          </PressableRipple>
+        </View>
       </ScrollView>
     </View>
   );
@@ -295,6 +290,8 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 20,
+  },
+  inner: {
     gap: 20,
   },
   brandBlock: {
@@ -314,12 +311,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sectionTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
-    paddingHorizontal: 8,
+    letterSpacing: 0.2,
+    paddingHorizontal: 6,
   },
   card: {
-    borderRadius: 20,
     overflow: "hidden",
   },
   updateCard: {

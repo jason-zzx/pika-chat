@@ -14,23 +14,17 @@ import {
   verticalScroll,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useEffect, useState } from "react";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
 
+import { FormField } from "../../components/FormField";
 import { COMPOSE_ICONS } from "../../components/Icons";
+import { ModalDialog } from "../../components/ModalDialog";
 import { useMessages } from "../../i18n";
 import type {
   AssistantSummary,
   SessionUser,
   TopicSummary,
 } from "../../lib/api";
-import type { ServerEntry, ThemeMode } from "../../lib/storage";
+import type { ServerEntry } from "../../lib/storage";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 import { BottomSheet } from "../sheets/sheet-layout";
 
@@ -62,6 +56,7 @@ export function TopicActionSheet({
           {topic.title}
         </ComposeText>
         <ListItem
+          colors={{ containerColor: colors.sheetBg }}
           modifiers={[
             clickable(() => {
               onClose();
@@ -86,6 +81,7 @@ export function TopicActionSheet({
           </ListItem.HeadlineContent>
         </ListItem>
         <ListItem
+          colors={{ containerColor: colors.sheetBg }}
           modifiers={[
             clickable(() => {
               onClose();
@@ -102,6 +98,7 @@ export function TopicActionSheet({
         </ListItem>
         <ListItem
           colors={{
+            containerColor: colors.sheetBg,
             contentColor: colors.error,
             leadingContentColor: colors.error,
           }}
@@ -133,7 +130,6 @@ export function RenameTopicDialog({
   onClose: () => void;
   onSubmit: (topic: TopicSummary, title: string) => void;
 }) {
-  const { colors } = usePikaTheme();
   const t = useMessages();
   const [title, setTitle] = useState(topic?.title ?? "");
 
@@ -144,64 +140,29 @@ export function RenameTopicDialog({
   if (!topic) return null;
   const trimmed = title.trim();
 
+  function handleSave() {
+    if (!topic || !trimmed) return;
+    onSubmit(topic, trimmed);
+    onClose();
+  }
+
   return (
-    <Modal transparent visible animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.dialogBackdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.dialogCard,
-            { backgroundColor: colors.surfaceContainerHigh },
-          ]}
-          onPress={(e) => e.stopPropagation()}
-        >
-          <Text style={[styles.dialogTitle, { color: colors.onSurface }]}>
-            {t.hub.renameTitle}
-          </Text>
-          <TextInput
-            autoFocus
-            value={title}
-            onChangeText={setTitle}
-            placeholder={t.hub.renamePlaceholder}
-            placeholderTextColor={colors.onSurfaceVariant}
-            returnKeyType="done"
-            onSubmitEditing={() => {
-              if (trimmed) {
-                onSubmit(topic, trimmed);
-                onClose();
-              }
-            }}
-            style={[
-              styles.dialogInput,
-              {
-                color: colors.onSurface,
-                backgroundColor: colors.surface,
-                borderColor: colors.outline,
-              },
-            ]}
-          />
-          <View style={styles.dialogActions}>
-            <Pressable onPress={onClose} style={styles.dialogBtn}>
-              <Text style={[styles.dialogBtnText, { color: colors.primary }]}>
-                {t.common.cancel}
-              </Text>
-            </Pressable>
-            <Pressable
-              disabled={!trimmed}
-              onPress={() => {
-                if (!trimmed) return;
-                onSubmit(topic, trimmed);
-                onClose();
-              }}
-              style={[styles.dialogBtn, !trimmed && { opacity: 0.45 }]}
-            >
-              <Text style={[styles.dialogBtnText, { color: colors.primary }]}>
-                {t.common.save}
-              </Text>
-            </Pressable>
-          </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <ModalDialog
+      title={t.hub.renameTitle}
+      confirmDisabled={!trimmed}
+      dismissOnBackdrop
+      onCancel={onClose}
+      onConfirm={handleSave}
+    >
+      <FormField
+        autoFocus
+        value={title}
+        onChangeText={setTitle}
+        placeholder={t.hub.renamePlaceholder}
+        returnKeyType="done"
+        onSubmitEditing={handleSave}
+      />
+    </ModalDialog>
   );
 }
 
@@ -223,6 +184,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const theme = usePikaTheme();
+  const { colors } = theme;
   const t = useMessages();
   return (
     <Host
@@ -230,9 +192,18 @@ export function ConfirmDialog({
       colorScheme={theme.resolvedScheme}
       colorOverrides={theme.colorOverrides}
     >
-      <AlertDialog onDismissRequest={onCancel}>
+      <AlertDialog
+        colors={{
+          containerColor: colors.sheetBg,
+          titleContentColor: colors.onSurface,
+          textContentColor: colors.onSurfaceVariant,
+        }}
+        onDismissRequest={onCancel}
+      >
         <AlertDialog.Title>
-          <ComposeText>{title}</ComposeText>
+          <ComposeText style={{ fontSize: 20, fontWeight: "600" }}>
+            {title}
+          </ComposeText>
         </AlertDialog.Title>
         <AlertDialog.Text>
           <ComposeText>{message}</ComposeText>
@@ -296,6 +267,7 @@ export function AssistantActionSheet({
         {screens.map((screen) => (
           <ListItem
             key={screen.label}
+            colors={{ containerColor: colors.sheetBg }}
             modifiers={[
               clickable(() => {
                 onClose();
@@ -315,11 +287,12 @@ export function AssistantActionSheet({
           colors={
             importing
               ? {
+                  containerColor: colors.sheetBg,
                   contentColor: colors.outline,
                   leadingContentColor: colors.outline,
                   supportingContentColor: colors.outline,
                 }
-              : undefined
+              : { containerColor: colors.sheetBg }
           }
           modifiers={
             importing
@@ -348,8 +321,9 @@ export function AssistantActionSheet({
         <ListItem
           colors={
             isLastAssistant
-              ? undefined
+              ? { containerColor: colors.sheetBg }
               : {
+                  containerColor: colors.sheetBg,
                   contentColor: colors.error,
                   leadingContentColor: colors.error,
                 }
@@ -421,6 +395,7 @@ export function AccountSheet({
         </ComposeText>
         <HorizontalDivider modifiers={[padding(16, 4, 16, 4)]} />
         <ListItem
+          colors={{ containerColor: colors.sheetBg }}
           modifiers={[
             clickable(() => {
               onClose();
@@ -437,6 +412,7 @@ export function AccountSheet({
         </ListItem>
         <ListItem
           colors={{
+            containerColor: colors.sheetBg,
             contentColor: colors.error,
             leadingContentColor: colors.error,
           }}
@@ -458,125 +434,3 @@ export function AccountSheet({
     </BottomSheet>
   );
 }
-
-export function QuickThemeSheet({
-  open,
-  currentMode,
-  onClose,
-  onSelectMode,
-}: {
-  open: boolean;
-  currentMode: ThemeMode;
-  onClose: () => void;
-  onSelectMode: (mode: ThemeMode) => void;
-}) {
-  const { colors } = usePikaTheme();
-  const t = useMessages();
-  if (!open) return null;
-
-  const options = [
-    {
-      mode: "light" as const,
-      label: t.hub.themeLight,
-      icon: COMPOSE_ICONS.lightMode,
-    },
-    {
-      mode: "dark" as const,
-      label: t.hub.themeDark,
-      icon: COMPOSE_ICONS.darkMode,
-    },
-    {
-      mode: "system" as const,
-      label: t.hub.themeSystem,
-      icon: COMPOSE_ICONS.contrast,
-    },
-  ];
-
-  return (
-    <BottomSheet onDismiss={onClose}>
-      <Column modifiers={[verticalScroll(), padding(0, 0, 0, 24)]}>
-        <ComposeText
-          modifiers={[padding(20, 4, 20, 8)]}
-          style={{ typography: "titleMedium" }}
-        >
-          {t.hub.themeTitle}
-        </ComposeText>
-        {options.map((opt) => {
-          const active = currentMode === opt.mode;
-          return (
-            <ListItem
-              key={opt.mode}
-              colors={
-                active
-                  ? {
-                      containerColor: colors.primaryContainer,
-                      contentColor: colors.onPrimaryContainer,
-                      leadingContentColor: colors.onPrimaryContainer,
-                      trailingContentColor: colors.onPrimaryContainer,
-                    }
-                  : undefined
-              }
-              modifiers={[
-                clickable(() => {
-                  onClose();
-                  onSelectMode(opt.mode);
-                }),
-              ]}
-            >
-              <ListItem.LeadingContent>
-                <Icon source={opt.icon} size={22} />
-              </ListItem.LeadingContent>
-              <ListItem.HeadlineContent>
-                <ComposeText>{opt.label}</ComposeText>
-              </ListItem.HeadlineContent>
-              {active ? (
-                <ListItem.TrailingContent>
-                  <Icon source={COMPOSE_ICONS.check} size={20} />
-                </ListItem.TrailingContent>
-              ) : null}
-            </ListItem>
-          );
-        })}
-      </Column>
-    </BottomSheet>
-  );
-}
-
-const styles = StyleSheet.create({
-  dialogBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  dialogCard: {
-    borderRadius: 24,
-    padding: 20,
-    gap: 16,
-  },
-  dialogTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  dialogInput: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: 16,
-  },
-  dialogActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
-  dialogBtn: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-  },
-  dialogBtnText: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-});

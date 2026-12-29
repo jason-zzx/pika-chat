@@ -2,7 +2,6 @@ import { Host, ModalBottomSheet } from "@expo/ui/jetpack-compose";
 import { padding } from "@expo/ui/jetpack-compose/modifiers";
 import type { ReactNode } from "react";
 import {
-  Pressable,
   StyleSheet,
   TextInput,
   useWindowDimensions,
@@ -11,6 +10,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CloseIcon, SearchIcon } from "../../components/Icons";
+import { PressableRipple } from "../../components/PressableRipple";
 import { useMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
 
@@ -61,6 +61,8 @@ export function BottomSheet({
     >
       <ModalBottomSheet
         skipPartiallyExpanded
+        containerColor={theme.colors.sheetBg}
+        contentColor={theme.colors.onSurface}
         modifiers={[padding(0, topClearance, 0, 0)]}
         contentWindowInsets={contentWindowInsets}
         onDismissRequest={onDismiss}
@@ -91,7 +93,6 @@ export function SheetSearchBar({
         {
           marginHorizontal,
           backgroundColor: colors.surfaceContainerHigh,
-          borderColor: colors.outlineVariant,
         },
       ]}
     >
@@ -106,14 +107,15 @@ export function SheetSearchBar({
         style={[styles.searchInput, { color: colors.onSurface }]}
       />
       {value.length > 0 ? (
-        <Pressable
+        <PressableRipple
+          borderless
           accessibilityRole="button"
           accessibilityLabel={t.sheets.clearSearch}
           onPress={() => onChangeText("")}
           style={styles.clearBtn}
         >
           <CloseIcon size={16} color={colors.onSurfaceVariant} />
-        </Pressable>
+        </PressableRipple>
       ) : null}
     </View>
   );
@@ -124,7 +126,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
     marginBottom: 8,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",

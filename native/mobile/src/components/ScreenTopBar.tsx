@@ -1,15 +1,18 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useMessages } from "../i18n";
 import { usePikaTheme } from "../theme/PikaThemeProvider";
+import { TOP_BAR_MIN_HEIGHT } from "../theme/tokens";
 import { ArrowBackIcon } from "./Icons";
+import { PressableRipple } from "./PressableRipple";
 
 type ScreenTopBarProps = {
-  title: string;
+  /** Without a title the bar has no bottom border (the screen shows its own large title). */
+  title?: string;
   subtitle?: string;
-  onBack: () => void;
+  onBack?: () => void;
   backLabel?: string;
   backIcon?: ReactNode;
   right?: ReactNode;
@@ -32,30 +35,37 @@ export function ScreenTopBar({
       style={[
         styles.topBar,
         {
-          paddingTop: insets.top,
-          paddingLeft: 6 + insets.left,
+          paddingTop: insets.top + 4,
+          paddingBottom: 4,
+          paddingLeft: (onBack ? 6 : 16) + insets.left,
           paddingRight: 8 + insets.right,
-          height: 60 + insets.top,
-          backgroundColor: colors.surfaceContainer,
-          borderBottomColor: colors.outlineVariant,
+          minHeight: TOP_BAR_MIN_HEIGHT + insets.top,
+          backgroundColor: colors.surface,
+          borderBottomWidth: title ? 1 : 0,
+          borderBottomColor: colors.topBarBorder,
         },
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={backLabel ?? t.common.back}
-        onPress={onBack}
-        style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.72 }]}
-      >
-        {backIcon ?? <ArrowBackIcon size={22} color={colors.onSurface} />}
-      </Pressable>
-      <View style={styles.titleWrap}>
-        <Text
-          numberOfLines={1}
-          style={[styles.title, { color: colors.onSurface }]}
+      {onBack ? (
+        <PressableRipple
+          borderless
+          accessibilityRole="button"
+          accessibilityLabel={backLabel ?? t.common.back}
+          onPress={onBack}
+          style={styles.backBtn}
         >
-          {title}
-        </Text>
+          {backIcon ?? <ArrowBackIcon size={22} color={colors.onSurface} />}
+        </PressableRipple>
+      ) : null}
+      <View style={styles.titleWrap}>
+        {title ? (
+          <Text
+            numberOfLines={1}
+            style={[styles.title, { color: colors.onSurface }]}
+          >
+            {title}
+          </Text>
+        ) : null}
         {subtitle ? (
           <Text
             numberOfLines={1}
@@ -75,7 +85,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: {
     width: 48,
@@ -90,11 +99,13 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   title: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: "600",
+    lineHeight: 22,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 16,
     marginTop: 1,
   },
   rightSlot: {

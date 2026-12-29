@@ -3,24 +3,25 @@ import { fillMaxWidth, imePadding } from "@expo/ui/jetpack-compose/modifiers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  type TextInputProps,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CloseIcon,
-} from "../../components/Icons";
+  Collapsible,
+  CollapsibleChevron,
+} from "../../components/Collapsible";
+import { ErrorBanner } from "../../components/ErrorBanner";
+import { FormField } from "../../components/FormField";
+import { ChevronRightIcon, CloseIcon } from "../../components/Icons";
 import { ModelPill } from "../../components/ModelPill";
+import { PillButton } from "../../components/PillButton";
+import { PressableRipple } from "../../components/PressableRipple";
 import { ScreenTopBar } from "../../components/ScreenTopBar";
 import { useMessages } from "../../i18n";
 import {
@@ -39,6 +40,7 @@ import {
   findAvailableModel,
 } from "../../lib/models";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { cardSurface, centeredColumnStyle, RADIUS } from "../../theme/tokens";
 import { ConfirmDialog } from "../hub/HubSheets";
 import { hubKeys } from "../hub/useHubData";
 import { ListSheet } from "../sheets/ListSheet";
@@ -99,30 +101,6 @@ function parseOptionalNumber(text: string): number | null {
 
 function inRange(value: number | null, max: number): boolean {
   return value === null || (value >= 0 && value <= max);
-}
-
-function Field({ label, ...input }: { label: string } & TextInputProps) {
-  const { colors } = usePikaTheme();
-  return (
-    <View style={styles.fieldGroup}>
-      <Text style={[styles.fieldLabel, { color: colors.onSurfaceVariant }]}>
-        {label}
-      </Text>
-      <TextInput
-        placeholderTextColor={colors.onSurfaceVariant}
-        textAlignVertical={input.multiline ? "top" : undefined}
-        style={[
-          input.multiline ? styles.multilineInput : styles.textInput,
-          {
-            color: colors.onSurface,
-            backgroundColor: colors.surface,
-            borderColor: colors.outline,
-          },
-        ]}
-        {...input}
-      />
-    </View>
-  );
 }
 
 type AssistantEditorScreenProps = {
@@ -297,6 +275,7 @@ export function AssistantEditorScreen({
     temperature.trim().length > 0 ||
     topP.trim().length > 0 ||
     contextLimit.trim().length > 0;
+  const cardStyle = cardSurface(colors);
 
   return (
     <View style={[styles.flex1, { backgroundColor: colors.surface }]}>
@@ -306,27 +285,12 @@ export function AssistantEditorScreen({
         backLabel={t.common.cancel}
         backIcon={<CloseIcon size={22} color={colors.onSurface} />}
         right={
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-            disabled={saveMutation.isPending}
+          <PillButton
+            label={t.common.save}
+            compact
+            pending={saveMutation.isPending}
             onPress={handleSubmit}
-            style={({ pressed }) => [
-              styles.saveBtn,
-              {
-                backgroundColor: colors.primary,
-                opacity: saveMutation.isPending ? 0.6 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            {saveMutation.isPending ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} />
-            ) : (
-              <Text style={[styles.saveBtnText, { color: colors.onPrimary }]}>
-                {t.common.save}
-              </Text>
-            )}
-          </Pressable>
+          />
         }
       />
 
@@ -343,172 +307,149 @@ export function AssistantEditorScreen({
             },
           ]}
         >
-          {errorMsg ? (
-            <View
-              style={[
-                styles.errorBanner,
-                { backgroundColor: colors.surfaceContainerHigh },
-              ]}
-            >
-              <Text style={[styles.errorText, { color: colors.error }]}>
-                {errorMsg}
-              </Text>
-            </View>
-          ) : null}
+          <View style={[styles.inner, centeredColumnStyle]}>
+            {errorMsg ? <ErrorBanner text={errorMsg} /> : null}
 
-          {/* Core Identity Card */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setEmojiDraft(icon);
-                setEmojiSheetOpen(true);
-              }}
-              style={({ pressed }) => [
-                styles.avatarRow,
-                pressed && { opacity: 0.78 },
-              ]}
-            >
-              <View
-                style={[
-                  styles.avatarCircle,
-                  { backgroundColor: colors.primaryContainer },
-                ]}
+            {/* Core Identity Card */}
+            <View style={[styles.card, cardStyle]}>
+              <PressableRipple
+                accessibilityRole="button"
+                onPress={() => {
+                  setEmojiDraft(icon);
+                  setEmojiSheetOpen(true);
+                }}
+                style={[styles.cardRow, styles.avatarRow]}
               >
-                <Text style={styles.avatarEmoji}>{icon}</Text>
-              </View>
-              <View style={styles.flex1}>
-                <Text style={[styles.fieldTitle, { color: colors.onSurface }]}>
-                  {as.avatarLabel}
-                </Text>
-                <Text
-                  style={[styles.fieldHint, { color: colors.onSurfaceVariant }]}
-                >
-                  {as.chooseEmoji}
-                </Text>
-              </View>
-              <ChevronRightIcon size={20} color={colors.onSurfaceVariant} />
-            </Pressable>
-
-            <Field
-              label={as.nameLabel}
-              value={name}
-              onChangeText={setName}
-              placeholder={as.namePlaceholder}
-              maxLength={80}
-            />
-            <Field
-              label={as.promptLabel}
-              value={systemPrompt}
-              onChangeText={setSystemPrompt}
-              placeholder={as.promptPlaceholder}
-              multiline
-            />
-          </View>
-
-          {/* Default Model Card */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setModelSheetOpen(true)}
-              style={({ pressed }) => [
-                styles.modelRow,
-                pressed && { opacity: 0.78 },
-              ]}
-            >
-              <View style={styles.flex1}>
-                <Text style={[styles.fieldTitle, { color: colors.onSurface }]}>
-                  {as.defaultModelLabel}
-                </Text>
-                <ModelPill models={models} pair={modelPair} />
-              </View>
-              <ChevronRightIcon size={20} color={colors.onSurfaceVariant} />
-            </Pressable>
-            {modelIsStale ? (
-              <Text style={[styles.staleHint, { color: colors.error }]}>
-                {as.staleModelHint}
-              </Text>
-            ) : null}
-          </View>
-
-          {/* Collapsible Advanced Parameters */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setAdvancedOpen((v) => !v)}
-              style={({ pressed }) => [
-                styles.advancedHeader,
-                pressed && { opacity: 0.78 },
-              ]}
-            >
-              <Text style={[styles.fieldTitle, { color: colors.onSurface }]}>
-                {as.advancedSection}
-              </Text>
-              <View style={styles.flex1} />
-              {hasAdvancedValues ? (
                 <View
                   style={[
-                    styles.customBadge,
+                    styles.avatarCircle,
                     { backgroundColor: colors.primaryContainer },
                   ]}
                 >
+                  <Text style={styles.avatarEmoji}>{icon}</Text>
+                </View>
+                <View style={styles.flex1}>
+                  <Text
+                    style={[styles.fieldTitle, { color: colors.onSurface }]}
+                  >
+                    {as.avatarLabel}
+                  </Text>
                   <Text
                     style={[
-                      styles.customBadgeText,
-                      { color: colors.onPrimaryContainer },
+                      styles.fieldHint,
+                      { color: colors.onSurfaceVariant },
                     ]}
                   >
-                    {as.advancedConfigured}
+                    {as.chooseEmoji}
                   </Text>
                 </View>
-              ) : null}
-              {advancedOpen ? (
-                <ChevronDownIcon size={18} color={colors.onSurfaceVariant} />
-              ) : (
-                <ChevronRightIcon size={18} color={colors.onSurfaceVariant} />
-              )}
-            </Pressable>
+                <ChevronRightIcon size={20} color={colors.onSurfaceVariant} />
+              </PressableRipple>
 
-            {advancedOpen ? (
-              <View style={styles.advancedBody}>
-                <Field
-                  label={as.temperatureLabel}
-                  value={temperature}
-                  onChangeText={setTemperature}
-                  keyboardType="decimal-pad"
-                  placeholder="0.7"
+              <FormField
+                label={as.nameLabel}
+                value={name}
+                onChangeText={setName}
+                placeholder={as.namePlaceholder}
+                maxLength={80}
+              />
+              <FormField
+                label={as.promptLabel}
+                value={systemPrompt}
+                onChangeText={setSystemPrompt}
+                placeholder={as.promptPlaceholder}
+                multiline
+              />
+            </View>
+
+            {/* Default Model Card */}
+            <View style={[styles.card, cardStyle]}>
+              <PressableRipple
+                accessibilityRole="button"
+                onPress={() => setModelSheetOpen(true)}
+                style={[styles.cardRow, styles.modelRow]}
+              >
+                <View style={styles.flex1}>
+                  <Text
+                    style={[styles.fieldTitle, { color: colors.onSurface }]}
+                  >
+                    {as.defaultModelLabel}
+                  </Text>
+                  <ModelPill models={models} pair={modelPair} />
+                </View>
+                <ChevronRightIcon size={20} color={colors.onSurfaceVariant} />
+              </PressableRipple>
+              {modelIsStale ? (
+                <Text style={[styles.staleHint, { color: colors.error }]}>
+                  {as.staleModelHint}
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Collapsible Advanced Parameters */}
+            <View style={[styles.card, styles.advancedCard, cardStyle]}>
+              <PressableRipple
+                accessibilityRole="button"
+                accessibilityState={{ expanded: advancedOpen }}
+                onPress={() => setAdvancedOpen((v) => !v)}
+                style={[styles.cardRow, styles.advancedHeader]}
+              >
+                <Text
+                  style={[styles.fieldTitle, { color: colors.onSurface }]}
+                >
+                  {as.advancedSection}
+                </Text>
+                <View style={styles.flex1} />
+                {hasAdvancedValues ? (
+                  <View
+                    style={[
+                      styles.customBadge,
+                      { backgroundColor: colors.primaryContainer },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.customBadgeText,
+                        { color: colors.onPrimaryContainer },
+                      ]}
+                    >
+                      {as.advancedConfigured}
+                    </Text>
+                  </View>
+                ) : null}
+                <CollapsibleChevron
+                  open={advancedOpen}
+                  size={18}
+                  color={colors.onSurfaceVariant}
                 />
-                <Field
-                  label={as.topPLabel}
-                  value={topP}
-                  onChangeText={setTopP}
-                  keyboardType="decimal-pad"
-                  placeholder="1.0"
-                />
-                <Field
-                  label={as.contextLimitLabel}
-                  value={contextLimit}
-                  onChangeText={setContextLimit}
-                  keyboardType="number-pad"
-                  placeholder={as.contextLimitPlaceholder}
-                />
-              </View>
-            ) : null}
+              </PressableRipple>
+
+              <Collapsible open={advancedOpen}>
+                <View style={styles.advancedBody}>
+                  <FormField
+                    label={as.temperatureLabel}
+                    value={temperature}
+                    onChangeText={setTemperature}
+                    keyboardType="decimal-pad"
+                    placeholder="0.7"
+                  />
+                  <FormField
+                    label={as.topPLabel}
+                    value={topP}
+                    onChangeText={setTopP}
+                    keyboardType="decimal-pad"
+                    placeholder="1.0"
+                  />
+                  <FormField
+                    label={as.contextLimitLabel}
+                    value={contextLimit}
+                    onChangeText={setContextLimit}
+                    keyboardType="number-pad"
+                    placeholder={as.contextLimitPlaceholder}
+                  />
+                </View>
+              </Collapsible>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -521,10 +462,7 @@ export function AssistantEditorScreen({
             modifiers={[fillMaxWidth(), imePadding()]}
           >
             <View
-              style={[
-                styles.emojiSheetBody,
-                { maxHeight: maxContentHeight },
-              ]}
+              style={[styles.emojiSheetBody, { maxHeight: maxContentHeight }]}
             >
               <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>
                 {as.emojiSheetTitle}
@@ -541,28 +479,18 @@ export function AssistantEditorScreen({
                     {
                       color: colors.onSurface,
                       backgroundColor: colors.surfaceContainerHigh,
-                      borderColor: colors.outlineVariant,
+                      borderColor: colors.cardBorder,
                     },
                   ]}
                 />
-                <Pressable
-                  accessibilityRole="button"
+                <PillButton
+                  label={t.common.confirm}
                   onPress={() => {
                     const next = emojiDraft.trim() || DEFAULT_EMOJI;
                     setIcon(next);
                     setEmojiSheetOpen(false);
                   }}
-                  style={[
-                    styles.emojiApplyBtn,
-                    { backgroundColor: colors.primary },
-                  ]}
-                >
-                  <Text
-                    style={[styles.saveBtnText, { color: colors.onPrimary }]}
-                  >
-                    {t.common.confirm}
-                  </Text>
-                </Pressable>
+                />
               </View>
               <ScrollView
                 style={{ maxHeight: Math.max(180, maxContentHeight - 120) }}
@@ -582,7 +510,7 @@ export function AssistantEditorScreen({
                       {group.emojis.map((em) => {
                         const selected = icon === em;
                         return (
-                          <Pressable
+                          <PressableRipple
                             key={em}
                             accessibilityRole="button"
                             onPress={() => {
@@ -591,13 +519,11 @@ export function AssistantEditorScreen({
                             }}
                             style={[
                               styles.emojiCell,
-                              selected && {
-                                backgroundColor: colors.primaryContainer,
-                              },
+                              selected && { backgroundColor: colors.activeWash },
                             ]}
                           >
                             <Text style={styles.emojiCellText}>{em}</Text>
-                          </Pressable>
+                          </PressableRipple>
                         );
                       })}
                     </View>
@@ -630,6 +556,7 @@ export function AssistantEditorScreen({
           onCancel={() => setConfirmDiscard(false)}
           onConfirm={() => {
             backGuardRef.current = null;
+            setConfirmDiscard(false);
             onBack();
           }}
         />
@@ -642,40 +569,27 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  saveBtn: {
-    minHeight: 40,
-    minWidth: 68,
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  saveBtnText: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
   content: {
     paddingTop: 12,
+  },
+  inner: {
     gap: 14,
   },
-  errorBanner: {
-    borderRadius: 14,
-    padding: 12,
-  },
-  errorText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   card: {
-    borderRadius: 20,
     padding: 16,
     gap: 14,
   },
-  avatarRow: {
+  cardRow: {
+    borderRadius: 12,
+    overflow: "hidden",
+    marginHorizontal: -4,
+    paddingHorizontal: 4,
     flexDirection: "row",
     alignItems: "center",
+  },
+  avatarRow: {
     gap: 14,
-    minHeight: 52,
+    minHeight: 56,
   },
   avatarCircle: {
     width: 52,
@@ -695,33 +609,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
-  fieldGroup: {
-    gap: 6,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  textInput: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
-  multilineInput: {
-    minHeight: 112,
-    maxHeight: 220,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    lineHeight: 21,
-  },
   modelRow: {
-    flexDirection: "row",
-    alignItems: "center",
     gap: 10,
     minHeight: 52,
   },
@@ -731,12 +619,10 @@ const styles = StyleSheet.create({
   },
   advancedHeader: {
     minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
     gap: 8,
   },
   customBadge: {
-    borderRadius: 999,
+    borderRadius: RADIUS.pill,
     paddingHorizontal: 9,
     paddingVertical: 3,
   },
@@ -744,9 +630,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
   },
+  // The spacing belongs to the body, so that it opens and closes with it.
+  advancedCard: {
+    gap: 0,
+  },
   advancedBody: {
     gap: 12,
-    paddingTop: 4,
+    paddingTop: 18,
   },
   emojiSheetBody: {
     width: "100%",
@@ -766,18 +656,11 @@ const styles = StyleSheet.create({
   },
   emojiInput: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    fontSize: 15,
-  },
-  emojiApplyBtn: {
     minHeight: 48,
     borderRadius: 12,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 15,
   },
   emojiScroll: {
     gap: 12,
@@ -797,9 +680,10 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   emojiCell: {
+    borderRadius: 12,
+    overflow: "hidden",
     width: 48,
     height: 48,
-    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },

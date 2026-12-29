@@ -13,16 +13,19 @@ import {
   verticalScroll,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 
 import {
+  CheckIcon,
   COMPOSE_ICONS,
   EyeIcon,
   ImageIcon,
   LightbulbIcon,
 } from "../../components/Icons";
+import { PressableRipple } from "../../components/PressableRipple";
 import { useMessages } from "../../i18n";
 import { usePikaTheme } from "../../theme/PikaThemeProvider";
+import { RADIUS } from "../../theme/tokens";
 import { BottomSheet, SheetSearchBar, useSheetLayout } from "./sheet-layout";
 import { VendorMark } from "./VendorMarks";
 
@@ -33,7 +36,7 @@ type ListSheetProps = {
 
 type ModelFlatRow =
   | { kind: "clear"; id: string; label: string }
-  | { kind: "group"; id: string; heading: string }
+  | { kind: "group"; id: string; heading: string; showDivider: boolean }
   | { kind: "item"; id: string; item: MobileModelListItem };
 
 export function ListSheet({ request, onResolve }: ListSheetProps) {
@@ -63,6 +66,7 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
         kind: "group",
         id: `g:${group.configId}`,
         heading: group.heading,
+        showDivider: out.length > 0,
       });
       for (const item of matchedItems) {
         out.push({ kind: "item", id: `i:${item.value}`, item });
@@ -94,16 +98,22 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
                 colors={
                   active
                     ? {
-                        containerColor: colors.primaryContainer,
-                        contentColor: colors.onPrimaryContainer,
-                        trailingContentColor: colors.onPrimaryContainer,
+                        containerColor: colors.activeWashOpaque,
+                        contentColor: colors.onSurface,
+                        supportingContentColor: colors.onSurface,
+                        trailingContentColor: colors.primary,
                       }
-                    : undefined
+                    : {
+                        containerColor: colors.sheetBg,
+                        trailingContentColor: colors.primary,
+                      }
                 }
                 modifiers={[clickable(() => onResolve({ value: item.value }))]}
               >
                 <ListItem.HeadlineContent>
-                  <ComposeText>{item.label}</ComposeText>
+                  <ComposeText style={{ fontWeight: active ? "600" : "400" }}>
+                    {item.label}
+                  </ComposeText>
                 </ListItem.HeadlineContent>
                 {active || item.checked === true ? (
                   <ListItem.TrailingContent>
@@ -151,14 +161,11 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
                   if (row.kind === "clear") {
                     const active = request.selectedValue === null;
                     return (
-                      <Pressable
+                      <PressableRipple
                         onPress={() => onResolve({ value: null })}
-                        style={({ pressed }) => [
+                        style={[
                           styles.modelRow,
-                          active && {
-                            backgroundColor: colors.primaryContainer,
-                          },
-                          pressed && { opacity: 0.85 },
+                          active && { backgroundColor: colors.activeWash },
                         ]}
                       >
                         <Text
@@ -166,61 +173,66 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
                           style={[
                             styles.modelName,
                             {
-                              color: active
-                                ? colors.onPrimaryContainer
-                                : colors.onSurface,
+                              color: colors.onSurface,
                               fontWeight: active ? "600" : "400",
                             },
                           ]}
                         >
                           {row.label}
                         </Text>
-                      </Pressable>
+                        {active ? (
+                          <CheckIcon size={18} color={colors.primary} />
+                        ) : null}
+                      </PressableRipple>
                     );
                   }
                   if (row.kind === "group") {
                     return (
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.groupHeading,
-                          { color: colors.onSurfaceVariant },
-                        ]}
-                      >
-                        {row.heading}
-                      </Text>
+                      <View>
+                        {row.showDivider ? (
+                          <View
+                            style={[
+                              styles.groupDivider,
+                              { backgroundColor: colors.outlineVariant },
+                            ]}
+                          />
+                        ) : null}
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.groupHeading,
+                            { color: colors.onSurfaceVariant },
+                          ]}
+                        >
+                          {row.heading}
+                        </Text>
+                      </View>
                     );
                   }
                   const m = row.item;
                   const active = request.selectedValue === m.value;
-                  const fg = active
-                    ? colors.onPrimaryContainer
-                    : colors.onSurface;
-                  const sub = active
-                    ? colors.onPrimaryContainer
+                  const cueColor = active
+                    ? colors.onSurface
                     : colors.onSurfaceVariant;
                   return (
-                    <Pressable
+                    <PressableRipple
                       onPress={() => onResolve({ value: m.value })}
-                      style={({ pressed }) => [
+                      style={[
                         styles.modelRow,
-                        active && {
-                          backgroundColor: colors.primaryContainer,
-                        },
-                        pressed && { opacity: 0.85 },
+                        active && { backgroundColor: colors.activeWash },
                       ]}
                     >
                       <VendorMark
                         vendorKey={m.vendorKey}
                         size={18}
-                        color={fg}
+                        color={active ? colors.primary : colors.onSurface}
                       />
                       <Text
                         numberOfLines={1}
                         style={[
                           styles.modelName,
                           {
-                            color: fg,
+                            color: colors.onSurface,
                             fontWeight: active ? "600" : "400",
                           },
                         ]}
@@ -229,19 +241,26 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
                       </Text>
                       <View style={styles.cuesRow}>
                         {m.contextLabel ? (
-                          <Text style={[styles.contextText, { color: sub }]}>
+                          <Text
+                            style={[styles.contextText, { color: cueColor }]}
+                          >
                             {m.contextLabel}
                           </Text>
                         ) : null}
-                        {m.hasVision ? <EyeIcon size={15} color={sub} /> : null}
+                        {m.hasVision ? (
+                          <EyeIcon size={15} color={cueColor} />
+                        ) : null}
                         {m.reasoning ? (
-                          <LightbulbIcon size={15} color={sub} />
+                          <LightbulbIcon size={15} color={cueColor} />
                         ) : null}
                         {m.generatesImages ? (
-                          <ImageIcon size={15} color={sub} />
+                          <ImageIcon size={15} color={cueColor} />
+                        ) : null}
+                        {active ? (
+                          <CheckIcon size={18} color={colors.primary} />
                         ) : null}
                       </View>
-                    </Pressable>
+                    </PressableRipple>
                   );
                 }}
               />
@@ -286,12 +305,9 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
               renderItem={({ item }) => {
                 const isUser = item.role === "user";
                 return (
-                  <Pressable
+                  <PressableRipple
                     onPress={() => onResolve({ value: item.value })}
-                    style={[
-                      styles.mapRowWrap,
-                      isUser ? styles.mapRowRight : styles.mapRowLeft,
-                    ]}
+                    style={[styles.mapRow, isUser && styles.mapRowRight]}
                   >
                     <View
                       style={[
@@ -300,8 +316,8 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
                           ? { backgroundColor: colors.surfaceContainerHigh }
                           : {
                               backgroundColor: colors.surfaceContainerLow,
-                              borderWidth: StyleSheet.hairlineWidth,
-                              borderColor: colors.outlineVariant,
+                              borderWidth: 1,
+                              borderColor: colors.cardBorder,
                             },
                       ]}
                     >
@@ -321,7 +337,7 @@ export function ListSheet({ request, onResolve }: ListSheetProps) {
                         {item.preview}
                       </Text>
                     </View>
-                  </Pressable>
+                  </PressableRipple>
                 );
               }}
             />
@@ -352,6 +368,12 @@ const styles = StyleSheet.create({
   modelListContent: {
     paddingBottom: 8,
   },
+  groupDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 12,
+    marginTop: 8,
+    opacity: 0.45,
+  },
   groupHeading: {
     fontSize: 12,
     fontWeight: "600",
@@ -360,8 +382,10 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   modelRow: {
-    minHeight: 48,
     borderRadius: 12,
+    overflow: "hidden",
+    marginVertical: 1,
+    minHeight: 48,
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -388,7 +412,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   countBadge: {
-    borderRadius: 999,
+    borderRadius: RADIUS.pill,
     paddingHorizontal: 10,
     paddingVertical: 3,
     marginBottom: 8,
@@ -399,18 +423,16 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   mapListContent: {
-    gap: 8,
     paddingBottom: 8,
   },
-  mapRowWrap: {
-    width: "100%",
+  mapRow: {
+    paddingVertical: 5,
+    borderRadius: 14,
+    overflow: "hidden",
     flexDirection: "row",
   },
   mapRowRight: {
     justifyContent: "flex-end",
-  },
-  mapRowLeft: {
-    justifyContent: "flex-start",
   },
   mapBubble: {
     maxWidth: "85%",
