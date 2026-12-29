@@ -324,3 +324,33 @@ Planned, implemented, verified, ponytail-simplified, and archived P5 (12-25-expo
 
 - 12-25-expo-mobile: go through AC1-AC4 one by one, then the public-server acceptance (AC6) with a self-built image
 - Optional, not started: retry only the DMG step on Intel macOS runners; the code block download button in the Android app
+
+
+## Session 88: Expo migration acceptance and v1.4.0-rc.1
+<!-- trellis-session: v=2 fp=a46181bb59441b05 -->
+
+**Date**: 2026-12-28
+**Task**: Expo migration acceptance and v1.4.0-rc.1
+**Branch**: `dev-v1.4`
+
+### Summary
+
+Went through AC1-AC6 of the parent task 12-25-expo-mobile and archived it. Tested the gaps on an Android 17 emulator in Chinese with the signed release build, and fixed native components that kept the old colors after a wallpaper change. Published the prerelease v1.4.0-rc.1 at the user's request: the image tag is 1.4.0-rc.1, and latest stays at v1.3.0. The macOS jobs needed three attempts because GitHub had no free machines. The user confirmed connection, sign-in, attachments and the denied local network permission against the public server.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8c5894f` | fix(mobile): follow a new system palette without a restart |
+| `e17c970` | docs(trellis): record the acceptance of AC1-AC4 of the Expo migration |
+| `d7a9438` | prerelease: v1.4.0-rc.1 |
+| `9333f6d` | docs(trellis): record the public server acceptance of the Expo migration |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Suggested before 1.4.0, not decided: package both desktop apps in one job per system, and retry only the DMG step
+- Open: the code block download button does nothing in the Android app; the armeabi-v7a APK and the splash screen on Android 8-11 were never run
