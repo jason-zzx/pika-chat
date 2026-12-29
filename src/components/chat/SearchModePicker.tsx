@@ -129,6 +129,7 @@ export default function SearchModePicker({
   const toolAvailable = isGuest || (providers.data?.providers.length ?? 0) > 0;
   const mcpServersQuery = useMcpServers(Boolean(mcp));
   const mcpGrantsQuery = useMcpGrants(mcp?.assistantId ?? "", Boolean(mcp));
+  const skillsQuery = useAssistantSkills(skills?.assistantId ?? "", Boolean(skills));
   const [open, setOpen] = useState(false);
   const [{ view, dir }, setNav] = useState<NavState>(INITIAL_NAV);
 
@@ -141,6 +142,7 @@ export default function SearchModePicker({
     const valid = new Set(server.tools.map((tool) => tool.name));
     return total + grant.names.filter((name) => valid.has(name)).length;
   }, 0);
+  const skillEnabledCount = (skillsQuery.data ?? []).filter((skill) => skill.enabled).length;
   const mcpNeedsReauth = mcpServers.some((server) => server.oauthStatus === "reauthorize");
   const selectedServer = typeof view === "object"
     ? mcpServers.find((item) => item.id === view.serverId)
@@ -150,7 +152,12 @@ export default function SearchModePicker({
     SEARCH_MODE_OPTIONS.find((option) => option.value === mode)?.labelKey ??
       "searchMode.off",
   );
-  const active = mode !== "off" || mcpEnabledCount > 0;
+  // Memory and the assistant's knowledge base are on by default: counting them
+  // would light the button in every ordinary chat.
+  const active = mode !== "off" ||
+    mcpEnabledCount > 0 ||
+    skillEnabledCount > 0 ||
+    Boolean(knowledge?.temporary && knowledge.enabled);
 
   const viewKey = typeof view === "string" ? view : `mcp-server:${view.serverId}`;
   const showRoot = view === "root";
@@ -186,9 +193,11 @@ export default function SearchModePicker({
         key: "skills",
         Icon: BookOpenIcon,
         label: tSkills("title"),
-        value: tSkills("automatic"),
+        value: skillEnabledCount > 0
+          ? t("tools.enabledCount", { count: skillEnabledCount })
+          : t("tools.noneEnabled"),
         alert: false,
-        tabular: false,
+        tabular: true,
         onClick: () => setNav({ view: "skills", dir: 1 }),
       }]
       : []),
@@ -197,7 +206,7 @@ export default function SearchModePicker({
         key: "mcp",
         Icon: PlugIcon,
         label: t("tools.mcp"),
-        value: mcpEnabledCount > 0 ? t("tools.mcpEnabled", { count: mcpEnabledCount }) : t("tools.mcpNone"),
+        value: mcpEnabledCount > 0 ? t("tools.enabledCount", { count: mcpEnabledCount }) : t("tools.noneEnabled"),
         alert: mcpNeedsReauth,
         tabular: true,
         onClick: () => setNav({ view: "mcp", dir: 1 }),
@@ -223,10 +232,7 @@ export default function SearchModePicker({
   );
   const triggerContent = (
     <>
-      <WrenchIcon
-        aria-hidden="true"
-        className={active ? undefined : "text-icon"}
-      />
+      <WrenchIcon aria-hidden="true" />
       {mcpNeedsReauth && (
         <span
           aria-hidden="true"
@@ -268,6 +274,7 @@ export default function SearchModePicker({
             memory={memory}
             knowledge={knowledge}
             skills={skills}
+            skillEnabledCount={skillEnabledCount}
             mcp={mcp}
             mcpServersQuery={mcpServersQuery}
             mcpGrantsQuery={mcpGrantsQuery}
@@ -473,6 +480,7 @@ function NativeToolsSession({
   memory,
   knowledge,
   skills,
+  skillEnabledCount,
   mcp,
   mcpServersQuery,
   mcpGrantsQuery,
@@ -490,6 +498,7 @@ function NativeToolsSession({
   memory?: AssistantToolToggle;
   knowledge?: AssistantToolToggle;
   skills?: Pick<SkillMenu, "assistantId" | "onToggle">;
+  skillEnabledCount: number;
   mcp?: { assistantId: string };
   mcpServersQuery: ReturnType<typeof useMcpServers>;
   mcpGrantsQuery: ReturnType<typeof useMcpGrants>;
@@ -548,7 +557,10 @@ function NativeToolsSession({
       skills && !disabled
         ? {
             label: tSkills("title"),
-            valueLabel: tSkills("automatic"),
+            valueLabel:
+              skillEnabledCount > 0
+                ? t("tools.enabledCount", { count: skillEnabledCount })
+                : t("tools.noneEnabled"),
             hint: tSkills("hint"),
             manageHref: SKILLS_SETTINGS_HREF,
             manageLabel: t("tools.manage"),
@@ -568,8 +580,8 @@ function NativeToolsSession({
             label: t("tools.mcp"),
             valueLabel:
               mcpEnabledCount > 0
-                ? t("tools.mcpEnabled", { count: mcpEnabledCount })
-                : t("tools.mcpNone"),
+                ? t("tools.enabledCount", { count: mcpEnabledCount })
+                : t("tools.noneEnabled"),
             needsReauth: mcpNeedsReauth,
             manageHref: MCP_SETTINGS_HREF,
             manageLabel: t("tools.manage"),

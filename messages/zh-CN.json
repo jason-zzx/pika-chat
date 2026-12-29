@@ -311,8 +311,8 @@
         "manage": "管理",
         "settings": "设置",
         "mcp": "MCP 工具",
-        "mcpEnabled": "已启 {count} 项",
-        "mcpNone": "未启用",
+        "enabledCount": "已启 {count} 项",
+        "noneEnabled": "未启用",
         "mcpEmpty": "还没有配置 MCP 服务。",
         "mcpAdd": "在设置中添加",
         "mcpSearch": "搜索工具…",
@@ -327,7 +327,6 @@
     },
     "Skills": {
       "title": "技能",
-      "automatic": "自动使用",
       "hint": "助手会按需使用已开启的技能。需要多个技能时，请在消息里说明需求。要为本轮指定一个技能，在消息开头输入 / 即可选择，包括未开启的技能。",
       "enable": "允许自动使用 {name}",
       "selected": "本轮：{name}",
