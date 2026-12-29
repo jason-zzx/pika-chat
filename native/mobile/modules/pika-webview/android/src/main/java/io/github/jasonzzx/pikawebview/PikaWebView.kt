@@ -354,12 +354,11 @@ sealed class ManagedWebPage(
     val header = pendingFile ?: return
     pendingFile = null
     val name = header.optString("name")
-    val mimeType = header.optString("mimeType")
     if (header.optString("action") == "share") {
-      PikaFileTransfer.shareBytes(activity, name, mimeType, bytes)
+      PikaFileTransfer.shareBytes(activity, name, bytes)
       return
     }
-    PikaFileTransfer.saveBytes(activity, name, mimeType, bytes)
+    PikaFileTransfer.saveBytes(activity, name, bytes)
   }
 
   fun updateDynamicCss(css: String) {
