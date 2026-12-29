@@ -1,6 +1,7 @@
 // Prepares the files of a GitHub release, which the desktop apps share with the other clients.
-// Usage: node release-assets.mjs rename <Tauri's bundle folder>
-//          On each build machine: gives the packages names that differ between systems and between the two apps.
+// Usage: node release-assets.mjs collect <Tauri's bundle folder> <folder for the packages>
+//          On each build machine, after each app: moves its packages out of the way of the next app, whose AppImage would
+//          delete the first one, and gives them names that differ between systems and between the two apps.
 //        node release-assets.mjs merge <folder with one folder per artifact> <new folder>
 //          Moves the files of all clients into one folder and describes the updates of the desktop apps.
 import { createHash } from "node:crypto";
@@ -13,7 +14,8 @@ const remoteOnlyApp = `pika-chat-remote-${version}-`;
 const [, , step, input, output] = process.argv;
 const files = readdirSync(input, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
 
-if (step === "rename") {
+if (step === "collect") {
+  mkdirSync(output, { recursive: true });
   const system = { linux: "linux", win32: "win", darwin: "mac" }[process.platform];
   const packageArch = { deb: "amd64", rpm: "x86_64", AppImage: "x86_64" };
   for (const { name, parentPath } of files) {
@@ -22,7 +24,7 @@ if (step === "rename") {
     const [, remote, extension, signature = ""] = match;
     const prefix = remote ? remoteOnlyApp : fullApp;
     const newName = `${prefix}${system}-${packageArch[extension] ?? process.arch}.${extension}${signature}`;
-    renameSync(join(parentPath, name), join(parentPath, newName));
+    renameSync(join(parentPath, name), join(output, newName));
   }
 }
 

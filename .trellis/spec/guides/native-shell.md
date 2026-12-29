@@ -358,6 +358,9 @@ engine (WebView2, WKWebView of macOS 14+, WebKitGTK 2.42+); only an AppImage bri
 
 ### Packages
 
+- `scripts/dist.mjs` compiles first (`tauri build --no-bundle`) and packages in a second step (`tauri bundle`).
+  On GitHub's Macs, `hdiutil` sometimes cannot unmount the disk image it is making, so there the second step has
+  three attempts.
 - **AppImage**: `scripts/dist.mjs` packs the same program once more with `tauri.appimage.conf.json`.
   The server lies in `usr/share` there, because the packing tool rewrites programs in `usr/lib` and
   fails on those for musl. `bundleMediaFramework` stays on: without the GStreamer plugins, a page that
@@ -489,9 +492,11 @@ Run commands for the desktop apps with `pnpm -C native ...`, for Android with `p
   `workflow_dispatch` on a branch builds and merges everything but publishes nothing: images are pushed, and
   `build-and-push` runs, only for `github.ref_type == 'tag'`; otherwise a branch run would publish `:latest`
   and a "Latest" release that both desktop apps install.
-- `desktop.yml` packages each app on each of the four systems. Pull requests and pushes to `main` set
-  `remote-only`, because the full app takes the longest; the jobs of the remote-only app lint and test the
-  code of both. Linux builds in an `ubuntu:22.04` container, the oldest supported system,
+- `desktop.yml` has one job for each of the four systems, which packages both apps one after the other: the
+  second only compiles its own code, and a release needs two Macs instead of four. After each app,
+  `release-assets.mjs collect` moves its packages to `target/packages`, because Tauri empties the folder of the
+  AppImages before it makes the next. Pull requests and pushes to `main` set `remote-only`, because the full
+  app takes the longest. Every job except the one on the Intel Mac lints and tests the code of both. Linux builds in an `ubuntu:22.04` container, the oldest supported system,
   which also decides what an AppImage contains. Keep `--init`: without it, programs that outlive the
   app stay in the process list after they have ended.
 - Artifacts named `desktop-*` and `android-apk` end up in the release. Download them without
