@@ -27,18 +27,20 @@ function toHexByte(unit) {
     .padStart(2, "0");
 }
 
-/**
- * Converts an opaque CSS `oklch(L C H)` color string to `#rrggbb`.
- * Throws if the input is not an opaque oklch() literal.
- */
-export function oklchToHex(raw) {
+function parseOklch(raw) {
   const match = raw.trim().match(OKLCH_RE);
   if (!match) {
     throw new Error(`Unsupported oklch literal: ${raw}`);
   }
-  const L = Number(match[1]);
-  const C = Number(match[2]);
-  const hRad = (Number(match[3]) * Math.PI) / 180;
+  return {
+    L: Number(match[1]),
+    C: Number(match[2]),
+    H: Number(match[3]),
+  };
+}
+
+function oklchCoordsToHex(L, C, H) {
+  const hRad = (H * Math.PI) / 180;
   const a = C * Math.cos(hRad);
   const b = C * Math.sin(hRad);
 
@@ -57,14 +59,43 @@ export function oklchToHex(raw) {
   return `#${toHexByte(linearToSrgb(rLin))}${toHexByte(linearToSrgb(gLin))}${toHexByte(linearToSrgb(bLin))}`;
 }
 
+/**
+ * Converts an opaque CSS `oklch(L C H)` color string to `#rrggbb`.
+ * Throws if the input is not an opaque oklch() literal.
+ */
+export function oklchToHex(raw) {
+  const { L, C, H } = parseOklch(raw);
+  return oklchCoordsToHex(L, C, H);
+}
+
 function mapTokensToScheme(tokens, dark) {
-  const hex = (name) => {
+  const rawToken = (name) => {
     const raw = tokens.get(name);
     if (!raw) {
       throw new Error(`Missing CSS token ${name}`);
     }
-    return oklchToHex(raw);
+    return raw;
   };
+  const hex = (name) => oklchToHex(rawToken(name));
+  const primaryOklch = parseOklch(rawToken("--primary"));
+  const cardOklch = parseOklch(rawToken("--card"));
+
+  const primaryContainer = dark
+    ? oklchCoordsToHex(
+        0.34,
+        Math.min(Math.max(primaryOklch.C * 0.9, 0.045), 0.095),
+        primaryOklch.H,
+      )
+    : oklchCoordsToHex(0.91, Math.min(primaryOklch.C, 0.05), primaryOklch.H);
+
+  const onPrimaryContainer = dark
+    ? oklchCoordsToHex(0.94, Math.min(primaryOklch.C * 0.25, 0.025), primaryOklch.H)
+    : oklchCoordsToHex(0.24, Math.min(primaryOklch.C * 0.45, 0.04), primaryOklch.H);
+
+  const surfaceContainer = dark
+    ? oklchCoordsToHex(cardOklch.L + 0.025, cardOklch.C, cardOklch.H)
+    : hex("--sidebar");
+
   return {
     background: hex("--background"),
     onBackground: hex("--foreground"),
@@ -72,19 +103,25 @@ function mapTokensToScheme(tokens, dark) {
     onSurface: hex("--foreground"),
     onSurfaceVariant: hex("--muted-foreground"),
     surfaceContainerLowest: hex("--card"),
-    surfaceContainerLow: hex(dark ? "--card" : "--sidebar"),
-    surfaceContainer: hex("--sidebar"),
+    surfaceContainerLow: hex("--card"),
+    surfaceContainer,
     surfaceContainerHigh: hex("--secondary"),
     surfaceContainerHighest: hex("--sidebar-accent"),
     primary: hex("--primary"),
     onPrimary: hex("--primary-foreground"),
-    primaryContainer: hex("--sidebar-accent"),
-    onPrimaryContainer: hex("--sidebar-accent-foreground"),
+    primaryContainer,
+    onPrimaryContainer,
     secondaryContainer: hex("--accent"),
     onSecondaryContainer: hex("--accent-foreground"),
     outline: hex("--input"),
     outlineVariant: hex("--border"),
     error: hex("--destructive"),
+    errorContainer: dark
+      ? oklchCoordsToHex(0.26, 0.075, 22)
+      : oklchCoordsToHex(0.94, 0.035, 25),
+    onErrorContainer: dark
+      ? oklchCoordsToHex(0.89, 0.06, 22)
+      : oklchCoordsToHex(0.36, 0.145, 25),
   };
 }
 
