@@ -28,6 +28,7 @@ import {
   ServerIcon,
   WarningIcon,
 } from "../components/Icons";
+import { OverlayStackHost } from "../components/OverlayStackHost";
 import { PillButton } from "../components/PillButton";
 import { PressableRipple } from "../components/PressableRipple";
 import { AllAssistantsScreen } from "../features/assistants/AllAssistantsScreen";
@@ -136,9 +137,21 @@ type AppPhase =
       initialPath: string;
     };
 
-type ServerOverlay =
+type ServerOverlayItem =
   | { kind: "list" }
-  | { kind: "form"; editing?: ServerEntry; returnToList: boolean };
+  | { kind: "form"; editing?: ServerEntry };
+
+type ServerOverlayEntry = {
+  id: number;
+  overlay: ServerOverlayItem;
+};
+
+type WorkspaceOverlayEntry = {
+  id: number;
+  overlay: WorkspaceOverlay;
+  backGuardRef: React.MutableRefObject<(() => boolean) | null>;
+  embedBackRef: React.MutableRefObject<(() => boolean) | null>;
+};
 
 function createServerId(): string {
   return `srv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -233,9 +246,12 @@ export default function AppShell() {
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
-  const [serverOverlay, setServerOverlay] = useState<ServerOverlay | null>(
-    null,
-  );
+  const [serverOverlayStack, setServerOverlayStack] = useState<
+    ServerOverlayEntry[]
+  >([]);
+  const serverOverlayStackRef = useRef(serverOverlayStack);
+  serverOverlayStackRef.current = serverOverlayStack;
+  const [serverClearToken, setServerClearToken] = useState(0);
   const [serverSwitcherOpen, setServerSwitcherOpen] = useState(false);
 
   // Workspace state
@@ -263,9 +279,11 @@ export default function AppShell() {
   const [authFailed, setAuthFailed] = useState<string | null>(null);
 
   // Unified workspace overlay stack & Plan C native sheets
-  const [overlayStack, setOverlayStack] = useState<WorkspaceOverlay[]>([]);
+  const nextOverlayIdRef = useRef(1);
+  const [overlayStack, setOverlayStack] = useState<WorkspaceOverlayEntry[]>([]);
   const overlayStackRef = useRef(overlayStack);
   overlayStackRef.current = overlayStack;
+  const [overlayClearToken, setOverlayClearToken] = useState(0);
   const [fileChooser, setFileChooser] =
     useState<FileChooserRequestEvent | null>(null);
   const fileChooserSourceRef = useRef<"chat" | "embed" | "auth" | null>(null);
@@ -289,8 +307,6 @@ export default function AppShell() {
 
   const chatRef = useRef<PikaWebViewRef>(null);
   const authRef = useRef<PikaWebViewRef>(null);
-  const embedBackRef = useRef<(() => boolean) | null>(null);
-  const overlayBackGuardRef = useRef<(() => boolean) | null>(null);
   const connectSeqRef = useRef(0);
   const chatBootedOnceRef = useRef(false);
   const authCompletingRef = useRef(false);
@@ -318,13 +334,35 @@ export default function AppShell() {
     void chatRef.current?.postMessage(JSON.stringify(msg));
   }, []);
 
-  const pushOverlay = useCallback((overlay: WorkspaceOverlay) => {
-    setOverlayStack((prev) => [...prev, overlay]);
+  const pushServerOverlay = useCallback((overlay: ServerOverlayItem) => {
+    const id = nextOverlayIdRef.current++;
+    setServerOverlayStack((prev) => [...prev, { id, overlay }]);
   }, []);
 
-  const popOverlay = useCallback(() => {
-    overlayBackGuardRef.current = null;
-    setOverlayStack((prev) => prev.slice(0, -1));
+  // Overlays close by id: a screen on its way out still calls back, and must not close the next one.
+  const closeServerOverlay = useCallback((id: number) => {
+    setServerOverlayStack((prev) => prev.filter((entry) => entry.id !== id));
+  }, []);
+
+  const clearServerOverlays = useCallback((immediate = false) => {
+    if (immediate) {
+      setServerClearToken((t) => t + 1);
+    }
+    setServerOverlayStack([]);
+  }, []);
+
+  const pushOverlay = useCallback((overlay: WorkspaceOverlay) => {
+    const entry: WorkspaceOverlayEntry = {
+      id: nextOverlayIdRef.current++,
+      overlay,
+      backGuardRef: { current: null },
+      embedBackRef: { current: null },
+    };
+    setOverlayStack((prev) => [...prev, entry]);
+  }, []);
+
+  const closeOverlay = useCallback((id: number) => {
+    setOverlayStack((prev) => prev.filter((entry) => entry.id !== id));
   }, []);
 
   const selectAssistant = useCallback((assistantId: string) => {
@@ -334,10 +372,13 @@ export default function AppShell() {
     void writeLastAssistant(current.server.id, assistantId);
   }, []);
 
-  /** Back button and hardware back: the top screen may ask for confirmation first. */
-  const backFromOverlay = useCallback(() => {
-    if (!overlayBackGuardRef.current?.()) popOverlay();
-  }, [popOverlay]);
+  /** Back button and hardware back: the entry's own guard may keep it open. */
+  const backFromOverlay = useCallback(
+    (entry: WorkspaceOverlayEntry) => {
+      if (!entry.backGuardRef.current?.()) closeOverlay(entry.id);
+    },
+    [closeOverlay],
+  );
 
   const openSettingsHref = useCallback(
     (href: string) => {
@@ -350,7 +391,7 @@ export default function AppShell() {
 
   const dismissOverlays = useCallback((all = false) => {
     if (all) {
-      overlayBackGuardRef.current = null;
+      setOverlayClearToken((t) => t + 1);
       setOverlayStack([]);
       setServerSwitcherOpen(false);
       dismissAssistantSheetsRef.current();
@@ -470,7 +511,7 @@ export default function AppShell() {
     ) => {
       const seq = ++connectSeqRef.current;
       dismissOverlays(true);
-      setServerOverlay(null);
+      clearServerOverlays(true);
       // Without profiles the first cookie write would fail and leave the app connecting forever.
       if (!PikaWebViewModule.isWebViewSupported()) {
         setPhase({
@@ -603,6 +644,7 @@ export default function AppShell() {
       await enterWorkspace(server, user, connectedSince);
     },
     [
+      clearServerOverlays,
       dismissOverlays,
       enterWorkspace,
       queryClient,
@@ -708,7 +750,7 @@ export default function AppShell() {
         phaseRef.current.kind === "workspace" &&
         currentServer?.id === server.id
       ) {
-        setServerOverlay(null);
+        clearServerOverlays();
         setServerSwitcherOpen(false);
         return;
       }
@@ -717,7 +759,7 @@ export default function AppShell() {
         closeExistingChat: phaseRef.current.kind === "workspace",
       });
     },
-    [connectToServer],
+    [clearServerOverlays, connectToServer],
   );
 
   const handleSaveServer = useCallback(
@@ -743,7 +785,7 @@ export default function AppShell() {
 
       if (isEditingActive && originChanged) {
         // Unmount WorkspaceHub first to avoid refetches, then close chat page BEFORE clearing old profile.
-        setServerOverlay(null);
+        clearServerOverlays(true);
         setPhase(
           connectAfter
             ? { kind: "connecting", server: entry }
@@ -782,7 +824,7 @@ export default function AppShell() {
             ? { ...cur, server: entry }
             : cur,
         );
-        setServerOverlay(null);
+        clearServerOverlays();
         return;
       }
 
@@ -795,12 +837,18 @@ export default function AppShell() {
       }
 
       // Saved offline without connecting.
-      setServerOverlay(null);
+      clearServerOverlays();
       if (phaseRef.current.kind === "welcome") {
         setPhase({ kind: "servers" });
       }
     },
-    [connectToServer, dismissOverlays, queryClient, resetChatRuntime],
+    [
+      clearServerOverlays,
+      connectToServer,
+      dismissOverlays,
+      queryClient,
+      resetChatRuntime,
+    ],
   );
 
   const handleDeleteServer = useCallback(
@@ -813,7 +861,7 @@ export default function AppShell() {
       if (isDeletingActive) {
         // Cancel in-flight connects and unmount Hub first so clearing cache/profile triggers zero 401 refetches.
         connectSeqRef.current++;
-        setServerOverlay(null);
+        clearServerOverlays(true);
         setPhase(
           nextServers.length === 0 ? { kind: "welcome" } : { kind: "servers" },
         );
@@ -842,7 +890,7 @@ export default function AppShell() {
       setServerState(nextState);
       await writeServerState(nextState);
     },
-    [dismissOverlays, queryClient, resetChatRuntime],
+    [clearServerOverlays, dismissOverlays, queryClient, resetChatRuntime],
   );
 
   // Navigate ChatPage imperatively (handles closed, loading, and booted states).
@@ -882,13 +930,13 @@ export default function AppShell() {
       sendToChat({ type: "toolsSheetClosed", sessionId: toolsSessionId });
     }
     dismissOverlays(true);
-    setServerOverlay(null);
+    clearServerOverlays(true);
     const assistantId = assistantIdOfPath(tap.path);
     if (assistantId) {
       selectAssistant(assistantId);
     }
     navigateChat(tap.path);
-  }, [dismissOverlays, navigateChat, sendToChat]);
+  }, [clearServerOverlays, dismissOverlays, navigateChat, selectAssistant, sendToChat]);
 
   // Subscribe first, then pull: a tap that started the app came before any listener.
   useEffect(() => {
@@ -925,10 +973,8 @@ export default function AppShell() {
           }
           break;
         case "openServers":
-          setServerOverlay(
-            msg.screen === "add"
-              ? { kind: "form", returnToList: false }
-              : { kind: "list" },
+          pushServerOverlay(
+            msg.screen === "add" ? { kind: "form" } : { kind: "list" },
           );
           break;
         case "showServerMenu":
@@ -998,7 +1044,7 @@ export default function AppShell() {
           break;
       }
     },
-    [dismissOverlays, openSettingsHref, queryClient],
+    [dismissOverlays, openSettingsHref, pushServerOverlay, queryClient, selectAssistant],
   );
 
   const handleInvalidateChat = useCallback(
@@ -1036,22 +1082,19 @@ export default function AppShell() {
         sendToChat({ type: "rpcResult", reqId, result: null });
         return true;
       }
-      if (serverOverlay) {
-        if (serverOverlay.kind === "form" && serverOverlay.returnToList) {
-          setServerOverlay({ kind: "list" });
-        } else {
-          setServerOverlay(null);
-        }
+      const topServerOverlay = serverOverlayStackRef.current.at(-1);
+      if (topServerOverlay) {
+        closeServerOverlay(topServerOverlay.id);
         return true;
       }
       const topOverlay = overlayStackRef.current.at(-1);
       if (topOverlay) {
-        if (topOverlay.kind === "embed") {
-          return embedBackRef.current
-            ? embedBackRef.current()
-            : (popOverlay(), true);
+        if (topOverlay.overlay.kind === "embed") {
+          return topOverlay.embedBackRef.current
+            ? topOverlay.embedBackRef.current()
+            : (closeOverlay(topOverlay.id), true);
         }
-        backFromOverlay();
+        backFromOverlay(topOverlay);
         return true;
       }
       if (phase.kind === "workspace" && hubOpen) {
@@ -1071,9 +1114,9 @@ export default function AppShell() {
     return () => sub.remove();
   }, [
     imagePreview,
-    serverOverlay,
+    closeServerOverlay,
     backFromOverlay,
-    popOverlay,
+    closeOverlay,
     phase.kind,
     hubOpen,
     authCanGoBack,
@@ -1168,7 +1211,7 @@ export default function AppShell() {
     const stack = overlayStackRef.current;
     return (
       (hubOpenRef.current && stack.length === 0) ||
-      (stack.length === 1 && stack[0]?.kind === "assistants-all")
+      (stack.length === 1 && stack[0]?.overlay.kind === "assistants-all")
     );
   }, []);
 
@@ -1246,12 +1289,12 @@ export default function AppShell() {
 
   const swipeBlocked =
     overlayStack.length > 0 ||
-    serverOverlay !== null ||
+    serverOverlayStack.length > 0 ||
     serverSwitcherOpen ||
     imagePreview !== null;
 
-  return (
-    <View style={[styles.root, { backgroundColor: colors.surface }]}>
+  const phaseScreen = (
+    <>
       {phase.kind === "booting" ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
@@ -1260,9 +1303,7 @@ export default function AppShell() {
 
       {phase.kind === "welcome" ? (
         <WelcomeScreen
-          onAddServer={() =>
-            setServerOverlay({ kind: "form", returnToList: false })
-          }
+          onAddServer={() => pushServerOverlay({ kind: "form" })}
         />
       ) : null}
 
@@ -1271,14 +1312,8 @@ export default function AppShell() {
           servers={serverState.servers}
           activeServerId={null}
           onSelect={handleSelectServer}
-          onAdd={() => setServerOverlay({ kind: "form", returnToList: false })}
-          onEdit={(srv) =>
-            setServerOverlay({
-              kind: "form",
-              editing: srv,
-              returnToList: false,
-            })
-          }
+          onAdd={() => pushServerOverlay({ kind: "form" })}
+          onEdit={(srv) => pushServerOverlay({ kind: "form", editing: srv })}
           onDelete={(srv) => {
             void handleDeleteServer(srv);
           }}
@@ -1300,7 +1335,7 @@ export default function AppShell() {
           onRetry={() => {
             void connectToServer(phase.server);
           }}
-          onManageServers={() => setServerOverlay({ kind: "list" })}
+          onManageServers={() => pushServerOverlay({ kind: "list" })}
         />
       ) : null}
 
@@ -1385,7 +1420,7 @@ export default function AppShell() {
               }}
               secondaryAction={{
                 label: t.servers.manageServers,
-                onPress: () => setServerOverlay({ kind: "list" }),
+                onPress: () => pushServerOverlay({ kind: "list" }),
               }}
             />
           ) : null}
@@ -1394,299 +1429,283 @@ export default function AppShell() {
 
       {phase.kind === "workspace" ? (
         <View style={styles.root}>
-          <PikaSwipeDeck
-            style={StyleSheet.absoluteFill}
-            open={hubOpen}
-            swipeEnabled={!swipeBlocked}
-            requireWebSwipeOptIn={chatReady && !chatFailed}
-            onOpenChange={(e) => setHubOpen(e.nativeEvent.open)}
+          <OverlayStackHost
+            items={overlayStack}
+            clearToken={overlayClearToken}
+            renderItem={(entry) => {
+              const { id, overlay, backGuardRef, embedBackRef } = entry;
+              const onBack = () => backFromOverlay(entry);
+              switch (overlay.kind) {
+                case "search":
+                  return (
+                    <GlobalSearchScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      onClose={onBack}
+                      onSelectTopic={(aid, tid) => {
+                        dismissOverlays(true);
+                        selectAssistant(aid);
+                        navigateChat(
+                          `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}`,
+                        );
+                      }}
+                      onSelectMessage={(aid, tid, groupId, hitQueue) => {
+                        dismissOverlays(true);
+                        selectAssistant(aid);
+                        navigateChat(
+                          `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}?m=${encodeURIComponent(groupId)}`,
+                          hitQueue,
+                        );
+                      }}
+                    />
+                  );
+                case "settings-root":
+                  return (
+                    <SettingsRootScreen
+                      origin={phase.server.url}
+                      user={phase.user}
+                      appVersion={APP_VERSION}
+                      onBack={onBack}
+                      onOpenOverlay={pushOverlay}
+                    />
+                  );
+                case "settings-general":
+                  return (
+                    <SettingsGeneralScreen
+                      origin={phase.server.url}
+                      onBack={onBack}
+                      onUpdateAppearance={handleUpdateAppearance}
+                      onRefreshChat={() =>
+                        sendToChat({
+                          type: "hostEvent",
+                          event: { type: "refresh" },
+                        })
+                      }
+                    />
+                  );
+                case "settings-models":
+                  return (
+                    <SettingsModelsScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      onBack={onBack}
+                      onInvalidateChat={handleInvalidateChat}
+                    />
+                  );
+                case "settings-shares":
+                  return (
+                    <SettingsSharesScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      onBack={onBack}
+                      onInvalidateChat={handleInvalidateChat}
+                    />
+                  );
+                case "settings-account":
+                  return (
+                    <SettingsAccountScreen
+                      origin={phase.server.url}
+                      onBack={onBack}
+                      backGuardRef={backGuardRef}
+                    />
+                  );
+                case "settings-about":
+                  return (
+                    <SettingsAboutScreen
+                      origin={phase.server.url}
+                      appVersion={APP_VERSION}
+                      onBack={onBack}
+                    />
+                  );
+                case "assistants-all":
+                  return (
+                    <AllAssistantsScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      selectedAssistantId={selectedAssistantId}
+                      importing={assistantActions.importing}
+                      onBack={onBack}
+                      onSelectAssistant={selectAssistant}
+                      onCreateAssistant={() =>
+                        pushOverlay({ kind: "assistant-editor" })
+                      }
+                      onOpenAssistantActions={
+                        assistantActions.openAssistantActions
+                      }
+                    />
+                  );
+                case "assistant-editor":
+                  return (
+                    <AssistantEditorScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      editing={overlay.editing}
+                      onBack={onBack}
+                      backGuardRef={backGuardRef}
+                      onSaved={(saved, isCreate) => {
+                        handleInvalidateChat(["assistants"]);
+                        if (isCreate) {
+                          selectAssistant(saved.id);
+                        }
+                        closeOverlay(id);
+                      }}
+                    />
+                  );
+                case "assistant-memory":
+                  return (
+                    <AssistantMemoryScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      assistant={overlay.assistant}
+                      onBack={onBack}
+                      onInvalidateChat={handleInvalidateChat}
+                      onJumpToSource={(aid, source) => {
+                        dismissOverlays(true);
+                        selectAssistant(aid);
+                        navigateChat(
+                          `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(source.topicId)}?m=${encodeURIComponent(source.groupId)}&v=${encodeURIComponent(source.messageId)}`,
+                        );
+                      }}
+                    />
+                  );
+                case "assistant-knowledge":
+                  return (
+                    <AssistantKnowledgeScreen
+                      origin={phase.server.url}
+                      userId={phase.user.id}
+                      assistant={overlay.assistant}
+                      onBack={onBack}
+                      onInvalidateChat={handleInvalidateChat}
+                      backGuardRef={backGuardRef}
+                    />
+                  );
+                case "embed":
+                  return (
+                    <EmbedSettingsOverlay
+                      origin={phase.server.url}
+                      serverName={phase.server.name}
+                      appVersion={APP_VERSION}
+                      connectedSince={phase.connectedSince}
+                      href={overlay.href}
+                      onClose={() => closeOverlay(id)}
+                      onUnmount={handleEmbedUnmount}
+                      onUnauthorized={() => {
+                        void handleUnauthorized(phase.server.url);
+                      }}
+                      onFileChooserRequest={(ev) => {
+                        fileChooserSourceRef.current = "embed";
+                        setFileChooser(ev);
+                      }}
+                      backHandlerRef={embedBackRef}
+                    />
+                  );
+              }
+            }}
           >
-            {/* Child 0: Fullscreen Native Workspace Hub */}
-            <WorkspaceHub
-              server={phase.server}
-              user={phase.user}
-              hubOpen={hubOpen}
-              selectedAssistantId={selectedAssistantId}
-              activeAssistantId={chatState.assistantId}
-              activeTopicId={
-                chatState.isTemporary ? null : chatState.topicId
-              }
-              draftKeys={draftKeys}
-              importing={assistantActions.importing}
-              onSelectAssistant={selectAssistant}
-              onOpenAssistantActions={assistantActions.openAssistantActions}
-              onCreateAssistant={() =>
-                pushOverlay({ kind: "assistant-editor" })
-              }
-              onOpenAllAssistants={() =>
-                pushOverlay({ kind: "assistants-all" })
-              }
-              onOpenTopic={(aid, tid) => {
-                selectAssistant(aid);
-                navigateChat(
-                  `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}`,
-                );
-              }}
-              onNewChat={(aid) => {
-                selectAssistant(aid);
-                navigateChat(`/assistant/${encodeURIComponent(aid)}`);
-              }}
-              onBackToChat={() => setHubOpen(false)}
-              onOpenSearch={() => pushOverlay({ kind: "search" })}
-              onOpenServerSwitcher={() => setServerSwitcherOpen(true)}
-              onOpenSettings={() => pushOverlay({ kind: "settings-root" })}
-              onSignOut={() => {
-                void handleSignOut();
-              }}
-              onCurrentTopicDeleted={(aid) => {
-                navigateChat(
-                  aid ? `/assistant/${encodeURIComponent(aid)}` : "/",
-                  undefined,
-                  { closeHub: false },
-                );
-              }}
-              onInvalidateChat={handleInvalidateChat}
-            />
-
-            {/* Child 1: Persistent Chat WebView + In-place Failure Retry */}
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                { backgroundColor: colors.surface },
-              ]}
+            <PikaSwipeDeck
+              style={StyleSheet.absoluteFill}
+              open={hubOpen}
+              swipeEnabled={!swipeBlocked}
+              requireWebSwipeOptIn={chatReady && !chatFailed}
+              onOpenChange={(e) => setHubOpen(e.nativeEvent.open)}
             >
-              <PikaWebView
-                ref={chatRef}
-                style={StyleSheet.absoluteFill}
-                pageRole="chat"
-                origin={phase.server.url}
-                serverId={phase.server.id}
-                path={phase.initialPath}
-                script={bridgeScript}
-                topInsetColor={colors.surface}
-                dynamicCss={theme.dynamicCss}
-                onMessage={(e) => handleChatMessage(e.nativeEvent.data)}
-                onLocation={(e) => {
-                  const loc = e.nativeEvent.path;
-                  if (isAuthPath(loc)) {
-                    void handleUnauthorized(phase.server.url);
-                  }
+              {/* Child 0: Fullscreen Native Workspace Hub */}
+              <WorkspaceHub
+                server={phase.server}
+                user={phase.user}
+                hubOpen={hubOpen}
+                selectedAssistantId={selectedAssistantId}
+                activeAssistantId={chatState.assistantId}
+                activeTopicId={
+                  chatState.isTemporary ? null : chatState.topicId
+                }
+                draftKeys={draftKeys}
+                importing={assistantActions.importing}
+                onSelectAssistant={selectAssistant}
+                onOpenAssistantActions={assistantActions.openAssistantActions}
+                onCreateAssistant={() =>
+                  pushOverlay({ kind: "assistant-editor" })
+                }
+                onOpenAllAssistants={() =>
+                  pushOverlay({ kind: "assistants-all" })
+                }
+                onOpenTopic={(aid, tid) => {
+                  selectAssistant(aid);
+                  navigateChat(
+                    `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}`,
+                  );
                 }}
-                onFail={(e) => {
-                  chatBootedOnceRef.current = false;
-                  setChatReady(false);
-                  setChatCanGoBack(false);
-                  setChatFailed(e.nativeEvent.reason);
-                  dismissOverlays();
+                onNewChat={(aid) => {
+                  selectAssistant(aid);
+                  navigateChat(`/assistant/${encodeURIComponent(aid)}`);
                 }}
-                onFileChooserRequest={(e) => {
-                  fileChooserSourceRef.current = "chat";
-                  setFileChooser(e.nativeEvent);
+                onBackToChat={() => setHubOpen(false)}
+                onOpenSearch={() => pushOverlay({ kind: "search" })}
+                onOpenServerSwitcher={() => setServerSwitcherOpen(true)}
+                onOpenSettings={() => pushOverlay({ kind: "settings-root" })}
+                onSignOut={() => {
+                  void handleSignOut();
                 }}
+                onCurrentTopicDeleted={(aid) => {
+                  navigateChat(
+                    aid ? `/assistant/${encodeURIComponent(aid)}` : "/",
+                    undefined,
+                    { closeHub: false },
+                  );
+                }}
+                onInvalidateChat={handleInvalidateChat}
               />
 
-              {chatFailed ? (
-                <WebViewFailOverlay
-                  reason={chatFailed}
-                  hint={t.chat.loadFailedHint}
-                  onRetry={() => {
-                    setChatFailed(null);
-                    void chatRef.current?.reload();
+              {/* Child 1: Persistent Chat WebView + In-place Failure Retry */}
+              <View
+                style={[
+                  StyleSheet.absoluteFill,
+                  { backgroundColor: colors.surface },
+                ]}
+              >
+                <PikaWebView
+                  ref={chatRef}
+                  style={StyleSheet.absoluteFill}
+                  pageRole="chat"
+                  origin={phase.server.url}
+                  serverId={phase.server.id}
+                  path={phase.initialPath}
+                  script={bridgeScript}
+                  topInsetColor={colors.surface}
+                  dynamicCss={theme.dynamicCss}
+                  onMessage={(e) => handleChatMessage(e.nativeEvent.data)}
+                  onLocation={(e) => {
+                    const loc = e.nativeEvent.path;
+                    if (isAuthPath(loc)) {
+                      void handleUnauthorized(phase.server.url);
+                    }
+                  }}
+                  onFail={(e) => {
+                    chatBootedOnceRef.current = false;
+                    setChatReady(false);
+                    setChatCanGoBack(false);
+                    setChatFailed(e.nativeEvent.reason);
+                    dismissOverlays();
+                  }}
+                  onFileChooserRequest={(e) => {
+                    fileChooserSourceRef.current = "chat";
+                    setFileChooser(e.nativeEvent);
                   }}
                 />
-              ) : null}
-            </View>
-          </PikaSwipeDeck>
 
-          {overlayStack.map((overlay, index) => {
-            let content = null;
-            switch (overlay.kind) {
-              case "search":
-                content = (
-                  <GlobalSearchScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    onClose={backFromOverlay}
-                    onSelectTopic={(aid, tid) => {
-                      dismissOverlays(true);
-                      selectAssistant(aid);
-                      navigateChat(
-                        `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}`,
-                      );
-                    }}
-                    onSelectMessage={(aid, tid, groupId, hitQueue) => {
-                      dismissOverlays(true);
-                      selectAssistant(aid);
-                      navigateChat(
-                        `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(tid)}?m=${encodeURIComponent(groupId)}`,
-                        hitQueue,
-                      );
+                {chatFailed ? (
+                  <WebViewFailOverlay
+                    reason={chatFailed}
+                    hint={t.chat.loadFailedHint}
+                    onRetry={() => {
+                      setChatFailed(null);
+                      void chatRef.current?.reload();
                     }}
                   />
-                );
-                break;
-              case "settings-root":
-                content = (
-                  <SettingsRootScreen
-                    origin={phase.server.url}
-                    user={phase.user}
-                    appVersion={APP_VERSION}
-                    onBack={backFromOverlay}
-                    onOpenOverlay={pushOverlay}
-                  />
-                );
-                break;
-              case "settings-general":
-                content = (
-                  <SettingsGeneralScreen
-                    origin={phase.server.url}
-                    onBack={backFromOverlay}
-                    onUpdateAppearance={handleUpdateAppearance}
-                    onRefreshChat={() =>
-                      sendToChat({
-                        type: "hostEvent",
-                        event: { type: "refresh" },
-                      })
-                    }
-                  />
-                );
-                break;
-              case "settings-models":
-                content = (
-                  <SettingsModelsScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    onBack={backFromOverlay}
-                    onInvalidateChat={handleInvalidateChat}
-                  />
-                );
-                break;
-              case "settings-shares":
-                content = (
-                  <SettingsSharesScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    onBack={backFromOverlay}
-                    onInvalidateChat={handleInvalidateChat}
-                  />
-                );
-                break;
-              case "settings-account":
-                content = (
-                  <SettingsAccountScreen
-                    origin={phase.server.url}
-                    onBack={backFromOverlay}
-                    backGuardRef={overlayBackGuardRef}
-                  />
-                );
-                break;
-              case "settings-about":
-                content = (
-                  <SettingsAboutScreen
-                    origin={phase.server.url}
-                    appVersion={APP_VERSION}
-                    onBack={backFromOverlay}
-                  />
-                );
-                break;
-              case "assistants-all":
-                content = (
-                  <AllAssistantsScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    selectedAssistantId={selectedAssistantId}
-                    importing={assistantActions.importing}
-                    onBack={backFromOverlay}
-                    onSelectAssistant={selectAssistant}
-                    onCreateAssistant={() =>
-                      pushOverlay({ kind: "assistant-editor" })
-                    }
-                    onOpenAssistantActions={
-                      assistantActions.openAssistantActions
-                    }
-                  />
-                );
-                break;
-              case "assistant-editor":
-                content = (
-                  <AssistantEditorScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    editing={overlay.editing}
-                    onBack={backFromOverlay}
-                    backGuardRef={overlayBackGuardRef}
-                    onSaved={(saved, isCreate) => {
-                      handleInvalidateChat(["assistants"]);
-                      if (isCreate) {
-                        selectAssistant(saved.id);
-                      }
-                      popOverlay();
-                    }}
-                  />
-                );
-                break;
-              case "assistant-memory":
-                content = (
-                  <AssistantMemoryScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    assistant={overlay.assistant}
-                    onBack={backFromOverlay}
-                    onInvalidateChat={handleInvalidateChat}
-                    onJumpToSource={(aid, source) => {
-                      dismissOverlays(true);
-                      selectAssistant(aid);
-                      navigateChat(
-                        `/assistant/${encodeURIComponent(aid)}/${encodeURIComponent(source.topicId)}?m=${encodeURIComponent(source.groupId)}&v=${encodeURIComponent(source.messageId)}`,
-                      );
-                    }}
-                  />
-                );
-                break;
-              case "assistant-knowledge":
-                content = (
-                  <AssistantKnowledgeScreen
-                    origin={phase.server.url}
-                    userId={phase.user.id}
-                    assistant={overlay.assistant}
-                    onBack={backFromOverlay}
-                    onInvalidateChat={handleInvalidateChat}
-                    backGuardRef={overlayBackGuardRef}
-                  />
-                );
-                break;
-              case "embed":
-                content = (
-                  <EmbedSettingsOverlay
-                    origin={phase.server.url}
-                    serverName={phase.server.name}
-                    appVersion={APP_VERSION}
-                    connectedSince={phase.connectedSince}
-                    href={overlay.href}
-                    onClose={popOverlay}
-                    onUnmount={handleEmbedUnmount}
-                    onUnauthorized={() => {
-                      void handleUnauthorized(phase.server.url);
-                    }}
-                    onFileChooserRequest={(ev) => {
-                      fileChooserSourceRef.current = "embed";
-                      setFileChooser(ev);
-                    }}
-                    backHandlerRef={embedBackRef}
-                  />
-                );
-                break;
-            }
-
-            return (
-              <View
-                key={`${overlay.kind}-${index}`}
-                style={[StyleSheet.absoluteFill, { zIndex: 25 + index }]}
-              >
-                {content}
+                ) : null}
               </View>
-            );
-          })}
+            </PikaSwipeDeck>
+          </OverlayStackHost>
 
           {assistantActions.sheets}
 
@@ -1742,25 +1761,25 @@ export default function AppShell() {
           />
         </View>
       ) : null}
+    </>
+  );
 
-      {/* Fullscreen Server Management Overlay (accessible from any phase) */}
-      {serverOverlay ? (
-        <View style={[StyleSheet.absoluteFill, styles.serverOverlay]}>
-          {serverOverlay.kind === "list" ? (
+  return (
+    <View style={[styles.root, { backgroundColor: colors.surface }]}>
+      {/* Fullscreen Server Management Overlay Stack (accessible from any phase) */}
+      <OverlayStackHost
+        items={serverOverlayStack}
+        clearToken={serverClearToken}
+        renderItem={({ id, overlay }) =>
+          overlay.kind === "list" ? (
             <ServerListScreen
               servers={serverState.servers}
               activeServerId={activeServer?.id ?? null}
-              onBack={() => setServerOverlay(null)}
+              onBack={() => closeServerOverlay(id)}
               onSelect={handleSelectServer}
-              onAdd={() =>
-                setServerOverlay({ kind: "form", returnToList: true })
-              }
+              onAdd={() => pushServerOverlay({ kind: "form" })}
               onEdit={(srv) =>
-                setServerOverlay({
-                  kind: "form",
-                  editing: srv,
-                  returnToList: true,
-                })
+                pushServerOverlay({ kind: "form", editing: srv })
               }
               onDelete={(srv) => {
                 void handleDeleteServer(srv);
@@ -1768,18 +1787,20 @@ export default function AppShell() {
             />
           ) : (
             <ServerFormScreen
-              initial={serverOverlay.editing}
-              onBack={() =>
-                setServerOverlay(
-                  serverOverlay.returnToList ? { kind: "list" } : null,
-                )
-              }
-              onSaveAndConnect={(input) => handleSaveServer(input, true)}
+              initial={overlay.editing}
+              onBack={() => closeServerOverlay(id)}
+              onSaveAndConnect={(input) => {
+                // The check can still succeed while the form that was left slides out.
+                if (serverOverlayStackRef.current.at(-1)?.id !== id) return;
+                return handleSaveServer(input, true);
+              }}
               onSaveOnly={(input) => handleSaveServer(input, false)}
             />
-          )}
-        </View>
-      ) : null}
+          )
+        }
+      >
+        {phaseScreen}
+      </OverlayStackHost>
 
       <ServerSwitcherSheet
         open={serverSwitcherOpen}
@@ -1787,10 +1808,8 @@ export default function AppShell() {
         activeServerId={activeServer?.id ?? null}
         onClose={() => setServerSwitcherOpen(false)}
         onSelect={handleSelectServer}
-        onAddServer={() =>
-          setServerOverlay({ kind: "form", returnToList: false })
-        }
-        onManageServers={() => setServerOverlay({ kind: "list" })}
+        onAddServer={() => pushServerOverlay({ kind: "form" })}
+        onManageServers={() => pushServerOverlay({ kind: "list" })}
       />
 
       <AttachmentMenuSheet
@@ -1805,9 +1824,6 @@ export default function AppShell() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  serverOverlay: {
-    zIndex: 40,
   },
   center: {
     flex: 1,

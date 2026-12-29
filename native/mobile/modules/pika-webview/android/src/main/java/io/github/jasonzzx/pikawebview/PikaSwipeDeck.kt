@@ -4,6 +4,9 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -56,6 +59,7 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
 
   private var velocityTracker: VelocityTracker? = null
   private var animator: ValueAnimator? = null
+  private val scrimPaint = Paint().apply { color = Color.BLACK }
 
   fun setOpenProp(targetOpen: Boolean) {
     if (!hasAppliedInitialOpen || width == 0) {
@@ -275,6 +279,16 @@ class PikaSwipeDeck(context: Context, appContext: AppContext) : ExpoView(context
       it.translationX = w * p
       it.elevation = if (p > 0.001f && p < 0.999f) 12f * density else 0f
     }
+    invalidate()
+  }
+
+  override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+    val handled = super.drawChild(canvas, child, drawingTime)
+    if (child === getChildAt(0) && progress > 0.001f && progress < 0.999f) {
+      scrimPaint.alpha = ((1f - progress) * 0.26f * 255f).toInt()
+      canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
+    }
+    return handled
   }
 
   /**
