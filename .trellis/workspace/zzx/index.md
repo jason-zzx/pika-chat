@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 89
+- **Total Sessions**: 90
 - **Last Active**: 2026-12-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~393 | Active |
+| `journal-2.md` | ~430 | Active |
 | `journal-1.md` | ~2000 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 90 | 2026-12-29 | HTML and SVG code block preview | `2fbf00e`, `21e5be4`, `3c77a27` | `feat/html-artifact-preview` |
 | 89 | 2026-12-29 | Android app visual polish | `c0775f8`, `272e04b`, `4b4fac1`, `e108a66`, `d317ee4` | `dev-v1.4` |
 | 88 | 2026-12-28 | Expo migration acceptance and v1.4.0-rc.1 | `8c5894f`, `e17c970`, `d7a9438`, `9333f6d` | `dev-v1.4` |
 | 87 | 2026-12-28 | P5 Expo Android cutover | `85ea613`, `a774823`, `a59e6be`, `bd7c6ac`, `97481cc`, `9e9c13d` | `dev-v1.4` |

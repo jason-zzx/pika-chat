@@ -391,3 +391,40 @@ Reviewed the plan for 12-28-mobile-style-polish three times, then checked the im
 
 - Before 1.4.0: add these changes to both changelogs; servers need the matching version for the new chat, sign-in and embedded settings styles
 - Accepted as is: contrast of 4.38-4.49 for a few existing web colors in light themes
+
+
+## Session 90: HTML and SVG code block preview
+<!-- trellis-session: v=2 fp=135d95f10cfccb20 -->
+
+**Date**: 2026-12-29
+**Task**: HTML and SVG code block preview
+**Branch**: `feat/html-artifact-preview`
+
+### Summary
+
+Planned and built the preview for HTML and SVG code blocks: a Preview button on finished blocks runs the code in a sandboxed iframe beside the chat, or over it on narrow screens. Isolation was tried out in Chromium, Firefox and WebKitGTK before planning; it needs no native changes, only a frame-src header. The user then asked for an open and close animation and a resizable split. Two outside reviews of the code were judged and partly taken over, and a ponytail review removed 40 more lines.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2fbf00e` | docs(trellis): plan the HTML and SVG preview |
+| `21e5be4` | feat(chat): preview HTML and SVG code blocks |
+| `3c77a27` | docs(trellis): record the HTML and SVG preview |
+
+### Testing
+
+- [OK] Web 2657 tests, lint and type check pass
+- [OK] Chromium with a real mouse: buttons, streaming and stopped replies, share page and exports, animation, dragging, limits, remembered width, reduced motion
+- [OK] Linux desktop app: isolation, animation, dragging, reading position; not repeated after the final simplification
+- [OK] Android emulator: isolation, download, Back; Windows: the user confirmed that previewed code cannot reach the desktop app's interface. Both before the animation and resizing were added
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Before 1.5: open a preview once on macOS (never tested), and try the animation and dragging on Android and Windows
+- Known limit: with reduced motion in WebKit, opening the split after jumping to a message can move the reading position by several hundred pixels; a fix belongs in MessageList
+- Changelog and version are untouched; both changelogs need an entry when 1.5 is released
