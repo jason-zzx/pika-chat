@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/12-29-html-artifact-preview/research/iframe-isolation.md", "reason": "Verified CSP, sandbox and compatibility script; why srcdoc and not blob:, and what the desktop and Android shells do with iframe navigations"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Client component boundaries, responsive layout, overlay and MessageRow invariants"}
+{"file": ".trellis/spec/frontend/chat-scroll-behavior.md", "reason": "Contracts for programmatic scrolling and container resizes when the split opens"}
+{"file": ".trellis/spec/frontend/i18n.md", "reason": "Bilingual copy for the preview button and panel"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Lint, accessibility, test discovery and what is worth testing"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Security header rules and the CSP matcher that must keep /api out"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Optional pikaNative bridge, Back handling and the navigation rule of the desktop apps"}

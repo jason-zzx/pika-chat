@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-29-html-artifact-preview/research/iframe-isolation.md", "reason": "Isolation contract to review against; already verified engines need no retest"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Lint, accessibility and testing standards"}
+{"file": ".trellis/spec/frontend/chat-scroll-behavior.md", "reason": "Scroll contracts the split must not break"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Component and layout conventions"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "How to check security headers over HTTP"}
+{"file": ".trellis/spec/guides/native-shell.md", "reason": "Back handling and navigation rules in the native shells"}
