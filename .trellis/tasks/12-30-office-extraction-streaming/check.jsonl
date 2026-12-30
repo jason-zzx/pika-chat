@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Verify extraction statuses, bounds and required tests still hold"}
+{"file": ".trellis/spec/backend/assistant-memory.md", "reason": "Verify knowledge limits, locations and coverage"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Quality gates for the change"}
+{"file": ".trellis/tasks/12-30-office-extraction-streaming/research/office-memory.md", "reason": "Baseline numbers and how to rerun the upload benchmark"}
