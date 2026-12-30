@@ -82,7 +82,7 @@ vi.mock("streamdown", () => ({
   Streamdown: ({ children }: { children?: React.ReactNode }) => (
     <div data-testid="markdown">{children}</div>
   ),
-  // citations.ts reads the default remark plugin list at module scope.
+  // remark-unclosed-fence.ts reads the default plugin list at module scope.
   defaultRemarkPlugins: {},
 }));
 

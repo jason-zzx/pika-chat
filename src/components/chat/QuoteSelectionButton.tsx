@@ -50,12 +50,14 @@ export default function QuoteSelectionButton({
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") {
+      return;
+    }
     const update = () => {
-      const container = containerRef.current;
       const selection = window.getSelection();
-      const quote =
-        container && selection ? quoteFromSelection(selection, container) : null;
-      if (!container || !selection || !quote) {
+      const quote = selection && quoteFromSelection(selection, container);
+      if (!quote) {
         setPlacement(null);
         return;
       }
@@ -74,13 +76,16 @@ export default function QuoteSelectionButton({
       });
     };
     document.addEventListener("selectionchange", update);
-    // Capture: scroll does not bubble, and the container mounts later.
+    // Capture: scroll does not bubble.
     document.addEventListener("scroll", update, true);
-    window.addEventListener("resize", update);
+    // Not the window's resize event: the artifact preview beside the list
+    // resizes it too.
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
     return () => {
       document.removeEventListener("selectionchange", update);
       document.removeEventListener("scroll", update, true);
-      window.removeEventListener("resize", update);
+      observer.disconnect();
     };
   }, [containerRef]);
 

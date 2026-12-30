@@ -17,6 +17,7 @@ import {
   Share2Icon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { useSetAssistantDefaultModel } from "@/components/assistant/use-assistants";
 import EmptyState from "@/components/common/EmptyState";
@@ -106,6 +107,11 @@ import {
 } from "@/lib/image-capabilities";
 
 import { useComposerAttachments } from "./use-composer-attachments";
+import {
+  ArtifactPreviewContext,
+  type ArtifactPreview,
+} from "./artifact-preview-context";
+import ArtifactPreviewPanel from "./ArtifactPreviewPanel";
 import ChatMapDialog from "./ChatMapDialog";
 import Composer from "./Composer";
 import { TOGGLE_ACTIVE_CLASS } from "./ComposerSelectTrigger";
@@ -354,10 +360,21 @@ export default function ChatView({
     null,
   );
   const [shareIncludeAttachments, setShareIncludeAttachments] = useState(false);
+  // The code as it was when its Preview button was pressed: regenerating,
+  // switching versions or deleting the message leaves an open preview alone.
+  const [preview, setPreview] = useState<{
+    artifact: ArtifactPreview;
+    run: number;
+    /** Closed by the user; the panel is still sliding out. */
+    closing: boolean;
+  } | null>(null);
+  const previewPanelRef = useRef<HTMLElement>(null);
+  const previewTriggerRef = useRef<HTMLElement>(null);
   const [shareTopicId, setShareTopicId] = useState(activeTopicId);
   if (activeTopicId !== shareTopicId) {
     setShareTopicId(activeTopicId);
     setShareSelection(null);
+    setPreview(null);
   }
   // Bumped on every send so MessageList scrolls the new message to the top
   // of the viewport and pins follow-output auto-scroll for the reply.
@@ -935,6 +952,17 @@ export default function ChatView({
   // react-hooks/set-state-in-effect.
   const targetMessageKey = searchParams.get("m");
   const targetVersion = searchParams.get("v");
+  // On narrow screens the preview would cover the target. Closed here rather
+  // than in the jump, which measures positions in the restored layout. Only for
+  // a new target: the param stays for a moment after the jump, and a preview
+  // opened by then has to stay open.
+  const [previewJumpKey, setPreviewJumpKey] = useState(targetMessageKey);
+  if (targetMessageKey !== previewJumpKey) {
+    setPreviewJumpKey(targetMessageKey);
+    if (targetMessageKey !== null) {
+      setPreview(null);
+    }
+  }
   useEffect(() => {
     if (targetMessageKey === null) {
       // Param stripped after a jump (or never present): re-arm so clicking
@@ -1888,6 +1916,34 @@ export default function ChatView({
     }
   }
 
+  function runPreview(artifact: ArtifactPreview) {
+    setPreview((current) => ({
+      artifact,
+      run: (current?.run ?? 0) + 1,
+      closing: false,
+    }));
+  }
+
+  // Both flush before moving the focus: the panel has to exist, and the chat
+  // column has to be visible again, to take it.
+  const openPreview = useStableCallback(
+    (artifact: ArtifactPreview, trigger: HTMLElement) => {
+      previewTriggerRef.current = trigger;
+      // Pressing a button keeps the selection, and with it the floating Quote
+      // button, which would cover the preview.
+      window.getSelection()?.removeAllRanges();
+      flushSync(() => runPreview(artifact));
+      previewPanelRef.current?.focus({ preventScroll: true });
+    },
+  );
+
+  function closePreview() {
+    flushSync(() =>
+      setPreview((current) => current && { ...current, closing: true }),
+    );
+    previewTriggerRef.current?.focus({ preventScroll: true });
+  }
+
   // Close first, then scroll on the next frame: the dialog's exit animation
   // still holds the layout (and scroll lock) during this commit.
   function handleSelectMessage(key: string) {
@@ -2184,211 +2240,234 @@ export default function ChatView({
     Boolean(topicId) && history.isPending && !hasLiveChat(chatId);
 
   return (
-    <div
-      className="relative flex min-h-0 flex-1 flex-col"
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleFileDrop}
-    >
-      <DocumentTitle name={showDocumentTitle ? headerTitle : null} />
-      <InsetHeader
-        title={headerTitle}
-        subtitle={headerSubtitle}
-        actions={
-          <>
-            {shareEntry}
-            {headerActions}
-          </>
-        }
-      />
-      {temporaryBanner}
-      {historyPending ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <p className="text-base text-muted-foreground md:text-sm">{t("loading")}</p>
-        </div>
-      ) : (
-        // Wrapper is the positioning ancestor for SearchHitNav: `bottom-20`
-        // must measure from the message area, not the outer container that
-        // also holds the Composer (it would land inside the composer band).
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <MessageAvailabilityContext value={messageAvailability}>
-            <MessageList
-              ref={messageListRef}
-              messages={visibleMessages}
-              streaming={listStreaming}
-              streamingMessageId={listStreamingMessageId}
-              sendSignal={sendSignal}
-              assistantName={resolvedAssistant?.name}
-              assistantIcon={resolvedAssistant?.icon}
-              onRegenerate={listOnRegenerate}
-              onDelete={listOnDelete}
-              onDeleteRegenerate={listOnDeleteRegenerate}
-              onSelectVersion={listOnSelectVersion}
-              onTranslate={listOnTranslate}
-              onEditImage={listOnEditImage}
-              onEditSubmit={listOnEditSubmit}
-              translating={translating}
-              highlightKey={highlightKey}
-              onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
-              onQuoteJump={listOnQuoteJump}
-              onShare={listOnShare}
-              selection={
-                shareSelection
-                  ? {
-                      selectedKeys: shareEffectiveKeys,
-                      selectableKeys: shareSelectableKeys,
-                      onToggle: listOnToggleShare,
-                    }
-                  : null
-              }
-              compression={{
-                upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
-                upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
-                summaryText: topicDetail.data?.summaryText ?? null,
-                inProgress: compressing,
-              }}
-            />
-          </MessageAvailabilityContext>
-          {hitNav ? (
-            <SearchHitNav
-              index={hitNav.index}
-              total={hitNav.hits.length}
-              onPrev={() => goToHit(hitNav.index - 1)}
-              onNext={() => goToHit(hitNav.index + 1)}
-              onClose={() => setHitNav(null)}
-            />
-          ) : null}
-        </div>
-      )}
-      {error && !failureShownInTranscript ? (
-        <ComposerError
-          text={apiErrorMessageFromUnknown(error, tErrors, "actions.sendMessage")}
-        />
-      ) : null}
-      {actionError ? <ComposerError text={actionError} /> : null}
-      {defaultModelError ? <ComposerError text={defaultModelError} /> : null}
-      {dragActive ? (
-        // Decorative, transient feedback for pointer users; the labelled
-        // attach button is the keyboard/screen-reader path.
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 m-2 flex items-center justify-center rounded-xl border-2 border-dashed border-foreground/40 bg-background/80"
-        >
-          <p className="text-base font-medium text-foreground md:text-sm">
-            {tFiles("dropHint")}
-          </p>
-        </div>
-      ) : null}
-      {shareSelection && activeTopicId ? (
-        <ShareSelectionBar
-          messages={messages.filter((message) =>
-            shareEffectiveKeys.has(shareKeyOf(message)),
-          )}
-          topicId={activeTopicId}
-          title={headerTitle}
-          assistantName={resolvedAssistant?.name ?? tAssistant("defaultName")}
-          assistantIcon={resolvedAssistant?.icon ?? DEFAULT_ASSISTANT_ICON}
-          includeAttachments={shareIncludeAttachments}
-          onIncludeAttachmentsChange={setShareIncludeAttachments}
-          onCancel={() => setShareSelection(null)}
-        />
-      ) : (
-        <Composer
-          key={draftKey}
-          draftKey={draftKey}
-          model={pickedModel}
-          onModelChange={handleModelChange}
-          assistantId={resolvedAssistantId}
-          skills={skills}
-          mcp={allowSkills && userId && resolvedAssistantId ? { assistantId: resolvedAssistantId } : undefined}
-          memory={{
-            enabled: resolvedAssistant?.memoryEnabled ?? false,
-            temporary: isTemporary,
-            onChange: resolvedAssistant && !memorySaving && !isTemporary ? toggleMemory : undefined,
-          }}
-          knowledge={{
-            enabled: isTemporary ? temporaryKnowledge : resolvedAssistant?.knowledgeEnabled ?? false,
-            temporary: isTemporary,
-            onChange: isTemporary ? (resolvedAssistantId ? toggleKnowledge : undefined)
-              : resolvedAssistant && !knowledgeSaving ? toggleKnowledge : undefined,
-          }}
-          onAssistantChange={setRecentAssistantId}
-          showAssistantPicker={showAssistantPicker}
-          // A stopped, unannounced send keeps `inFlight` (sending and message
-          // actions stay disabled until its Chat settles) but shows no Stop.
-          inFlight={inFlight && !stopPending}
-          locked={composerLocked}
-          modelPickerDisabled={
-            setAssistantDefault.isPending ||
-            (!resolvedAssistantId && tree.isPending)
-          }
-          canSend={canSend}
-          onSend={handleSend}
-          onStop={() => {
-            void handleStop();
-          }}
-          reasoningEffort={reasoningEffort}
-          onReasoningEffortChange={setReasoningEffort}
-          onOpenChatMap={
-            hasTopicMessages ? () => setChatMapOpen(true) : undefined
-          }
-          onNewTopic={resolvedAssistantId ? () => {
-            // Hand focus across the page or keyed Composer remount.
-            if (isTemporary || pathname !== assistantDraftHref(resolvedAssistantId)) {
-              useComposerStore.getState().setFocusDraftKey(composerDraftKey(undefined, resolvedAssistantId));
-            }
-            // Like the sidebar, also leave temporary chats on the same draft URL.
-            useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
-            appNav.openAssistant(resolvedAssistantId);
-          } : undefined}
-          onCompress={
-            hasTopicMessages ? () => setCompressConfirmOpen(true) : undefined
-          }
-          compressDisabled={compressDisabled}
-          compressHint={limitedContext ? tCompression("contextLimit") : undefined}
-          attachments={attachments}
-          onAddFiles={addFiles}
-          onRemoveAttachment={removeAttachment}
-          onRetryAttachment={retryAttachment}
-          imageParams={imageParams}
-          onImageParamsChange={(next) => setImageParams(draftKey, next)}
-          focusSignal={composerFocusSignal}
-          quote={quote}
-          onRemoveQuote={() => setQuote(draftKey, null)}
-          onQuoteJump={handleQuoteJump}
-        />
-      )}
-      <ChatMapDialog
-        open={chatMapOpen}
-        onOpenChange={setChatMapOpen}
-        messages={visibleMessages}
-        onSelect={handleSelectMessage}
-      />
-      <AlertDialog
-        open={compressConfirmOpen}
-        onOpenChange={setCompressConfirmOpen}
+    <div className="relative flex min-h-0 flex-1 overflow-x-clip">
+      <div
+        className={cn(
+          "relative flex min-w-0 flex-1 flex-col",
+          // The transition keeps the chat visible until the preview covers it.
+          preview &&
+            !preview.closing &&
+            "transition-[visibility] duration-200 motion-reduce:transition-none max-xl:invisible",
+        )}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleFileDrop}
       >
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tCompression("confirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {tCompression("confirmDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setCompressConfirmOpen(false);
-                void handleCompress();
-              }}
-            >
-              {tCompression("confirmAction")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        <DocumentTitle name={showDocumentTitle ? headerTitle : null} />
+        <InsetHeader
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          actions={
+            <>
+              {shareEntry}
+              {headerActions}
+            </>
+          }
+        />
+        {temporaryBanner}
+        {historyPending ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+            <p className="text-base text-muted-foreground md:text-sm">{t("loading")}</p>
+          </div>
+        ) : (
+          // Wrapper is the positioning ancestor for SearchHitNav: `bottom-20`
+          // must measure from the message area, not the outer container that
+          // also holds the Composer (it would land inside the composer band).
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <MessageAvailabilityContext value={messageAvailability}>
+              {/* Not around the share bar: the HTML export and the image card
+                  render from there and must stay without previews. */}
+              <ArtifactPreviewContext value={openPreview}>
+                <MessageList
+                  ref={messageListRef}
+                  messages={visibleMessages}
+                  streaming={listStreaming}
+                  streamingMessageId={listStreamingMessageId}
+                  sendSignal={sendSignal}
+                  assistantName={resolvedAssistant?.name}
+                  assistantIcon={resolvedAssistant?.icon}
+                  onRegenerate={listOnRegenerate}
+                  onDelete={listOnDelete}
+                  onDeleteRegenerate={listOnDeleteRegenerate}
+                  onSelectVersion={listOnSelectVersion}
+                  onTranslate={listOnTranslate}
+                  onEditImage={listOnEditImage}
+                  onEditSubmit={listOnEditSubmit}
+                  translating={translating}
+                  highlightKey={highlightKey}
+                  onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
+                  onQuoteJump={listOnQuoteJump}
+                  onShare={listOnShare}
+                  selection={
+                    shareSelection
+                      ? {
+                          selectedKeys: shareEffectiveKeys,
+                          selectableKeys: shareSelectableKeys,
+                          onToggle: listOnToggleShare,
+                        }
+                      : null
+                  }
+                  compression={{
+                    upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
+                    upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
+                    summaryText: topicDetail.data?.summaryText ?? null,
+                    inProgress: compressing,
+                  }}
+                />
+              </ArtifactPreviewContext>
+            </MessageAvailabilityContext>
+            {hitNav ? (
+              <SearchHitNav
+                index={hitNav.index}
+                total={hitNav.hits.length}
+                onPrev={() => goToHit(hitNav.index - 1)}
+                onNext={() => goToHit(hitNav.index + 1)}
+                onClose={() => setHitNav(null)}
+              />
+            ) : null}
+          </div>
+        )}
+        {error && !failureShownInTranscript ? (
+          <ComposerError
+            text={apiErrorMessageFromUnknown(error, tErrors, "actions.sendMessage")}
+          />
+        ) : null}
+        {actionError ? <ComposerError text={actionError} /> : null}
+        {defaultModelError ? <ComposerError text={defaultModelError} /> : null}
+        {dragActive ? (
+          // Decorative, transient feedback for pointer users; the labelled
+          // attach button is the keyboard/screen-reader path.
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 m-2 flex items-center justify-center rounded-xl border-2 border-dashed border-foreground/40 bg-background/80"
+          >
+            <p className="text-base font-medium text-foreground md:text-sm">
+              {tFiles("dropHint")}
+            </p>
+          </div>
+        ) : null}
+        {shareSelection && activeTopicId ? (
+          <ShareSelectionBar
+            messages={messages.filter((message) =>
+              shareEffectiveKeys.has(shareKeyOf(message)),
+            )}
+            topicId={activeTopicId}
+            title={headerTitle}
+            assistantName={resolvedAssistant?.name ?? tAssistant("defaultName")}
+            assistantIcon={resolvedAssistant?.icon ?? DEFAULT_ASSISTANT_ICON}
+            includeAttachments={shareIncludeAttachments}
+            onIncludeAttachmentsChange={setShareIncludeAttachments}
+            onCancel={() => setShareSelection(null)}
+          />
+        ) : (
+          <Composer
+            key={draftKey}
+            draftKey={draftKey}
+            model={pickedModel}
+            onModelChange={handleModelChange}
+            assistantId={resolvedAssistantId}
+            skills={skills}
+            mcp={allowSkills && userId && resolvedAssistantId ? { assistantId: resolvedAssistantId } : undefined}
+            memory={{
+              enabled: resolvedAssistant?.memoryEnabled ?? false,
+              temporary: isTemporary,
+              onChange: resolvedAssistant && !memorySaving && !isTemporary ? toggleMemory : undefined,
+            }}
+            knowledge={{
+              enabled: isTemporary ? temporaryKnowledge : resolvedAssistant?.knowledgeEnabled ?? false,
+              temporary: isTemporary,
+              onChange: isTemporary ? (resolvedAssistantId ? toggleKnowledge : undefined)
+                : resolvedAssistant && !knowledgeSaving ? toggleKnowledge : undefined,
+            }}
+            onAssistantChange={setRecentAssistantId}
+            showAssistantPicker={showAssistantPicker}
+            // A stopped, unannounced send keeps `inFlight` (sending and message
+            // actions stay disabled until its Chat settles) but shows no Stop.
+            inFlight={inFlight && !stopPending}
+            locked={composerLocked}
+            modelPickerDisabled={
+              setAssistantDefault.isPending ||
+              (!resolvedAssistantId && tree.isPending)
+            }
+            canSend={canSend}
+            onSend={handleSend}
+            onStop={() => {
+              void handleStop();
+            }}
+            reasoningEffort={reasoningEffort}
+            onReasoningEffortChange={setReasoningEffort}
+            onOpenChatMap={
+              hasTopicMessages ? () => setChatMapOpen(true) : undefined
+            }
+            onNewTopic={resolvedAssistantId ? () => {
+              // Hand focus across the page or keyed Composer remount.
+              if (isTemporary || pathname !== assistantDraftHref(resolvedAssistantId)) {
+                useComposerStore.getState().setFocusDraftKey(composerDraftKey(undefined, resolvedAssistantId));
+              }
+              // Like the sidebar, also leave temporary chats on the same draft URL.
+              useTemporaryTopicStore.getState().requestLeaveTemporaryTopic();
+              appNav.openAssistant(resolvedAssistantId);
+            } : undefined}
+            onCompress={
+              hasTopicMessages ? () => setCompressConfirmOpen(true) : undefined
+            }
+            compressDisabled={compressDisabled}
+            compressHint={limitedContext ? tCompression("contextLimit") : undefined}
+            attachments={attachments}
+            onAddFiles={addFiles}
+            onRemoveAttachment={removeAttachment}
+            onRetryAttachment={retryAttachment}
+            imageParams={imageParams}
+            onImageParamsChange={(next) => setImageParams(draftKey, next)}
+            focusSignal={composerFocusSignal}
+            quote={quote}
+            onRemoveQuote={() => setQuote(draftKey, null)}
+            onQuoteJump={handleQuoteJump}
+          />
+        )}
+        <ChatMapDialog
+          open={chatMapOpen}
+          onOpenChange={setChatMapOpen}
+          messages={visibleMessages}
+          onSelect={handleSelectMessage}
+        />
+        <AlertDialog
+          open={compressConfirmOpen}
+          onOpenChange={setCompressConfirmOpen}
+        >
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{tCompression("confirmTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {tCompression("confirmDescription")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  setCompressConfirmOpen(false);
+                  void handleCompress();
+                }}
+              >
+                {tCompression("confirmAction")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+      {preview ? (
+        <ArtifactPreviewPanel
+          ref={previewPanelRef}
+          preview={preview.artifact}
+          run={preview.run}
+          closing={preview.closing}
+          onRefresh={() => runPreview(preview.artifact)}
+          onClose={closePreview}
+          onClosed={() => setPreview(null)}
+        />
+      ) : null}
     </div>
   );
 }

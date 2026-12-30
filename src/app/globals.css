@@ -236,6 +236,9 @@
     }
   }
 
+  --animate-artifact-preview-in: artifact-preview-in 200ms ease-out;
+  --animate-artifact-preview-out: artifact-preview-out 200ms ease-out forwards;
+
   --animate-tools-forward: tools-forward 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-tools-back: tools-back 180ms cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -258,6 +261,35 @@
     to {
       opacity: 1;
       transform: translateX(0);
+    }
+  }
+}
+
+/* Below xl the preview slides over the chat. Beside the chat its margin moves
+   instead: the chat gives way, and the preview keeps its width. Both share their
+   names, or crossing the breakpoint would play the animation again. */
+@keyframes artifact-preview-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes artifact-preview-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (width >= 80rem) {
+  @keyframes artifact-preview-in {
+    from {
+      margin-right: calc(-1 * var(--preview-width));
+    }
+  }
+
+  @keyframes artifact-preview-out {
+    to {
+      margin-right: calc(-1 * var(--preview-width));
     }
   }
 }
