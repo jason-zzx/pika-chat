@@ -413,7 +413,8 @@ describe("AssistantTree", () => {
       topic({ id: "t-plain", title: "Plain" }),
     ]);
 
-    const topics = await screen.findByRole("button", { name: "Topics" });
+    await screen.findByRole("button", { name: "Favorite" });
+    const topics = screen.getByRole("button", { name: "Topics" });
     expect(topics).toHaveAttribute("aria-expanded", "true");
 
     fireEvent.click(topics);
@@ -460,7 +461,8 @@ describe("AssistantTree", () => {
       topic({ id: "t-plain", title: "Plain" }),
     ]);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Topics" }));
+    await screen.findByRole("button", { name: "Favorite" });
+    fireEvent.click(screen.getByRole("button", { name: "Topics" }));
     // Favorite still toggles while Topics is collapsed.
     fireEvent.click(screen.getByRole("button", { name: "Favorite" }));
 
@@ -814,6 +816,28 @@ describe("AssistantTree", () => {
     expect(topicLink.closest("[data-slot=sidebar-group]")).toHaveClass(
       "group-data-[collapsible=icon]:hidden",
     );
+  });
+
+  it("opens the topic list from the collapsed rail and closes it on navigation", async () => {
+    renderPane([
+      topic({ id: "t-fav", title: "Pinned", isFavorite: true }),
+      topic({ id: "t-plain", title: "Plain" }),
+    ]);
+    await screen.findByRole("link", { name: "Plain" });
+    // The section toggle shares the name but is expanded.
+    const railButton = { name: "Topics", expanded: false };
+    expect(screen.queryByRole("button", railButton)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    vi.mocked(listTopicPage).mockClear();
+    fireEvent.click(screen.getByRole("button", railButton));
+
+    const popover = await screen.findByRole("dialog", { name: "Topics" });
+    expect(within(popover).getByRole("link", { name: "Pinned" })).toBeVisible();
+    expect(listTopicPage).not.toHaveBeenCalled();
+
+    fireEvent.click(within(popover).getByRole("link", { name: "Plain" }));
+    await waitFor(() => expect(popover).not.toBeInTheDocument());
   });
 
   it("shows tooltips for every interactive item when the sidebar is collapsed", async () => {
