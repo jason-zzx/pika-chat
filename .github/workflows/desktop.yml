@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
-      remote-only:
-        description: Package only Pika Chat Remote. Pull requests do, because the full app takes the longest.
+      quick:
+        description: Package only Pika Chat Remote, and only on Linux. Pull requests and pushes to main do.
         type: boolean
     secrets:
       TAURI_SIGNING_PRIVATE_KEY:
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+        os: ${{ fromJSON(inputs.quick && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest", "macos-15-intel"]') }}
     defaults:
       run:
         # pwsh on Windows checks only the last command's exit code.
@@ -74,13 +74,13 @@ jobs:
         with:
           node-version: 24
           cache: 'pnpm'
-          cache-dependency-path: ${{ inputs.remote-only && 'native/pnpm-lock.yaml' || '**/pnpm-lock.yaml' }}
+          cache-dependency-path: ${{ inputs.quick && 'native/pnpm-lock.yaml' || '**/pnpm-lock.yaml' }}
 
       - name: Install native dependencies
         run: pnpm -C .. install --frozen-lockfile
 
       - name: Build the local server
-        if: ${{ !inputs.remote-only }}
+        if: ${{ !inputs.quick }}
         working-directory: .
         # Next.js evaluates server modules during `next build` page-data collection;
         # pass dummy values matching Dockerfile so CI builds succeed without secrets.
@@ -100,7 +100,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          for app in ${{ inputs.remote-only && 'dist:remote' || 'dist dist:remote' }}; do
+          for app in ${{ inputs.quick && 'dist:remote' || 'dist dist:remote' }}; do
             pnpm $app ${TAURI_SIGNING_PRIVATE_KEY:+--config src-tauri/tauri.updates.conf.json}
             node scripts/release-assets.mjs collect src-tauri/target/release/bundle src-tauri/target/packages
           done
@@ -127,27 +127,27 @@ jobs:
 
       # The full app comes first: its test ends the app, while the one that is only started keeps running.
       - name: Operate the full app from its deb
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.remote-only && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.quick && runner.os == 'Linux' }}
         run: |
           apt-get install -y --no-install-recommends ./src-tauri/target/packages/pika-chat-[0-9]*.deb
           HOME=$(mktemp -d) xvfb-run dbus-run-session node scripts/smoke-local.mjs pika-chat
 
       - name: Operate the full app from its AppImage
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.remote-only && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.quick && runner.os == 'Linux' }}
         env:
           # The container cannot mount it.
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: HOME=$(mktemp -d) xvfb-run dbus-run-session node scripts/smoke-local.mjs src-tauri/target/packages/pika-chat-[0-9]*.AppImage
 
       - name: Install and operate the full app
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.remote-only && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.quick && runner.os == 'Windows' }}
         shell: pwsh
         run: |
           Start-Process (Get-Item src-tauri/target/packages/pika-chat-[0-9]*.exe).FullName -ArgumentList '/S' -Wait
           node scripts/smoke-local.mjs "$env:LOCALAPPDATA/Pika Chat/pika-chat.exe"
 
       - name: Operate the full app from its disk image
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.remote-only && runner.os == 'macOS' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.quick && runner.os == 'macOS' }}
         run: |
           hdiutil attach src-tauri/target/packages/pika-chat-[0-9]*.dmg -mountpoint "$RUNNER_TEMP/image"
           node scripts/smoke-local.mjs open "$RUNNER_TEMP/image/Pika Chat.app"
