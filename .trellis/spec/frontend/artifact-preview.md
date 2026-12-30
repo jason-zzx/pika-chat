@@ -18,7 +18,7 @@ page, and reloading has to be a way out.
 | File | Role |
 |---|---|
 | `lib/artifact-preview.ts` | which blocks qualify, the document for the iframe |
-| `chat/ArtifactCodeBlock.tsx` | Streamdown custom renderer: code block + Preview button |
+| `chat/ArtifactCodeBlock.tsx` | Streamdown custom renderer: code block + Preview or Save as skill button |
 | `chat/artifact-preview-context.ts` | opens a preview; null means no button |
 | `chat/remark-unclosed-fence.ts` | marks blocks whose closing fence is missing |
 | `chat/ArtifactPreviewPanel.tsx` | toolbar, iframe and the separator that resizes the split |
@@ -73,6 +73,24 @@ Firefox; jsdom runs none of it.
   Quotes store their position as a number of characters in the message's text
   nodes (`quote-range.ts`); visible text added to a code block would shift every
   quote after it. The same goes for any other text added to rendered markdown.
+
+## Skill blocks
+
+A closed `skill` block, the output of the built-in
+[skill-creator](../backend/chat-search-tools.md), gets a **Save as skill** button
+from the same renderer. It depends on the block alone, not on the skill selected
+for that turn: revisions come from later turns without one.
+
+- `SkillDraftContext` is null for guests and has the same scope as
+  `ArtifactPreviewContext`.
+- `ChatView` parses the block with `lib/skill-entry.ts`, which the ZIP import
+  shares. Parser and `SkillEditor` load on the first press, not with the chat. An
+  unreadable block opens with its whole text as the body and a hint; do not
+  repair the YAML.
+- `SkillEditor` with a `draft` compares the current name with the owned skills: a
+  match turns saving into an update and says what it replaces, another name saves
+  a new skill. The draft in the chat never learns about edits made in the editor.
+- The fence has four backticks, because a skill often contains code blocks.
 
 ## Panel
 

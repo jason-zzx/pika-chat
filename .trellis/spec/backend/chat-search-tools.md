@@ -12,7 +12,7 @@ services → routes → `streamText` → stored parts → UI.
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET/POST /api/skills` | List summaries / create with `{name, description, body, assistantId?}` |
+| `GET/POST /api/skills` | List summaries with `revision` / create with `{name, description, body, assistantId?}` |
 | `GET/PATCH/DELETE /api/skills/[id]` | Owner detail includes `body`, `revision` (updated_at in ms), sorted `resources?: {path,text}[]`. PATCH requires `revision` and at least one field or resource edit. Omitted paths and `resources: []` preserve existing resources. |
 | `GET /api/skills/[id]/export` | Private no-store ZIP attachment: regenerated SKILL.md (YAML name and description plus saved body) and saved text resources at relative paths. No bindings, discarded metadata, skipped files or implicit directories. |
 | `GET/PATCH /api/assistants/[id]/skills` | Summaries with `enabled` / set `{skillId, enabled}` |
@@ -29,6 +29,9 @@ ZIP updates replace the entire resource set with accepted text files. If an old 
 path becomes binary, show it once as skipped, but do not retain its previous text.
 PATCH instead edits existing paths only, checks combined serialized text size and
 rolls back all edits on unknown paths. Model reads still require separate resource grants.
+A draft from a chat updates a skill of the same name through PATCH, never
+through the ZIP path, so files and bindings stay. It sends the `revision` of the
+list that matched the name: a skill renamed or edited meanwhile is `skill.stale`.
 
 Both writes advance `updatedAt` to `max(Date.now(), revision + 1)` in the transaction.
 `SkillEditor` freezes the initial detail and its revision together: never submit an
@@ -176,6 +179,16 @@ store in `files`, run code or install dependencies. String limits use UTF-16 uni
   `skillIds`, intersect with current bindings for the catalog (names and
   descriptions only), and recheck ownership and binding on each read. Neither
   mode freezes text or authorizes actions or [memory writes](./assistant-memory.md).
+- **Built-in skill**: `SKILL_CREATOR` (`src/lib/schemas/skill.ts`) has a fixed ID
+  and no row; its text is `src/server/ai/skill-creator.ts`. `use-slash-menu.tsx`
+  adds it after the owned skills once their list has loaded: alone, Enter could
+  confirm it in place of a skill still loading. No API lists it, so it has no
+  switch and costs ordinary turns nothing. Admission and `skillExtensions` skip
+  the row lookup for this ID only; bindings still require an owned skill. A
+  follow-up turn sees the draft in the history but not the text, which is why it
+  asks for a complete draft at once and, when it has to ask first, for the user
+  to select it again. See [Artifact Preview](../frontend/artifact-preview.md)
+  "Skill blocks" for saving.
 - **Grants** (`src/server/ai/skill-tools.ts`): load the latest body with
   `resources?: string[]` (paths, not contents). Explicit selection supplies both
   in `<skill-reference>` JSON before step one, without `loadSkill`. Automatic
