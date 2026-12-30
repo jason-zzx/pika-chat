@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   ChevronsUpDownIcon,
   Loader2Icon,
+  MessagesSquareIcon,
   MoreHorizontalIcon,
   PlusIcon,
   StarIcon,
@@ -63,6 +64,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   SidebarContent,
   SidebarGroup,
@@ -608,20 +614,9 @@ function AssistantPane({
   onRenameTopic: (topic: Topic) => void;
   onDeleteTopic: (topic: Topic) => void;
 }) {
-  const topicsContentId = useId();
-  const favoritesContentId = useId();
   const t = useTranslations("Layout");
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state } = useSidebar();
   const isNative = usePikaNative() !== null;
-  const sections = useSyncExternalStore(
-    subscribeTopicSections,
-    topicSectionsSnapshot,
-    topicSectionsServerSnapshot,
-  );
-  const streamingTopics = useStreamingTopics();
-  // Observe the bridge's account-scoped summary without a second polling loop.
-  const active = useActiveGenerations(useAccountUserId(), false);
-  const approvals = new Set(active.data?.generations.filter((row) => row.pendingApprovalIds?.length).map((row) => row.topicId));
   // No topic in the URL means this assistant's new-topic draft is the open
   // chat; its marker only shows once the user has left it.
   const newTopicHasDraft = useComposerStore(
@@ -630,44 +625,18 @@ function AssistantPane({
       Boolean(state.drafts[composerDraftKey(undefined, assistant.id)]?.trim()),
   );
 
-  function toggleSection(key: keyof TopicSections) {
-    setTopicSections({ ...sections, [key]: !sections[key] });
-  }
-
   const pages = useTopicPages(assistant.id);
   const favorites = useFavoriteTopics(assistant.id);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const favoriteTopics = favorites.data?.topics ?? [];
-  const otherTopics = pages.data?.pages.flatMap((page) => page.topics) ?? [];
-  const loadedPages = pages.data?.pages.length ?? 0;
-  const fetchNextPage = pages.fetchNextPage;
-  const canAutoLoad =
-    sections.topics &&
-    pages.hasNextPage &&
-    !pages.isFetching &&
-    !pages.isFetchNextPageError;
-
-  // Recreated after every loaded page: a fresh observe() reports the
-  // sentinel's current state, so a page shorter than the viewport keeps loading.
-  // Gated on isFetching, not isFetchingNextPage: fetchNextPage cancels an
-  // in-flight refetch of the loaded pages (cancelRefetch defaults to true).
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel || !canAutoLoad) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          void fetchNextPage();
-        }
-      },
-      { root: scrollRef.current, rootMargin: "0px 0px 200px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [canAutoLoad, loadedPages, fetchNextPage]);
+  // One set of queries for both places the list renders: a second observer in
+  // the rail popover would refetch every loaded page on each hover.
+  const topicList = {
+    assistantId: assistant.id,
+    activeTopicId,
+    pages,
+    favorites,
+    onRenameTopic,
+    onDeleteTopic,
+  };
 
   return (
     <>
@@ -733,119 +702,251 @@ function AssistantPane({
                 <Trash2Icon />
               </SidebarMenuAction>
             </SidebarMenuItem>
+            {state === "collapsed" && !isMobile ? (
+              <RailTopicList {...topicList} />
+            ) : null}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
       <SidebarGroup className="flex min-h-0 flex-1 flex-col overflow-hidden group-data-[collapsible=icon]:hidden">
-        <SidebarGroupContent
-          ref={scrollRef}
-          className="thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-clip overflow-y-auto md:gap-1"
-        >
-          {favoriteTopics.length > 0 ? (
-            <div>
-              <SectionToggle
-                label={t("tree.favoritesSection")}
-                open={sections.favorites}
-                controls={favoritesContentId}
-                onToggle={() => toggleSection("favorites")}
-              />
-              <div
-                id={favoritesContentId}
-                className={collapseContainer(sections.favorites)}
-                aria-hidden={!sections.favorites}
-                inert={!sections.favorites}
-              >
-                <div className="min-h-0 overflow-hidden">
-                  <SidebarMenu>
-                    {favoriteTopics.map((topic) => (
-                      <TopicRow
-                        key={topic.id}
-                        topic={topic}
-                        assistantId={assistant.id}
-                        isActive={topic.id === activeTopicId}
-                        streaming={streamingTopics.has(topic.id)}
-                        awaitingApproval={approvals.has(topic.id)}
-                        onRename={onRenameTopic}
-                        onDelete={onDeleteTopic}
-                      />
-                    ))}
-                  </SidebarMenu>
-                </div>
-              </div>
-            </div>
-          ) : null}
-          <div>
-            <SectionToggle
-              label={t("tree.topicsSection")}
-              open={sections.topics}
-              controls={topicsContentId}
-              onToggle={() => toggleSection("topics")}
-            />
-            <div
-              id={topicsContentId}
-              className={collapseContainer(sections.topics)}
-              aria-hidden={!sections.topics}
-              inert={!sections.topics}
-            >
-              <div className="min-h-0 overflow-hidden">
-                {pages.isPending ? (
-                  <LoadingRows />
-                ) : !pages.data ? (
-                  <EmptyState
-                    title={t("tree.loadFailedTitle")}
-                    description={t("tree.loadFailedDescription")}
-                  />
-                ) : otherTopics.length === 0 && favorites.data?.topics.length === 0 ? (
-                  <EmptyState
-                    title={t("tree.noTopicsTitle")}
-                    description={t("tree.noTopicsDescription")}
-                  />
-                ) : (
-                  <>
-                    <SidebarMenu>
-                      {otherTopics.map((topic) => (
-                        <TopicRow
-                          key={topic.id}
-                          topic={topic}
-                          assistantId={assistant.id}
-                          isActive={topic.id === activeTopicId}
-                          streaming={streamingTopics.has(topic.id)}
-                          awaitingApproval={approvals.has(topic.id)}
-                          onRename={onRenameTopic}
-                          onDelete={onDeleteTopic}
-                        />
-                      ))}
-                    </SidebarMenu>
-                    {pages.hasNextPage ? <div ref={sentinelRef} aria-hidden="true" className="h-px" /> : null}
-                    {pages.isFetchingNextPage ? (
-                      <div className="flex justify-center py-2">
-                        <Loader2Icon
-                          aria-hidden="true"
-                          className="size-4 animate-spin text-muted-foreground"
-                        />
-                      </div>
-                    ) : null}
-                    {pages.isFetchNextPageError ? (
-                      <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
-                        <span>{t("tree.loadMoreFailed")}</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void fetchNextPage()}
-                        >
-                          {t("tree.retry")}
-                        </Button>
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </SidebarGroupContent>
+        <TopicList {...topicList} onNavigate={() => setOpenMobile(false)} />
       </SidebarGroup>
     </>
+  );
+}
+
+type TopicListProps = {
+  assistantId: string;
+  activeTopicId: string | undefined;
+  pages: ReturnType<typeof useTopicPages>;
+  favorites: ReturnType<typeof useFavoriteTopics>;
+  onNavigate: () => void;
+  onRenameTopic: (topic: Topic) => void;
+  onDeleteTopic: (topic: Topic) => void;
+};
+
+/** Icon-rail stand-in for the hidden topic list. Mounted only while the
+ * sidebar is collapsed, so expanding it also drops the open popover. */
+function RailTopicList({
+  onRenameTopic,
+  onDeleteTopic,
+  ...list
+}: Omit<TopicListProps, "onNavigate">) {
+  const t = useTranslations("Layout");
+  const [open, setOpen] = useState(false);
+
+  return (
+    <SidebarMenuItem>
+      <Popover open={open} onOpenChange={setOpen}>
+        {/* No tooltip: it would open on the same hover, on the same side. */}
+        <PopoverTrigger
+          openOnHover
+          delay={100}
+          closeDelay={100}
+          render={
+            <SidebarMenuButton
+              aria-label={t("tree.topicsSection")}
+              isActive={open}
+            />
+          }
+        >
+          <MessagesSquareIcon aria-hidden="true" className="text-icon" />
+        </PopoverTrigger>
+        <PopoverContent
+          side="right"
+          align="start"
+          sideOffset={8}
+          aria-label={t("tree.topicsSection")}
+          className="max-h-[min(var(--available-height),28rem)]"
+        >
+          <TopicList
+            {...list}
+            onNavigate={() => setOpen(false)}
+            onRenameTopic={(topic) => {
+              setOpen(false);
+              onRenameTopic(topic);
+            }}
+            onDeleteTopic={(topic) => {
+              setOpen(false);
+              onDeleteTopic(topic);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </SidebarMenuItem>
+  );
+}
+
+/** Favorite and Topics sections in their own scroll container, shared by the
+ * expanded sidebar and the icon-rail popover. */
+function TopicList({
+  assistantId,
+  activeTopicId,
+  pages,
+  favorites,
+  onNavigate,
+  onRenameTopic,
+  onDeleteTopic,
+}: TopicListProps) {
+  const topicsContentId = useId();
+  const favoritesContentId = useId();
+  const t = useTranslations("Layout");
+  const sections = useSyncExternalStore(
+    subscribeTopicSections,
+    topicSectionsSnapshot,
+    topicSectionsServerSnapshot,
+  );
+  const streamingTopics = useStreamingTopics();
+  // Observe the bridge's account-scoped summary without a second polling loop.
+  const active = useActiveGenerations(useAccountUserId(), false);
+  const approvals = new Set(active.data?.generations.filter((row) => row.pendingApprovalIds?.length).map((row) => row.topicId));
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const favoriteTopics = favorites.data?.topics ?? [];
+  const otherTopics = pages.data?.pages.flatMap((page) => page.topics) ?? [];
+  const loadedPages = pages.data?.pages.length ?? 0;
+  const fetchNextPage = pages.fetchNextPage;
+  const canAutoLoad =
+    sections.topics &&
+    pages.hasNextPage &&
+    !pages.isFetching &&
+    !pages.isFetchNextPageError;
+
+  // Recreated after every loaded page: a fresh observe() reports the
+  // sentinel's current state, so a page shorter than the viewport keeps loading.
+  // Gated on isFetching, not isFetchingNextPage: fetchNextPage cancels an
+  // in-flight refetch of the loaded pages (cancelRefetch defaults to true).
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !canAutoLoad) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchNextPage();
+        }
+      },
+      { root: scrollRef.current, rootMargin: "0px 0px 200px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [canAutoLoad, loadedPages, fetchNextPage]);
+
+  function toggleSection(key: keyof TopicSections) {
+    setTopicSections({ ...sections, [key]: !sections[key] });
+  }
+
+  return (
+    <SidebarGroupContent
+      ref={scrollRef}
+      className="thin-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-x-clip overflow-y-auto md:gap-1"
+    >
+      {favoriteTopics.length > 0 ? (
+        <div>
+          <SectionToggle
+            label={t("tree.favoritesSection")}
+            open={sections.favorites}
+            controls={favoritesContentId}
+            onToggle={() => toggleSection("favorites")}
+          />
+          <div
+            id={favoritesContentId}
+            className={collapseContainer(sections.favorites)}
+            aria-hidden={!sections.favorites}
+            inert={!sections.favorites}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <SidebarMenu>
+                {favoriteTopics.map((topic) => (
+                  <TopicRow
+                    key={topic.id}
+                    topic={topic}
+                    assistantId={assistantId}
+                    isActive={topic.id === activeTopicId}
+                    streaming={streamingTopics.has(topic.id)}
+                    awaitingApproval={approvals.has(topic.id)}
+                    onNavigate={onNavigate}
+                    onRename={onRenameTopic}
+                    onDelete={onDeleteTopic}
+                  />
+                ))}
+              </SidebarMenu>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <div>
+        <SectionToggle
+          label={t("tree.topicsSection")}
+          open={sections.topics}
+          controls={topicsContentId}
+          onToggle={() => toggleSection("topics")}
+        />
+        <div
+          id={topicsContentId}
+          className={collapseContainer(sections.topics)}
+          aria-hidden={!sections.topics}
+          inert={!sections.topics}
+        >
+          <div className="min-h-0 overflow-hidden">
+            {pages.isPending ? (
+              <LoadingRows />
+            ) : !pages.data ? (
+              <EmptyState
+                title={t("tree.loadFailedTitle")}
+                description={t("tree.loadFailedDescription")}
+              />
+            ) : otherTopics.length === 0 && favorites.data?.topics.length === 0 ? (
+              <EmptyState
+                title={t("tree.noTopicsTitle")}
+                description={t("tree.noTopicsDescription")}
+              />
+            ) : (
+              <>
+                <SidebarMenu>
+                  {otherTopics.map((topic) => (
+                    <TopicRow
+                      key={topic.id}
+                      topic={topic}
+                      assistantId={assistantId}
+                      isActive={topic.id === activeTopicId}
+                      streaming={streamingTopics.has(topic.id)}
+                      awaitingApproval={approvals.has(topic.id)}
+                      onNavigate={onNavigate}
+                      onRename={onRenameTopic}
+                      onDelete={onDeleteTopic}
+                    />
+                  ))}
+                </SidebarMenu>
+                {pages.hasNextPage ? <div ref={sentinelRef} aria-hidden="true" className="h-px" /> : null}
+                {pages.isFetchingNextPage ? (
+                  <div className="flex justify-center py-2">
+                    <Loader2Icon
+                      aria-hidden="true"
+                      className="size-4 animate-spin text-muted-foreground"
+                    />
+                  </div>
+                ) : null}
+                {pages.isFetchNextPageError ? (
+                  <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
+                    <span>{t("tree.loadMoreFailed")}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void fetchNextPage()}
+                    >
+                      {t("tree.retry")}
+                    </Button>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </SidebarGroupContent>
   );
 }
 
@@ -918,6 +1019,7 @@ function TopicRow({
   isActive,
   streaming,
   awaitingApproval,
+  onNavigate,
   onRename,
   onDelete,
 }: {
@@ -926,12 +1028,12 @@ function TopicRow({
   isActive: boolean;
   streaming?: boolean;
   awaitingApproval: boolean;
+  onNavigate: () => void;
   onRename: (topic: Topic) => void;
   onDelete: (topic: Topic) => void;
 }) {
   const setFavorite = useSetTopicFavorite();
   const t = useTranslations("Layout");
-  const { setOpenMobile } = useSidebar();
   const isNative = usePikaNative() !== null;
   // Hidden on the open topic: the composer right there already shows it.
   const hasDraft = useComposerStore(
@@ -1038,7 +1140,7 @@ function TopicRow({
           // right padding; the row keeps its hover look while the pointer
           // is on the overlay or its menu is open.
           className="group-has-data-[sidebar=menu-action]/menu-item:pr-2.5 group-hover/menu-item:bg-sidebar-accent group-hover/menu-item:text-sidebar-accent-foreground group-has-aria-expanded/menu-item:bg-sidebar-accent group-has-aria-expanded/menu-item:text-sidebar-accent-foreground md:group-has-data-[sidebar=menu-action]/menu-item:pr-2 [@media(hover:none)]:[-webkit-touch-callout:none] [@media(hover:none)]:select-none"
-          onClick={() => setOpenMobile(false)}
+          onClick={onNavigate}
         >
           <span ref={titleRef} className="flex-1 truncate">
             {topic.title}
