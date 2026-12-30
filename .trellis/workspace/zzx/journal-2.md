@@ -428,3 +428,40 @@ Planned and built the preview for HTML and SVG code blocks: a Preview button on 
 - Before 1.5: open a preview once on macOS (never tested), and try the animation and dragging on Android and Windows
 - Known limit: with reduced motion in WebKit, opening the split after jumping to a message can move the reading position by several hundred pixels; a fix belongs in MessageList
 - Changelog and version are untouched; both changelogs need an entry when 1.5 is released
+
+
+## Session 91: Streaming Office and EPUB extraction
+<!-- trellis-session: v=2 fp=bdd0c4a969201fee -->
+
+**Date**: 2026-12-30
+**Task**: Streaming Office and EPUB extraction
+**Branch**: `fix/office-extraction-streaming`
+
+### Summary
+
+Reviewing the Docker memory plan showed that small valid Office files crash the server, so that became its own task and came first. docx and epub are now cut into small pieces for mammoth and node-html-markdown, xlsx and pptx are read as streams, reading stops at the text limit, and one Office file or ebook is read at a time. mammoth is pinned and patched, because thousands of unknown tags blocked it for over 45 seconds. Three outside reviews were judged and partly taken over, and a ponytail review removed 57 more lines from the extractors.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5273654` | fix(files): stop small Office files from exhausting the memory |
+| `1bf1ac3` | docs(trellis): record the streaming Office and EPUB extraction |
+
+### Testing
+
+- [OK] [OK] Web 2674 tests, lint and type check pass
+- [OK] [OK] 512 MB container: the 5 extreme files one by one and all at once (339 MB), and 5 spreadsheets of 10.7 MB at once (389 MB); not repeated after the third review and the final simplification, which changed no limit
+- [OK] [OK] 662 public documents against the old code: no crash, the slowest went from 19.6 s to about 0.4 s; 6 damaged or hostile files are no longer readable
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Merge into dev-v1.4, then start 12-30-docker-memory-optimization: fill its two jsonl files and change base_branch from main to dev-v1.4
+- Undecided: a restart policy in the compose files
+- Known limit: a docx built for it can still block the server for about 2 s at a time, 7-13 s in total, without a crash
+- Older problem, not fixed: a Markdown heading with 100,000 spaces blocks for about 2.9 s when the file is added to the knowledge base (headings() in extract/knowledge.ts)
+- Changelog and version are untouched
