@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  mammoth@1.13.1: 30b00004694db88db8eb24985e76006367e6fdd92a853466133bea2ab700491e
   unpdf@3.1.0: afe63718b4253e00baefea34731f11320e9f57f7cacef23242505548842d14ae
 
 importers:
@@ -90,8 +91,8 @@ importers:
         specifier: 1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       mammoth:
-        specifier: ^1.13.1
-        version: 1.13.1
+        specifier: 1.13.1
+        version: 1.13.1(patch_hash=30b00004694db88db8eb24985e76006367e6fdd92a853466133bea2ab700491e)
       modern-screenshot:
         specifier: 4.7.0
         version: 4.7.0
@@ -119,6 +120,9 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
       server-only:
         specifier: 0.0.1
         version: 0.0.1
@@ -9890,7 +9894,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  mammoth@1.13.1:
+  mammoth@1.13.1(patch_hash=30b00004694db88db8eb24985e76006367e6fdd92a853466133bea2ab700491e):
     dependencies:
       '@xmldom/xmldom': 0.8.15
       argparse: 3.0.5

@@ -47,11 +47,11 @@ describe("extractDocument", () => {
     const shifted = Buffer.concat([Buffer.from([0]), buildDocx(["smuggled"])]);
     expect(await extractDocument(shifted, DOCX_MEDIA_TYPE, "notes.docx")).toMatchObject({
       status: "failed",
-      error: "not a ZIP container",
+      error: "Error: not a ZIP container",
     });
     expect(
       await extractDocument(Buffer.from("plain"), "application/epub+zip", "book.epub"),
-    ).toMatchObject({ status: "failed", error: "not a ZIP container" });
+    ).toMatchObject({ status: "failed", error: "Error: not a ZIP container" });
   });
 
   it("routes epub to the ebook extractor", async () => {

@@ -36,6 +36,17 @@ describe("extractEpub", () => {
     expect(result.text).toContain("A **bold** claim.");
   });
 
+  it("keeps every paragraph of a chapter too long to convert at once", async () => {
+    const paragraphs = Array.from({ length: 1500 }, (_, i) => `Paragraph ${i} of a long chapter.`);
+    const result = await extractEpub(
+      buildEpub([
+        { id: "c1", body: `<div>${paragraphs.map((text) => `<p>${text}<br>next line</p>`).join("")}</div>` },
+      ]),
+    );
+    expect(result.status).toBe("ok");
+    expect(result.text.split(/\s*\n+/)).toEqual(paragraphs.flatMap((text) => [text, "next line"]));
+  });
+
   it("resolves chapter hrefs against the OPF directory", async () => {
     const result = await extractEpub(
       buildEpub(
@@ -107,6 +118,6 @@ describe("extractEpub", () => {
   it("reports a non-zip payload as failed", async () => {
     const result = await extractEpub(Buffer.from("not an epub at all"));
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("not an epub (zip) container");
+    expect(result.error).toContain("not a ZIP container");
   });
 });

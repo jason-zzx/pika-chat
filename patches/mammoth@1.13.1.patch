@@ -1,0 +1,30 @@
+diff --git a/lib/results.js b/lib/results.js
+index 7d3ca692dfc9fa3c49481bc485f73e4517685611..e3b33aa535c401b7a60807c0b8b3515e7e301062 100644
+--- a/lib/results.js
++++ b/lib/results.js
+@@ -54,19 +54,13 @@ function error(exception) {
+ }
+ 
+ function combineMessages(results) {
+-    var messages = [];
++    // Upstream compares every message with all others, which blocks for minutes on thousands of distinct ones.
++    var messages = new Map();
+     _.flatten(_.pluck(results, "messages"), true).forEach(function(message) {
+-        if (!containsMessage(messages, message)) {
+-            messages.push(message);
++        var key = message.type + ":" + message.message;
++        if (!messages.has(key)) {
++            messages.set(key, message);
+         }
+     });
+-    return messages;
+-}
+-
+-function containsMessage(messages, message) {
+-    return _.find(messages, isSameMessage.bind(null, message)) !== undefined;
+-}
+-
+-function isSameMessage(first, second) {
+-    return first.type === second.type && first.message === second.message;
++    return Array.from(messages.values());
+ }

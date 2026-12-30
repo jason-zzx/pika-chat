@@ -8,11 +8,23 @@ import { extractOffice } from "./office";
 import { extractPdf } from "./pdf";
 import { extractPlainText } from "./text";
 import type { ExtractionResult } from "./types";
-import { archiveInflateFailure } from "./zip";
 
 export type { ExtractionResult, ExtractionStatus } from "./types";
 
 export { sanitizeExtractedText };
+
+/**
+ * Office files and ebooks are parsed one at a time: the memory of parallel
+ * extractions adds up, and so does the time each keeps the event loop busy.
+ */
+let archiveQueue: Promise<unknown> = Promise.resolve();
+
+function queueArchive(extract: () => Promise<ExtractionResult>): Promise<ExtractionResult> {
+  // The next file is read whatever became of the previous one.
+  const result = archiveQueue.then(extract, extract);
+  archiveQueue = result;
+  return result;
+}
 
 export async function extractKnowledge(buffer: Buffer, mediaType: string, filename: string) {
   if (fileListCategoryOf({ mediaType, filename }) !== "document") return { status: "unsupported" } as const;
@@ -44,24 +56,16 @@ export async function extractDocument(
   const normalized = normalizeMediaType(mediaType);
   const category = classifyFile({ mediaType: normalized, filename });
 
-  const archiveFailure =
-    category === "office" || category === "ebook"
-      ? await archiveInflateFailure(buffer)
-      : null;
-  if (archiveFailure) {
-    return archiveFailure;
-  }
-
   let result: ExtractionResult;
   switch (category) {
     case "pdf":
       result = await extractPdf(buffer, knowledge);
       break;
     case "office":
-      result = await extractOffice(buffer, normalized, filename, knowledge);
+      result = await queueArchive(() => extractOffice(buffer, normalized, filename, knowledge));
       break;
     case "ebook":
-      result = await extractEpub(buffer, knowledge);
+      result = await queueArchive(() => extractEpub(buffer, knowledge));
       break;
     case "text":
       result = extractPlainText(buffer, knowledge,

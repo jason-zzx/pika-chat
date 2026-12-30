@@ -1,10 +1,5 @@
 import "server-only";
 
-import type { KnowledgeText } from "./knowledge";
-import mammoth from "mammoth";
-import { NodeHtmlMarkdown } from "node-html-markdown";
-import * as XLSX from "xlsx";
-
 import {
   DOCX_MEDIA_TYPE,
   PPTX_MEDIA_TYPE,
@@ -13,10 +8,13 @@ import {
   normalizeMediaType,
 } from "@/lib/files/media-types";
 
+import { extractDocx } from "./docx";
+import type { KnowledgeText } from "./knowledge";
 import { extractPptx } from "./pptx";
-import { errorMessage, truncateText } from "./truncate";
+import { extractionFailure } from "./result";
+import { errorMessage } from "./truncate";
 import type { ExtractionResult } from "./types";
-import { isZipContainer } from "./zip";
+import { extractXlsx } from "./xlsx";
 
 /** The three ZIP/XML formats this extractor can open. */
 type OfficeFormat = "docx" | "xlsx" | "pptx";
@@ -52,7 +50,7 @@ function officeFormat(
 
 const OFFICE_EXTRACTORS: Record<
   OfficeFormat,
-  (buffer: Buffer, knowledge?: KnowledgeText) => ExtractionResult | Promise<ExtractionResult>
+  (buffer: Buffer, knowledge?: KnowledgeText) => Promise<ExtractionResult>
 > = {
   docx: extractDocx,
   xlsx: extractXlsx,
@@ -66,100 +64,13 @@ export async function extractOffice(
   knowledge?: KnowledgeText,
 ): Promise<ExtractionResult> {
   const format = officeFormat(mediaType, filename);
-  if (format !== null) {
-    return OFFICE_EXTRACTORS[format](buffer, knowledge);
+  if (format === null) {
+    return extractionFailure(`unsupported office media type: ${normalizeMediaType(mediaType)}`);
   }
-  return {
-    status: "failed",
-    text: "",
-    truncated: false,
-    error: `unsupported office media type: ${normalizeMediaType(mediaType)}`,
-  };
-}
-
-/**
- * docx → Markdown. Mammoth's HTML conversion preserves the document
- * structure (headings, lists, bold, and — crucially — tables) that
- * `extractRawText` flattens into empty-line-separated cell text; a
- * Markdown render keeps the table shape the model needs (PRD acceptance:
- * "docx / xlsx tables arrive as Markdown/CSV"). `node-html-markdown` is a
- * single dependency with built-in GFM table handling. Mammoth's own
- * `convertToMarkdown` is deprecated and untyped, so it is deliberately not
- * used.
- */
-async function extractDocx(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
+  // Damage may only surface in the middle of a part, from the archive or any parser.
   try {
-    const { value } = await mammoth.convertToHtml({ buffer });
-    if (value.trim().length === 0) {
-      return { status: "empty", text: "", truncated: false };
-    }
-    const markdown = NodeHtmlMarkdown.translate(value).trim();
-    if (markdown.length === 0) {
-      return { status: "empty", text: "", truncated: false };
-    }
-    knowledge?.add(markdown, "markdown");
-    const { text, truncated } = truncateText(markdown);
-    return { status: "ok", text, truncated };
+    return await OFFICE_EXTRACTORS[format](buffer, knowledge);
   } catch (error) {
-    return {
-      status: "failed",
-      text: "",
-      truncated: false,
-      error: errorMessage(error),
-    };
-  }
-}
-
-/**
- * Renders every sheet as a titled CSV block. CSV keeps the table shape the
- * model needs without pulling in a markdown table writer, and survives ragged
- * rows that a markdown table would mangle.
- */
-function workbookToText(workbook: XLSX.WorkBook, knowledge?: KnowledgeText): string {
-  const sections: string[] = [];
-  for (const name of workbook.SheetNames) {
-    const sheet = workbook.Sheets[name];
-    if (!sheet) {
-      if (knowledge) knowledge.coverage = "missingSections";
-      continue;
-    }
-    const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
-    if (csv.length === 0) {
-      continue;
-    }
-    knowledge?.add(csv, { sheet: name });
-    if (knowledge?.tooLong) break;
-    sections.push(`## ${name}\n\n${csv}`);
-  }
-  return sections.join("\n\n");
-}
-
-function extractXlsx(buffer: Buffer, knowledge?: KnowledgeText): ExtractionResult {
-  // SheetJS happily parses arbitrary bytes as a text/CSV sheet, so a corrupt
-  // file would otherwise look like a successful extraction. Real .xlsx files
-  // are ZIP containers; reject anything that isn't one.
-  if (!isZipContainer(buffer)) {
-    return {
-      status: "failed",
-      text: "",
-      truncated: false,
-      error: "not an xlsx (zip) container",
-    };
-  }
-  try {
-    const workbook = XLSX.read(buffer, { type: "buffer" });
-    const joined = workbookToText(workbook, knowledge);
-    if (joined.length === 0) {
-      return { status: "empty", text: "", truncated: false };
-    }
-    const { text, truncated } = truncateText(joined);
-    return { status: "ok", text, truncated };
-  } catch (error) {
-    return {
-      status: "failed",
-      text: "",
-      truncated: false,
-      error: errorMessage(error),
-    };
+    return extractionFailure(errorMessage(error));
   }
 }

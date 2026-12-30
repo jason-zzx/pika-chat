@@ -1,7 +1,9 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 
-import { archiveInflateFailure } from "./zip";
+import { buildZip } from "@test/fixtures/zip";
+
+import { openZip } from "./zip";
 
 const MIB = 1024 * 1024;
 
@@ -11,34 +13,36 @@ async function deflatedZeros(bytes: number): Promise<Buffer> {
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
-describe("archiveInflateFailure", () => {
+describe("openZip", () => {
   it("rejects an archive that inflates beyond the limit", async () => {
     const bomb = await deflatedZeros(2 * MIB);
     expect(bomb.length).toBeLessThan(64 * 1024);
 
-    expect(await archiveInflateFailure(bomb, MIB)).toMatchObject({
-      status: "failed",
-      error: "archive inflates beyond the extraction limit",
-    });
+    await expect(openZip(bomb, MIB)).rejects.toThrow("archive inflates beyond the extraction limit");
   });
 
   it("accepts an archive within the limit", async () => {
-    expect(await archiveInflateFailure(await deflatedZeros(2 * MIB), 4 * MIB)).toBeNull();
+    expect((await openZip(await deflatedZeros(2 * MIB), 4 * MIB)).has("word/document.xml")).toBe(true);
   });
 
   it("refuses a buffer without the ZIP signature", async () => {
-    expect(await archiveInflateFailure(Buffer.from("\0PK\x03\x04"), MIB)).toMatchObject({
-      status: "failed",
-      error: "not a ZIP container",
-    });
+    await expect(openZip(Buffer.from("\0PK\x03\x04"))).rejects.toThrow("not a ZIP container");
   });
 
-  it("reports a corrupt archive instead of throwing", async () => {
+  it("refuses a corrupt archive", async () => {
     const corrupt = Buffer.concat([
       Buffer.from([0x50, 0x4b, 0x03, 0x04]),
       Buffer.alloc(64, 0xff),
     ]);
 
-    expect(await archiveInflateFailure(corrupt, MIB)).toMatchObject({ status: "failed" });
+    await expect(openZip(corrupt)).rejects.toThrow();
+  });
+
+  it("reads UTF-8 names without their flag and ignores bytes after the archive", async () => {
+    const zip = await openZip(
+      Buffer.concat([buildZip([{ name: "第一章.xhtml", data: "正文" }]), Buffer.from("\0\0PK\x05\x06")]),
+    );
+    expect(zip.names).toEqual(["第一章.xhtml"]);
+    expect(await zip.read("第一章.xhtml")).toBe("正文");
   });
 });

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { PPTX_MEDIA_TYPE } from "@/lib/files/media-types";
 import { buildPptx } from "@test/fixtures/pptx";
 
+import { extractOffice } from "./office";
 import { extractPptx } from "./pptx";
 
 /** Page numbers of the `## Slide N` headings, in document order. */
@@ -65,15 +67,16 @@ describe("extractPptx", () => {
       Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
       Buffer.alloc(64),
     ]);
-    const result = await extractPptx(legacyPpt);
+    const result = await extractOffice(legacyPpt, PPTX_MEDIA_TYPE);
     expect(result.status).toBe("failed");
     expect(result.text).toBe("");
-    expect(result.error).toContain("not a pptx (zip) container");
+    expect(result.error).toContain("not a ZIP container");
   });
 
   it("reports a truncated zip as failed", async () => {
-    const result = await extractPptx(
+    const result = await extractOffice(
       Buffer.concat([buildPptx([{ body: ["Agenda"] }]).subarray(0, 20)]),
+      PPTX_MEDIA_TYPE,
     );
     expect(result.status).toBe("failed");
     expect(result.error).toBeTruthy();
