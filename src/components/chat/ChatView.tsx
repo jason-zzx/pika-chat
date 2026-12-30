@@ -2,6 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -24,6 +25,7 @@ import EmptyState from "@/components/common/EmptyState";
 import InsetHeader from "@/components/layout/InsetHeader";
 import { useAppNavigation } from "@/components/providers/NavigationProvider";
 import { useAvailableModels } from "@/components/provider/use-available-models";
+import type { SkillDraft } from "@/components/settings/skills/SkillEditor";
 import ShareSelectionBar from "@/components/share/ShareSelectionBar";
 import {
   AlertDialog,
@@ -119,6 +121,7 @@ import ErrorBlock from "./ErrorBlock";
 import MessageList, { type MessageListHandle } from "./MessageList";
 import { MessageAvailabilityContext } from "./message-availability";
 import SearchHitNav from "./SearchHitNav";
+import { SkillDraftContext } from "./skill-draft-context";
 import type { SkillChoice, SkillMenu } from "./SkillPicker";
 import {
   acquireChat,
@@ -167,6 +170,8 @@ import {
  * from spinning while the network is down (chat task §6: no retry framework).
  */
 const RESUME_RETRY_INTERVAL_MS = 5_000;
+
+const SkillEditor = dynamic(() => import("@/components/settings/skills/SkillEditor"));
 
 // Stable fallback for drafts with no image params yet: a fresh `{}` per
 // selector call would re-render on every unrelated store change.
@@ -368,6 +373,7 @@ export default function ChatView({
     /** Closed by the user; the panel is still sliding out. */
     closing: boolean;
   } | null>(null);
+  const [skillDraft, setSkillDraft] = useState<SkillDraft | null>(null);
   const previewPanelRef = useRef<HTMLElement>(null);
   const previewTriggerRef = useRef<HTMLElement>(null);
   const [shareTopicId, setShareTopicId] = useState(activeTopicId);
@@ -1924,6 +1930,12 @@ export default function ChatView({
     }));
   }
 
+  const openSkillDraft = useStableCallback(async (entry: string) => {
+    // Like the editor, the YAML parser is only worth loading once a skill is saved.
+    const { parseSkillEntry } = await import("@/lib/skill-entry");
+    setSkillDraft(parseSkillEntry(entry) ?? { name: "", description: "", body: entry });
+  });
+
   // Both flush before moving the focus: the panel has to exist, and the chat
   // column has to be visible again, to take it.
   const openPreview = useStableCallback(
@@ -2278,44 +2290,46 @@ export default function ChatView({
             <MessageAvailabilityContext value={messageAvailability}>
               {/* Not around the share bar: the HTML export and the image card
                   render from there and must stay without previews. */}
-              <ArtifactPreviewContext value={openPreview}>
-                <MessageList
-                  ref={messageListRef}
-                  messages={visibleMessages}
-                  streaming={listStreaming}
-                  streamingMessageId={listStreamingMessageId}
-                  sendSignal={sendSignal}
-                  assistantName={resolvedAssistant?.name}
-                  assistantIcon={resolvedAssistant?.icon}
-                  onRegenerate={listOnRegenerate}
-                  onDelete={listOnDelete}
-                  onDeleteRegenerate={listOnDeleteRegenerate}
-                  onSelectVersion={listOnSelectVersion}
-                  onTranslate={listOnTranslate}
-                  onEditImage={listOnEditImage}
-                  onEditSubmit={listOnEditSubmit}
-                  translating={translating}
-                  highlightKey={highlightKey}
-                  onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
-                  onQuoteJump={listOnQuoteJump}
-                  onShare={listOnShare}
-                  selection={
-                    shareSelection
-                      ? {
-                          selectedKeys: shareEffectiveKeys,
-                          selectableKeys: shareSelectableKeys,
-                          onToggle: listOnToggleShare,
-                        }
-                      : null
-                  }
-                  compression={{
-                    upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
-                    upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
-                    summaryText: topicDetail.data?.summaryText ?? null,
-                    inProgress: compressing,
-                  }}
-                />
-              </ArtifactPreviewContext>
+              <SkillDraftContext value={guest ? null : openSkillDraft}>
+                <ArtifactPreviewContext value={openPreview}>
+                  <MessageList
+                    ref={messageListRef}
+                    messages={visibleMessages}
+                    streaming={listStreaming}
+                    streamingMessageId={listStreamingMessageId}
+                    sendSignal={sendSignal}
+                    assistantName={resolvedAssistant?.name}
+                    assistantIcon={resolvedAssistant?.icon}
+                    onRegenerate={listOnRegenerate}
+                    onDelete={listOnDelete}
+                    onDeleteRegenerate={listOnDeleteRegenerate}
+                    onSelectVersion={listOnSelectVersion}
+                    onTranslate={listOnTranslate}
+                    onEditImage={listOnEditImage}
+                    onEditSubmit={listOnEditSubmit}
+                    translating={translating}
+                    highlightKey={highlightKey}
+                    onQuote={shareSelection || composerLocked ? undefined : listOnQuote}
+                    onQuoteJump={listOnQuoteJump}
+                    onShare={listOnShare}
+                    selection={
+                      shareSelection
+                        ? {
+                            selectedKeys: shareEffectiveKeys,
+                            selectableKeys: shareSelectableKeys,
+                            onToggle: listOnToggleShare,
+                          }
+                        : null
+                    }
+                    compression={{
+                      upToMessageId: topicDetail.data?.summaryUpToMessageId ?? null,
+                      upToGroupId: topicDetail.data?.summaryUpToGroupId ?? null,
+                      summaryText: topicDetail.data?.summaryText ?? null,
+                      inProgress: compressing,
+                    }}
+                  />
+                </ArtifactPreviewContext>
+              </SkillDraftContext>
             </MessageAvailabilityContext>
             {hitNav ? (
               <SearchHitNav
@@ -2426,6 +2440,7 @@ export default function ChatView({
             onQuoteJump={handleQuoteJump}
           />
         )}
+        {skillDraft && <SkillEditor draft={skillDraft} onClose={() => setSkillDraft(null)} />}
         <ChatMapDialog
           open={chatMapOpen}
           onOpenChange={setChatMapOpen}

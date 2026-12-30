@@ -95,7 +95,7 @@ export function loadBasePlugins(): Promise<PluginConfig> {
       renderers: [
         {
           component: ArtifactCodeBlock,
-          language: ["html", "svg", "xml", "HTML", "SVG", "XML"],
+          language: ["html", "svg", "xml", "HTML", "SVG", "XML", "skill", "SKILL"],
         },
       ],
     };

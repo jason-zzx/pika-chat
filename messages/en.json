@@ -331,7 +331,8 @@
       "enable": "Allow automatic use of {name}",
       "selected": "This turn: {name}",
       "cancel": "Clear {name} and use auto",
-      "empty": "No skills yet. Create one in settings."
+      "empty": "No skills yet. Create one in settings.",
+      "creator": "Built-in. Turns this conversation or a request into a reusable skill."
     },
     "Knowledge": {
       "title": "Knowledge base",
@@ -806,6 +807,11 @@
         "nonText": "Skip · binary, invalid UTF-8 or unsupported control characters"
       },
       "createHint": "Describe when to use this skill and how to do the task. Skills cannot grant tool permissions.",
+      "draft": "Save as skill",
+      "draftHint": "Check the content before saving. Skills cannot grant tool permissions.",
+      "draftUnread": "The name and when to use it could not be read. Fill them in, and remove the part between the --- lines from the instructions if there is one.",
+      "draftOverwrite": "You already have a skill with this name. Updating replaces when to use it and its instructions, including edits you made by hand, and keeps its files and assistant bindings. Change the name to save a new skill.",
+      "saved": "Saved “{name}”",
       "editHint": "Changes apply to all assistants using this skill the next time they load it.",
       "deleteTitle": "Delete {name}?",
       "deleteHint": "All assistants will lose access. Existing replies will not change.",

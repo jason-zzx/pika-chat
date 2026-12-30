@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type CompositionE
 
 import { useAssistantSkills } from "@/hooks/use-skills";
 import { apiErrorMessage } from "@/lib/api/error-message";
+import { SKILL_CREATOR } from "@/lib/schemas/skill";
 import { cn } from "@/lib/utils";
 import { isImeKey } from "./enter-to-send";
 import type { SkillMenu } from "./SkillPicker";
@@ -55,11 +56,14 @@ export function useSlashMenu({
       icon: ListCollapseIcon, run: compressDisabled ? undefined : onCompress,
     }] : []),
   ].filter(matches) : [];
-  const choices: Option[] = query && skills ? (list.data ?? []).filter(matches)
-    .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-    .map(({ id, name, description }) => ({
-      id: `skill-${id}`, name, description, icon: BookOpenIcon, run: () => skills.onSelect({ id, name }),
-    })) : [];
+  // The built-in skill waits for the list: alone, it could be confirmed in
+  // place of a skill that is still loading.
+  const choices: Option[] = query && skills && list.data ? [
+    ...list.data.toSorted((a, b) => Number(b.enabled) - Number(a.enabled)),
+    { ...SKILL_CREATOR, description: tSkills("creator") },
+  ].filter(matches).map(({ id, name, description }) => ({
+    id: `skill-${id}`, name, description, icon: BookOpenIcon, run: () => skills.onSelect({ id, name }),
+  })) : [];
   // A typo or an IME preedit can temporarily hide all matches without ending the query.
   const open = !!query && (commands.length > 0 || choices.length > 0 || loading || error);
 

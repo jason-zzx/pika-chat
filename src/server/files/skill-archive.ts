@@ -2,17 +2,17 @@ import "server-only";
 
 import { isUtf8 } from "node:buffer";
 import { crc32 } from "node:zlib";
-import { parseDocument, stringify } from "yaml";
+import { stringify } from "yaml";
 import { fromBufferPromise, type Entry } from "yauzl";
 
 import {
-  SKILL_ENTRY_LIMIT, SKILL_NON_TEXT, SKILL_PATH_LIMIT, SKILL_TEXT_LIMIT, skillFieldsSchema, type Skill, type SkillPreview,
+  SKILL_ENTRY_LIMIT, SKILL_NON_TEXT, SKILL_PATH_LIMIT, SKILL_TEXT_LIMIT, type Skill, type SkillPreview,
 } from "@/lib/schemas/skill";
+import { parseSkillEntry } from "@/lib/skill-entry";
 import { AppError } from "@/server/errors";
 import { isZipContainer } from "./extract/zip";
 
 const MAX_INFLATED = 4 * 1024 * 1024;
-const MAX_FRONT_MATTER = 8192;
 const ENTRY = "SKILL.md";
 const invalid = () => new AppError("VALIDATION_FAILED", 400, "skill.invalidArchive");
 const invalidEntry = () => new AppError("VALIDATION_FAILED", 400, "skill.invalidEntry");
@@ -34,20 +34,6 @@ export async function exportSkillArchive(skill: Skill) {
     zip.file(path, text, { createFolders: false });
   }
   return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
-}
-
-function parseEntry(text: string) {
-  const front = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n/.exec(text);
-  if (!front?.[1] || front[1].length > MAX_FRONT_MATTER) throw invalidEntry();
-  const doc = parseDocument(front[1], { stringKeys: true, resolveKnownTags: false, prettyErrors: false });
-  if (doc.errors.length || doc.warnings.length) throw invalidEntry();
-  // Read only two scalars, never resolve aliases, merge maps or interpret
-  // other metadata (including allowed-tools) as configuration.
-  const fields = skillFieldsSchema.safeParse({
-    name: doc.get("name"), description: doc.get("description"), body: text.slice(front[0].length),
-  });
-  if (!fields.success) throw invalidEntry();
-  return fields.data;
 }
 
 function entryPath(entry: Entry) {
@@ -126,7 +112,7 @@ export async function parseSkillArchive(bytes: Buffer) {
       characters += text.length;
       if (characters > SKILL_TEXT_LIMIT) throw tooLarge();
       preview.push({ path, kind: path === ENTRY ? "entry" : "resource" });
-      if (path === ENTRY) skill = parseEntry(text);
+      if (path === ENTRY) skill = parseSkillEntry(text);
       else resources.push({ path, text });
     }
     if (!skill) throw invalidEntry();

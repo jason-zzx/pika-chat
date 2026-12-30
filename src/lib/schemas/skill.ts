@@ -8,6 +8,10 @@ export const SKILL_PATH_LIMIT = 512;
 export const SKILL_TEXT_LIMIT = 500_000;
 export const SKILL_ENTRY_LIMIT = 128;
 
+// Ships with the app and has no row: only the slash menu lists it, and only an
+// explicit selection loads it.
+export const SKILL_CREATOR = { id: "builtin:skill-creator", name: "skill-creator" } as const;
+
 export const skillArchiveName = (name: string) => `${name.replace(/[\\/]/g, "_")}.zip`;
 
 // Skill text allows tabs and line breaks, but no other controls.
@@ -48,6 +52,7 @@ export const skillSchema = skillFieldsSchema.extend({
   resources: z.array(resourceSchema).optional(),
 });
 export const skillSummarySchema = skillSchema.omit({ body: true, resources: true, revision: true });
+export const skillListSchema = skillSchema.omit({ body: true, resources: true }).array();
 export const assistantSkillSchema = skillSummarySchema.extend({ enabled: z.boolean() });
 export const skillBindingSchema = z.strictObject({ skillId: skillIdSchema, enabled: z.boolean() });
 

@@ -36,7 +36,7 @@ it("creates an online skill with optional assistant binding and keeps the editor
   const posted: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/assistants") return Response.json(tree);
-    if (init?.method !== "POST") return Response.json(posted.length === 2 ? [summary] : []);
+    if (init?.method !== "POST") return Response.json(posted.length === 2 ? [{ ...summary, revision: 123 }] : []);
     posted.push(JSON.parse(String(init.body)));
     if (posted.length === 1) return Response.json({ error: { code: "CONFLICT", messageKey: "skill.duplicate" } }, { status: 409 });
     return Response.json(summary, { status: 201 });
@@ -64,7 +64,7 @@ it("creates an online skill with optional assistant binding and keeps the editor
 
 it("keeps one dialog mounted across a pending detail request, a failure and retry", async () => {
   const pending = Promise.withResolvers<Response>();
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json([summary]))
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json([{ ...summary, revision: 123 }]))
     .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json(full)));
   renderScreen();
   fireEvent.click(await screen.findByRole("button", { name: /周报/ }));
@@ -81,7 +81,7 @@ it("opens the edit dialog directly from the row, reads the body and attached res
   let other = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
-    if (url === "/api/skills") return Response.json(other ? [] : [summary]);
+    if (url === "/api/skills") return Response.json(other ? [] : [{ ...summary, revision: 123 }]);
     if (init?.method === "DELETE") return new Response(null, { status: 204 });
     if (init?.method === "PATCH") {
       expect(JSON.parse(String(init.body))).toMatchObject({
@@ -135,7 +135,7 @@ it.each(["en", "zh-CN"] as const)("previews each ZIP decision, then confirms onl
   let saved = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/assistants") return Response.json(tree);
-    if (url === "/api/skills") return Response.json(saved ? [summary] : []);
+    if (url === "/api/skills") return Response.json(saved ? [{ ...summary, revision: 123 }] : []);
     posts.push({ url, body: init?.body });
     if (init?.body === bad) return Response.json({ error: { code: "VALIDATION_FAILED", messageKey: "skill.invalidEntry" } }, { status: 400 });
     if (url.endsWith("mode=preview")) return Response.json({

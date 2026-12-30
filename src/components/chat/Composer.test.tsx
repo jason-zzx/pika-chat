@@ -505,13 +505,14 @@ describe("Composer", () => {
     const commands = screen.getByRole("group", { name: "Commands" });
     expect(within(commands).getByRole("option")).toHaveTextContent("/new");
     const group = await screen.findByRole("group", { name: "Skills" });
-    const [first, second] = within(group).getAllByRole("option");
+    const [first, second, builtIn] = within(group).getAllByRole("option");
     expect(first).toHaveTextContent("Weekly");
     expect(second).toHaveTextContent("Review");
+    expect(builtIn).toHaveTextContent("skill-creator");
     fireEvent.keyDown(input, { key: "ArrowUp" });
     // Scrolling the active row into view can move a different row under a stationary mouse.
     fireEvent.mouseEnter(within(commands).getByRole("option"));
-    expect(second).toHaveAttribute("aria-selected", "true");
+    expect(builtIn).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(first).toHaveAttribute("aria-selected", "true");
@@ -531,6 +532,9 @@ describe("Composer", () => {
     expect(input).toHaveFocus();
     expect(input).toHaveValue(rest);
     expect(onSelect).toHaveBeenLastCalledWith({ id: "y", name: "Review" });
+    typePrefix(input, "/skill-c", rest);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenLastCalledWith({ id: "builtin:skill-creator", name: "skill-creator" });
     typePrefix(input, "/updates", rest); // Description is not a match.
     await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(onToggle).not.toHaveBeenCalled();

@@ -14,6 +14,7 @@ import {
   type GenerationStatus,
   type GenerationSummary,
 } from "@/lib/schemas/generation";
+import { SKILL_CREATOR } from "@/lib/schemas/skill";
 import type { Actor } from "@/server/auth/actor";
 import { getDb, type DbTransaction } from "@/server/db/client";
 import {
@@ -492,7 +493,7 @@ async function acceptTurn(
 
         if (!actor.isGuest && !settings.temporary && !prepared.isImage && !prepared.image) {
           if (prepared.skillId) {
-            if (!ownsSkill(tx, prepared.skillId, actor)) {
+            if (prepared.skillId !== SKILL_CREATOR.id && !ownsSkill(tx, prepared.skillId, actor)) {
               throw new AppError("NOT_FOUND", 404, "skill.unavailable");
             }
             input.skillId = prepared.skillId;
