@@ -25,7 +25,12 @@ const nextConfig: NextConfig = {
         // Exclude /api from this CSP so the OAuth callback can set its nonce CSP.
         source: "/((?!api/).*)",
         headers: [
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; object-src 'none'" },
+          // frame-src keeps the HTML preview from navigating anywhere: its srcdoc is exempt, whatever it
+          // opens is not. Without it, a preview in the desktop app opens the system browser unasked.
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'",
+          },
         ],
       },
     ];

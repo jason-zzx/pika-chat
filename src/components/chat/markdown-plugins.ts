@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { DiagramPlugin, PluginConfig } from "streamdown";
 import type { CodeHighlighterPlugin } from "@streamdown/code";
 
+import ArtifactCodeBlock from "./ArtifactCodeBlock";
+
 // Same bound as the highlighter's own result cache.
 const MAX_REMEMBERED_BLOCKS = 5000;
 
@@ -89,6 +91,13 @@ export function loadBasePlugins(): Promise<PluginConfig> {
       code: deferHighlighting(code.code),
       math: math.createMathPlugin({ singleDollarTextMath: true }),
       cjk: cjk.cjk,
+      // Languages are matched exactly, hence both spellings.
+      renderers: [
+        {
+          component: ArtifactCodeBlock,
+          language: ["html", "svg", "xml", "HTML", "SVG", "XML"],
+        },
+      ],
     };
     return loaded.base;
   });

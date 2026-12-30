@@ -517,6 +517,16 @@
       "zoomOut": "Zoom out",
       "resetView": "Reset zoom and pan"
     },
+    "ArtifactPreview": {
+      "preview": "Preview",
+      "title": "{kind} preview",
+      "refresh": "Run again",
+      "copy": "Copy code",
+      "copied": "Copied",
+      "copyFailed": "Copy failed",
+      "download": "Download file",
+      "width": "Preview width"
+    },
     "Timestamp": {
       "justNow": "just now",
       "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",

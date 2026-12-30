@@ -51,7 +51,7 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("streamdown", () => ({
   Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
-  // citations.ts reads the default remark plugin list at module scope.
+  // remark-unclosed-fence.ts reads the default plugin list at module scope.
   defaultRemarkPlugins: {},
 }));
 
@@ -686,7 +686,8 @@ describe("ChatView attachment drop zone", () => {
   });
 
   function contentRoot(container: HTMLElement): HTMLElement {
-    return container.firstElementChild as HTMLElement;
+    // The view's root holds the chat column and, beside it, the preview.
+    return container.firstElementChild?.firstElementChild as HTMLElement;
   }
 
   it("shows the drop overlay while files are dragged over the content area", () => {

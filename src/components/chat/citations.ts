@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext } from "react";
-import { defaultRemarkPlugins } from "streamdown";
 
 import type { CitationSource } from "@/lib/citation-sources";
+
+import { REMARK_PLUGINS } from "./remark-unclosed-fence";
 
 /**
  * Inline source citations (R14): the model cites the turn's tool sources as
@@ -39,13 +40,15 @@ export const CITATION_TEXT_PATTERN = new RegExp(`^${CITATION_MARKER_SOURCE}$`);
 
 /**
  * Minimal mdast shape — the project carries no mdast type dependency, and
- * the transform only needs text values and children arrays.
+ * the plugins only need these fields.
  */
 export type MdastNode = {
   type: string;
   value?: string;
+  meta?: string | null;
   children?: MdastNode[];
   data?: { hName?: string };
+  position?: { start: { offset: number }; end: { offset: number } };
 };
 
 /**
@@ -125,12 +128,8 @@ export function remarkCitations() {
   };
 }
 
-/**
- * Streamdown's remarkPlugins prop replaces its defaults, so the citation
- * plugin rides alongside them (gfm + codeMeta). Module-level for identity
- * stability.
- */
+/** Module-level for identity stability. */
 export const REMARK_PLUGINS_WITH_CITATIONS = [
-  ...Object.values(defaultRemarkPlugins),
+  ...REMARK_PLUGINS,
   remarkCitations,
 ];

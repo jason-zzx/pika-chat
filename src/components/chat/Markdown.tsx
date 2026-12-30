@@ -12,6 +12,7 @@ import {
 } from "./citations";
 import ExternalLinkDialog from "./ExternalLinkDialog";
 import { textNeedsMermaid, useStreamdownPlugins } from "./markdown-plugins";
+import { REMARK_PLUGINS } from "./remark-unclosed-fence";
 
 // Streamdown's built-in link modal has no enter/exit animation and only
 // English copy, so message-body links reuse the app's dialog instead.
@@ -43,8 +44,8 @@ type MarkdownProps = {
   /** The turn's numbered tool sources (R14). When present, `[n]` markers in
    * the text that resolve to a source render as citation chips opening the
    * external-link dialog; unresolvable markers stay literal text. When
-   * absent, the render path is byte-identical to plain markdown — no extra
-   * plugins or component overrides are passed to Streamdown. */
+   * absent, neither the citation plugin nor component overrides are passed
+   * to Streamdown. */
   citations?: readonly CitationSource[];
 };
 
@@ -176,12 +177,10 @@ export default function Markdown({ text, citations }: MarkdownProps) {
       linkSafety={plainLinks ? PLAIN_LINKS : LINK_SAFETY}
       {...(plainLinks ? { controls: false } : {})}
       translations={translations}
-      {...(hasCitations
-        ? {
-            remarkPlugins: REMARK_PLUGINS_WITH_CITATIONS,
-            components: CITATION_COMPONENTS,
-          }
-        : {})}
+      remarkPlugins={
+        hasCitations ? REMARK_PLUGINS_WITH_CITATIONS : REMARK_PLUGINS
+      }
+      {...(hasCitations ? { components: CITATION_COMPONENTS } : {})}
     >
       {text}
     </Streamdown>
