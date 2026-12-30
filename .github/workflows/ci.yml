@@ -123,7 +123,8 @@ jobs:
     name: Desktop
     uses: ./.github/workflows/desktop.yml
     with:
-      remote-only: ${{ github.event_name != 'workflow_dispatch' }}
+      # Run this workflow by hand after changes to code that only Windows or macOS compiles.
+      quick: ${{ github.event_name != 'workflow_dispatch' }}
 
   docker-smoke:
     name: Docker Build Smoke Test

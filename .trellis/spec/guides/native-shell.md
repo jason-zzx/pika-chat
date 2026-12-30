@@ -500,8 +500,9 @@ Run commands for the desktop apps with `pnpm -C native ...`, for Android with `p
 - `desktop.yml` has one job for each of the four systems, which packages both apps one after the other: the
   second only compiles its own code, and a release needs two Macs instead of four. After each app,
   `release-assets.mjs collect` moves its packages to `target/packages`, because Tauri empties the folder of the
-  AppImages before it makes the next. Pull requests and pushes to `main` set `remote-only`, because the full
-  app takes the longest. Every job except the one on the Intel Mac lints and tests the code of both. Linux builds in an `ubuntu:22.04` container, the oldest supported system,
+  AppImages before it makes the next. Pull requests and pushes to `main` set `quick`, which packages only
+  Pika Chat Remote and only on Linux. They do not compile the code for Windows and macOS: after changes to it,
+  run `ci.yml` by hand on the branch. Every job except the one on the Intel Mac lints and tests the code of both. Linux builds in an `ubuntu:22.04` container, the oldest supported system,
   which also decides what an AppImage contains. Keep `--init`: without it, programs that outlive the
   app stay in the process list after they have ended.
 - Artifacts named `desktop-*` and `android-apk` end up in the release. Download them without
