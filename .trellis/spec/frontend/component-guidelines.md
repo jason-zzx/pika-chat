@@ -640,7 +640,18 @@ Reference: `TopicRow` in `assistant/AssistantTree.tsx`, landed in
   Disabled buttons that still need a hover explanation (e.g. `FilesList` in-use
   delete) wrap the `<Button>` in a non-disabled `<span className="inline-flex">`
   `SharedTooltip`. Every interactive item in the collapsed left sidebar
-  carries a tooltip (`side="right"`).
+  carries a tooltip (`side="right"`), except the topic list icon, whose hover
+  popover takes that spot.
+
+### Topic list in the icon rail
+
+Reference: `RailTopicList` in `assistant/AssistantTree.tsx`.
+
+- **Queries stay in `AssistantPane`.** The default `staleTime` is 0, so an
+  observer mounted with the popover would refetch every loaded page per hover.
+- **Rename and Delete close the popover themselves.** Opening the "..." menu
+  makes Base UI treat it as click-opened: it ignores mouse leave, sits behind
+  the dialog, and outlasts it.
 
 ### Sidebar assistant switcher (name and menu as one card)
 
