@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend stack, layering and pre-development checklist"}
+{"file": ".trellis/spec/backend/chat-attachments.md", "reason": "Extraction contract, archive bound, 100k-character limit, required tests and the PDF budget this mirrors"}
+{"file": ".trellis/spec/backend/assistant-memory.md", "reason": "Knowledge extraction: 500k limit, source locations and coverage that must not change"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Lint, types, test isolation and forbidden patterns"}
+{"file": ".trellis/tasks/12-30-office-extraction-streaming/research/office-memory.md", "reason": "Measurements, library comparison, prototype and its known gaps"}

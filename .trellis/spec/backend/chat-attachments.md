@@ -49,9 +49,12 @@ getFileStorage(): FileStorage          // singleton; S3-compatible when S3_BUCKE
 extractDocument(buffer: Buffer, mediaType: string, filename?: string): Promise<ExtractionResult>
 // ExtractionResult = { status: "ok" | "empty" | "failed"; text: string; truncated: boolean; error?: string }
 
-// extract/zip.ts — run by extractDocument before every office/ebook parser
-archiveInflateFailure(buffer: Buffer, maxBytes = 100 MiB): Promise<ExtractionResult | null>
-  // null = a ZIP within the bound; `failed` for a non-ZIP buffer, an overflow, or a corrupt archive
+// extract/zip.ts — how every office/ebook extractor reads its file
+openZip(buffer: Buffer, maxBytes = 100 MiB): Promise<ZipArchive>
+  // throws for a non-ZIP buffer, an overflow, or a corrupt archive; the extraction is then `failed`
+
+// extract/{docx,xlsx,pptx,epub}.ts — see "Scenario: Office and EPUB streaming" below
+//   queued: one Office/EPUB extraction at a time
 
 // extract/pdf.ts — see "Scenario: PDF inflate budget" below
 extractPdf(buffer: Buffer): Promise<ExtractionResult>   // queued: one PDF extraction at a time
@@ -156,20 +159,17 @@ length. JSON routes have no such gate; their body limit is the reverse proxy's
 (`client_max_body_size`). Do not move this into `proxy.ts`: Next 16 buffers a
 proxied body and truncates it at `proxyClientMaxBodySize` (10 MB).
 
-**Archive extraction bound.** Before any docx/xlsx/pptx/epub parser runs,
-`extractDocument` streams every entry through `archiveInflateFailure`
-(`extract/zip.ts`) and fails the extraction once the archive inflates past
-its 100 MiB default. The parsers inflate whole entries and only
-truncate text afterwards, so a ~1 MB zip bomb would otherwise exhaust the heap
-and kill the process. A corrupt archive is reported as `failed`, not thrown.
-The bound **fails closed**: a buffer without the `PK\x03\x04` signature is
-`failed` ("not a ZIP container") before any parser sees it. `office` and
-`ebook` are only docx/xlsx/pptx/epub, all ZIP, so nothing legitimate is lost;
-letting a non-ZIP buffer pass skipped the bound, and JSZip (inside mammoth)
-accepts prepended bytes, so `"\0" + bomb.docx` inflated 300 MB. The
-per-extractor `isZipContainer` checks stay for direct extractor calls.
-The epub spine is de-duplicated so a repeated chapter is parsed once. PDFs have
-their own bound — see "Scenario: PDF inflate budget" below.
+**Archive extraction bound.** Every docx/xlsx/pptx/epub is read through
+`openZip` (`extract/zip.ts`), which adds up the sizes the central directory
+declares and throws above its 100 MiB default. Nothing is inflated for the
+check: yauzl fails a later read whose length differs from the declared size. The
+bound **fails closed**: a buffer without the `PK\x03\x04` signature throws ("not
+a ZIP container") before any parser sees it. `office` and `ebook` are only
+docx/xlsx/pptx/epub, all ZIP, so nothing legitimate is lost. This is the only
+place that checks the archive; `extractOffice` and `extractEpub` turn what it
+throws into `failed`. The bound alone does not protect the process, because parsing
+multiplies the size — see "Scenario: Office and EPUB streaming" below. PDFs have
+their own bound — see "Scenario: PDF inflate budget".
 
 ```json
 { "id": "…", "url": "/api/files/<id>", "filename": "report.pdf",
@@ -478,8 +478,8 @@ a hard error, not a degraded text part.
   PDF (`failed`), docx with a table (assert a GFM `| --- |` row), xlsx (CSV per
   sheet), text truncation flag; `zip.test.ts` / `index.test.ts`: a buffer
   without the ZIP signature (`"\0" + docx`, a plain-text "epub") is `failed`
-  "not a ZIP container" before any parser runs. PDF bombs: see the PDF
-  inflate budget scenario.
+  "not a ZIP container" before any parser runs. Large and hostile documents:
+  see the Office and EPUB streaming and the PDF inflate budget scenarios.
 - `attachments.test.ts`: four categories × advertised/not-advertised matrix;
   assert the input messages are not mutated; `empty` only raises
   `file.noTextLayer` for pdf/office (an empty `.txt` passes through).
@@ -548,6 +548,134 @@ await db.update(files).set({ extractedText: result.text });
 // The dispatcher strips NUL, the other C0 controls (except \t \n \r) and DEL
 // from every extractor's output, so the service only ever sees storable text.
 return { ...result, text: sanitizeExtractedText(result.text) };
+```
+
+---
+
+## Scenario: Office and EPUB streaming
+
+### 1. Scope / Trigger
+
+Any change to `src/server/files/extract/{zip,xml-stream,markdown,docx,xlsx,pptx,epub,office,index}.ts`,
+a version bump of `mammoth`, `node-html-markdown`, `saxes` or `yauzl`, or
+`patches/mammoth@1.13.1.patch`. Parsing whole parts killed or froze the process
+with tiny valid files: mammoth takes ~70× the XML size in memory, SheetJS ~240
+bytes per cell, and the time of `node-html-markdown` grows with the square of its
+input (5 MiB: 108 s, synchronous). An 18 KB docx crashed a 512 MB container.
+Reachable by members and demo guests. Evidence, prototypes and hostile cases:
+task `12-30-office-extraction-streaming`, `research/`.
+
+### 2. Signatures
+
+```ts
+// zip.ts — yauzl; entries are read as text, one inflated chunk at a time
+openZip(buffer: Buffer, maxBytes?): Promise<ZipArchive>   // has / size / names / partName / text(name) / read(name)
+// xml-stream.ts
+splitXml(chunks, { cutAfter, keepWhole, size, maxSize, weigh?, html? }): AsyncGenerator<XmlPiece>
+scanXml(chunks, { open?, text?, close? }, done?): Promise<void>
+isMostlyMarkup(markup: number, text: number): boolean   // > 16 MiB + 256 per character of text
+// truncate.ts
+readingLimit(knowledge?): number   // KNOWLEDGE_CHAR_LIMIT or MAX_EXTRACTED_CHARS
+```
+
+### 3. Contracts
+
+- **Never build a tree of a whole part.** docx and epub are cut into small
+  well-formed pieces for mammoth and `node-html-markdown`; xlsx and pptx are
+  read with `scanXml`. Only index parts (relationships, workbook, OPF …) are
+  read whole, through `read()`, which refuses more than 1 MiB.
+- **Read past the limit, then stop.** Stopping at the limit would lose
+  `truncated` and `tooLong`. A text that was cut must not be trimmed below it.
+- **`splitXml`** cuts only after `cutAfter` elements and not inside `keepWhole`
+  ones (docx `p`, `tr`; epub `p`, `tr`, `pre`), unless one such element holds
+  most of the document. `size` / `maxSize` are 128 / 640 KiB for docx and
+  64 / 576 KiB for epub. They measure **cost**, not length: `weigh` adds what an
+  element costs to convert. It ignores XML errors, the parser behind it judges.
+- **`scanXml`** reports errors, also for an empty or cut-off part. It refuses
+  1 MiB without a tag, because saxes holds a text until it ends.
+- **docx pieces** carry only the parts mammoth reads for text: content types,
+  relationships, styles, numbering (512 KiB together, what does not fit is left
+  out) and the notes the piece refers to. Notes count towards the cost of their
+  piece. A reference without its note gets an empty one: mammoth throws otherwise.
+- **Values that the output repeats are bounded**, since a file stores them once:
+  link targets 256 KiB per piece, attributes in styles and content types 8 KiB,
+  aligned tables 256K characters per conversion.
+- **xlsx** reads the rows of all sheets first, then the shared strings once,
+  keeping only strings that can still be printed. SheetJS only formats values
+  (`SSF`). Every comma and every repeated string counts towards the limit.
+- **Damaged units are skipped**, not fatal: a sheet (its rows so far are kept),
+  a slide, a chapter. Knowledge gets `coverage = "missingSections"`; the result
+  is `failed` only when nothing was readable.
+- **Knowledge units**: the pieces of a docx, or of one chapter, are joined
+  before a single `KnowledgeText.add`; a heading's range would end with its
+  piece otherwise. xlsx adds per sheet, without the `## name` line.
+- **ZIP compatibility**: names are decoded as UTF-8 even without the flag, and
+  bytes after the archive are cut off. yauzl alone reads CP437 or refuses.
+- **Case of Office part names** does not count: look up a derived path, such as
+  a `.rels` part, through `zip.partName`. SheetJS did, and a workbook with
+  `Workbook.xml.rels` would otherwise read as `empty`.
+- **`<dimension>` only sets the first CSV column** when it names one. A range of
+  whole rows (`1:10`) does not, and would shift every row by a comma.
+- **Queue.** `extractDocument` runs one Office/EPUB extraction at a time; a
+  failed one does not hold up the next.
+- **mammoth patch.** `lib/results.js` compared every warning with all others, so
+  a 132 KB docx with thousands of unknown tags blocked for over 45 s. The patch
+  looks them up in a `Map`. The version is exact and keyed in
+  `patchedDependencies`; on an upgrade re-apply it with `pnpm patch`, or drop it
+  if upstream no longer compares pairwise.
+
+### 4. Validation & Error Matrix
+
+| Input | Result |
+|---|---|
+| text past the limit | `ok`, `truncated: true`; knowledge `tooLong`; the rest is never read |
+| one paragraph whose cost exceeds `maxSize` | `failed`, "XML block too large" (epub: the chapter is skipped) |
+| over 16 MiB + 256 B per character of markup | `failed`, "too little text for its markup" |
+| over 1,000 nested elements, or 64 KiB of open tags | `failed`, "XML nesting too large" (epub: the chapter is skipped) |
+| an entry longer than it declares | `failed` with yauzl's message |
+| one broken sheet, slide or chapter | `ok`, the others are read |
+| more than 100,000 characters' worth of blank cells | `failed`, "too many blank cells" |
+
+### 5. Good / Base / Bad Cases
+
+- Good: a docx inflating to 95 MiB extracts in 0.4 s in a 512 MB container.
+- Base: a docx under 128 KiB of XML is one piece, with the output of an uncut
+  conversion plus `<sup>` / `<sub>`.
+- Bad: raising a bound because one document fails. Measure memory and the
+  longest block first; the bounds are per conversion and the heap of a 512 MB
+  container is about 259 MB.
+
+### 6. Tests Required
+
+- `office.test.ts`: every docx format in one document; a docx in several pieces
+  that keeps all notes and text boxes; an oversized paragraph is `failed`; xlsx
+  dates, percentages, gaps, shared strings, phonetic text and `_x000D_`, with a
+  `<dimension>` of whole rows and a `.rels` part in another case.
+- `epub.test.ts`: a long chapter with unclosed `<br>`.
+- `zip.test.ts`: an unflagged UTF-8 name plus trailing bytes that hold an end
+  signature.
+- `knowledge.test.ts`: a damaged sheet keeps its rows and the other sheets; the
+  link and table bounds hold.
+- Before changing a bound or a parser version, upload the files that
+  `gen-files.cjs` and `edge-cases.cjs` in the task's `research/` write, with
+  `upload-bench.mjs` against a 512 MB container.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```ts
+const { value } = await mammoth.convertToHtml({ buffer });   // the whole document, truncated afterwards
+```
+
+#### Correct
+
+```ts
+for await (const { head, body, tail } of splitXml(zip.text(main), options)) {
+  piece.file(main, head + body + tail);
+  // … convert this piece, append its Markdown
+  if (text.length > limit) break;
+}
 ```
 
 ---
