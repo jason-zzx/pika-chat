@@ -57,7 +57,7 @@ it("scopes the directory, text and bindings to the member; shares the latest tex
   expect((await post(weekly, stranger)).status).toBe(201);
   const directory = await list(jsonRequest("/api/skills", { cookie: owner }));
   expect(directory.headers.get("cache-control")).toContain("no-store");
-  expect(await directory.json()).toEqual([skill]);
+  expect(await directory.json()).toEqual([{ ...skill, revision: getSkill(id, actor).revision }]);
   const path = `/api/skills/${id}`;
   const read = (cookie: string) => detail(jsonRequest(path, { cookie }), params(id));
   const patch = (body: unknown, cookie = owner) => edit(jsonRequest(path, { method: "PATCH", cookie, body }), params(id));

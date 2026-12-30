@@ -21,7 +21,7 @@ vi.mock("next/navigation", () => ({
 // packages with shiki and katex are kept out of the test runtime.
 vi.mock("./markdown-plugins", async () => {
   const { default: component } = await import("./ArtifactCodeBlock");
-  const plugins = { renderers: [{ component, language: "html" }] };
+  const plugins = { renderers: [{ component, language: ["html", "skill"] }] };
   return {
     textNeedsMermaid: () => false,
     useStreamdownPlugins: () => plugins,
@@ -68,7 +68,7 @@ describe("ChatView artifact preview", () => {
           parts: [
             {
               type: "text",
-              text: "```html\n<p>one</p>\n```\n\n```html\n<p>two</p>\n```",
+              text: "```html\n<p>one</p>\n```\n\n```html\n<p>two</p>\n```\n\n```skill\n---\nname: weekly\ndescription: For reports\n---\nList progress\n```",
             },
           ],
           metadata: { createdAt: new Date().toISOString(), groupId: "g1" },
@@ -206,6 +206,16 @@ describe("ChatView artifact preview", () => {
     fireEvent.keyDown(panel(), { key: "Escape" });
     fireEvent.pointerMove(screen.getByRole("separator"));
     expect(localStorage.getItem("pika.artifactPreviewWidth")).toBeNull();
+  });
+
+  it("opens the skill editor with the fields of a skill block", async () => {
+    await renderTopic();
+    fireEvent.click(screen.getByRole("button", { name: "Save as skill" }));
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+      "weekly",
+    );
+    expect(screen.getByDisplayValue("For reports")).toBeVisible();
+    expect(screen.getByDisplayValue("List progress")).toBeVisible();
   });
 
   it("closes at once when the topic changes or a search result is opened", async () => {

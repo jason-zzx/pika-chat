@@ -3,6 +3,7 @@ import { afterAll, afterEach, assert, beforeEach, expect, it, vi } from "vitest"
 import { replayModelMessages } from "@/lib/ai/model-messages";
 import { FORCED_STEP_DIRECTIVE } from "@/lib/ai/search/tool";
 import { newId } from "@/lib/id";
+import { SKILL_CREATOR } from "@/lib/schemas/skill";
 import { isExtensionPart } from "@/lib/schemas/extension-tools";
 import { buildShareMessages } from "@/lib/share/content";
 import { logger } from "@/server/logger";
@@ -19,6 +20,7 @@ import {
 import { ensureGenerationRunning, subscribeToGeneration } from "./generation-runner";
 import { persistableParts, resumePrefixChunks } from "./generation-stream";
 import { prepareRegenerateTurn, prepareSendTurn } from "./generation-turn";
+import { SKILL_CREATOR_BODY } from "./skill-creator";
 
 const provider = await startFakeProvider();
 const model = { providerConfigId: "cfg-local", modelId: "gpt-4o" };
@@ -336,6 +338,20 @@ it("reuses an unbound choice for regeneration but not a subsequent send", async 
   expect(tools(0)).not.toContain("loadSkill");
   expect(tools(0)).not.toContain("readSkillResource");
   expect(JSON.stringify(provider.calls)).not.toContain("PRIVATE-");
+});
+
+it("loads the built-in skill only where it is selected and when that reply is regenerated", async () => {
+  const { actor, assistantId, send, regenerate } = await setup();
+  await updateAssistant(assistantId, { memoryEnabled: false }, actor);
+  const turn = await send("/skill-creator", SKILL_CREATOR.id);
+  await finish(turn);
+  assert(turn.assistantMessageId);
+  await finish(await regenerate(turn.assistantMessageId));
+  await finish(await send("Shorten step 2"));
+  const text = JSON.stringify(SKILL_CREATOR_BODY).slice(1, -1).replaceAll("<", "\\u003c");
+  expect(provider.calls.map((_, i) => String(system(i)).includes(text))).toEqual([true, true, false]);
+  expect(tools(0)).toBeUndefined();
+  expect(skills.listSkills(actor)).toEqual([]);
 });
 
 it("uses both enabled skills as automatic candidates, but only the selected ID after unbinding in the queue", async () => {

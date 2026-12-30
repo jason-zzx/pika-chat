@@ -25,7 +25,9 @@ function checkAssistant(db: DbExecutor, id: string, actor: Actor) {
 }
 
 export function listSkills(actor: Actor) {
-  return getDb().select(summary).from(skills).where(eq(skills.ownerId, actor.userId)).orderBy(skills.name).all();
+  return getDb().select({ ...summary, updatedAt: skills.updatedAt }).from(skills)
+    .where(eq(skills.ownerId, actor.userId)).orderBy(skills.name).all()
+    .map(({ updatedAt, ...skill }) => ({ ...skill, revision: updatedAt.getTime() }));
 }
 
 const resourceOwner = (id: string, actor: Actor) => and(eq(skillResources.ownerId, actor.userId), eq(skillResources.skillId, id));

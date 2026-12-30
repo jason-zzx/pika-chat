@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/api/app-error";
 import { parseEmpty, parseJson } from "@/lib/api/parse";
 import {
-  assistantSkillSchema, SKILL_ZIP_BYTES, skillArchiveName, skillPreviewSchema, skillSchema, skillSummarySchema,
+  assistantSkillSchema, SKILL_ZIP_BYTES, skillArchiveName, skillListSchema, skillPreviewSchema, skillSchema, skillSummarySchema,
   type CreateSkill, type SkillBinding, type SkillPreview, type SkillSummary, type UpdateSkill,
 } from "@/lib/schemas/skill";
 import { saveBlob } from "@/lib/share/delivery";
@@ -11,7 +11,7 @@ const skillUrl = (id: string) => `/api/skills/${encodeURIComponent(id)}`;
 const bindingsUrl = (id: string) => `/api/assistants/${encodeURIComponent(id)}/skills`;
 
 export async function listSkills(signal: AbortSignal) {
-  return parseJson(await fetch("/api/skills", { signal }), (value) => skillSummarySchema.array().parse(value));
+  return parseJson(await fetch("/api/skills", { signal }), (value) => skillListSchema.parse(value));
 }
 
 export async function getSkill(id: string, signal: AbortSignal) {

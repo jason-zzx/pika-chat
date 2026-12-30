@@ -17,10 +17,10 @@ export const skillKeys = {
   bindings,
 };
 
-export function useSkills() {
+export function useSkills(enabled = true) {
   const userId = useAccountUserId();
   return useQuery({
-    queryKey: lists(userId), queryFn: ({ signal }) => listSkills(signal), enabled: userId !== null,
+    queryKey: lists(userId), queryFn: ({ signal }) => listSkills(signal), enabled: enabled && userId !== null,
   });
 }
 

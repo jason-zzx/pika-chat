@@ -6,6 +6,7 @@ import { renderWithIntl } from "@/test-utils/render-with-intl";
 
 import { ArtifactPreviewContext } from "./artifact-preview-context";
 import Markdown from "./Markdown";
+import { SkillDraftContext } from "./skill-draft-context";
 
 // Streamdown, its remark pipeline and the renderer registration are real; only
 // the packages that pull in shiki and katex are replaced by inert plugins.
@@ -102,6 +103,24 @@ describe("ArtifactCodeBlock", () => {
       expect(buttons).toHaveLength(2);
       buttons.forEach((button) => expect(button).toBeEnabled());
     }
+  });
+
+  it("offers to save only a closed skill, with the code blocks inside it", async () => {
+    const entry = "---\nname: weekly\n---\n```md\n# Report\n```\n";
+    const open = vi.fn();
+    const blocks = `\`\`\`\`SKILL\n${entry}\`\`\`\`\n\n\`\`\`\`skill\n---\nname: cut`;
+    renderWithIntl(
+      <>
+        <SkillDraftContext value={open}>
+          <Markdown text={blocks} />
+        </SkillDraftContext>
+        <Markdown text={blocks} />
+      </>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save as skill" }),
+    );
+    expect(open).toHaveBeenCalledExactlyOnceWith(entry);
   });
 
   it("offers no preview without a provider", async () => {

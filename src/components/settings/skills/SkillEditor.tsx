@@ -18,8 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
 import { useAssistantTree } from "@/hooks/use-assistant-tree";
-import { useSkill, useSkillChange, useSkillPreview } from "@/hooks/use-skills";
+import { useSkill, useSkillChange, useSkillPreview, useSkills } from "@/hooks/use-skills";
 import { apiErrorMessage } from "@/lib/api/error-message";
 import { exportSkill } from "@/lib/api/skills";
 import {
@@ -28,13 +29,17 @@ import {
 import { cn } from "@/lib/utils";
 import { useComposerStore } from "@/stores/composer-store";
 
-type EditorProps = { id?: string; importing?: boolean; onClose: () => void; onDelete?: (skill: SkillSummary) => void };
-type FormProps = { assistantId?: string; onClose: () => void; children?: ReactNode };
+/** A skill written in a chat; without a name, its front matter was unreadable. */
+export type SkillDraft = Pick<Skill, "name" | "description" | "body">;
+type EditorProps = {
+  id?: string; importing?: boolean; draft?: SkillDraft; onClose: () => void; onDelete?: (skill: SkillSummary) => void;
+};
+type FormProps = { assistantId?: string; draft?: SkillDraft; onClose: () => void; children?: ReactNode };
 
 export default function SkillEditor(props: EditorProps) {
   const dirty = useRef(false);
   if (props.importing) return <NewSkill {...props} />;
-  const mode = props.id ? "edit" : "create";
+  const mode = props.id ? "edit" : props.draft ? "draft" : "create";
   return (
     <EditorDialog mode={mode} onClose={props.onClose} dirty={dirty}>
       {props.id ? <EditSkill {...props} id={props.id} dirtyRef={dirty} /> : <NewSkill {...props} />}
@@ -43,7 +48,7 @@ export default function SkillEditor(props: EditorProps) {
 }
 
 function EditorDialog({ mode, onClose, children, dirty }: {
-  mode: "edit" | "create" | "import" | "update"; onClose: () => void; children: ReactNode; dirty?: RefObject<boolean>;
+  mode: "edit" | "create" | "draft" | "import" | "update"; onClose: () => void; children: ReactNode; dirty?: RefObject<boolean>;
 }) {
   const t = useTranslations("Settings.Skills");
   const tCommon = useTranslations("Common");
@@ -98,7 +103,7 @@ function EditSkill({ id, onClose, onDelete, dirtyRef }: EditorProps & { id: stri
   );
 }
 
-function NewSkill({ importing, onClose }: Omit<EditorProps, "id">) {
+function NewSkill({ importing, draft, onClose }: Omit<EditorProps, "id">) {
   const t = useTranslations("Settings.Skills");
   const tree = useAssistantTree();
   const recent = useComposerStore((state) => state.recentAssistantId);
@@ -107,7 +112,7 @@ function NewSkill({ importing, onClose }: Omit<EditorProps, "id">) {
   const current = assistants?.find(({ id }) => id === recent) ?? assistants?.[0];
   const Form = importing ? ImportSkill : SkillForm;
   return (
-    <Form assistantId={current?.id === enableFor ? enableFor : undefined} onClose={onClose}>
+    <Form draft={draft} assistantId={current?.id === enableFor ? enableFor : undefined} onClose={onClose}>
       {current && (
         <Label className="cursor-pointer leading-snug wrap-anywhere">
           <Checkbox checked={enableFor === current.id} onCheckedChange={(checked) => setEnableFor(checked ? current.id : undefined)} />
@@ -118,7 +123,7 @@ function NewSkill({ importing, onClose }: Omit<EditorProps, "id">) {
   );
 }
 
-function SkillForm({ skill: initial, assistantId, onClose, onDelete, children, dirtyRef }: FormProps & {
+function SkillForm({ skill: initial, draft, assistantId, onClose, onDelete, children, dirtyRef }: FormProps & {
   skill?: Skill; onDelete?: (skill: SkillSummary) => void; dirtyRef?: RefObject<boolean>;
 }) {
   const t = useTranslations("Settings.Skills");
@@ -127,9 +132,10 @@ function SkillForm({ skill: initial, assistantId, onClose, onDelete, children, d
   const save = useSkillChange();
   const download = useMutation({ mutationFn: exportSkill, gcTime: 0 });
   const [skill] = useState(initial);
-  const [name, setName] = useState(skill?.name ?? "");
-  const [description, setDescription] = useState(skill?.description ?? "");
-  const [body, setBody] = useState(skill?.body ?? "");
+  const source = skill ?? draft;
+  const [name, setName] = useState(source?.name ?? "");
+  const [description, setDescription] = useState(source?.description ?? "");
+  const [body, setBody] = useState(source?.body ?? "");
   const [resources, setResources] = useState(skill?.resources ?? []);
   const [active, setActive] = useState(0);
   const file = resources[active - 1];
@@ -138,14 +144,24 @@ function SkillForm({ skill: initial, assistantId, onClose, onDelete, children, d
   const dirty = !!skill && (name !== skill.name || description !== skill.description || body !== skill.body || changes.length > 0);
   useImperativeHandle(dirtyRef, () => dirty, [dirty]);
   const fields = skillFieldsSchema.safeParse({ name, description, body });
+  const owned = useSkills(!!draft);
+  const target = draft && owned.data?.find((item) => item.name === name.trim());
+  const saved = skill ?? target;
   return (
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(event) => {
       event.preventDefault();
       if (!fields.success || save.isPending) return;
-      save.mutate(skill
-        ? { id: skill.id, update: { ...fields.data, revision: skill.revision, resources: changes } }
-        : { create: { ...fields.data, assistantId } }, { onSuccess: onClose });
+      save.mutate(saved
+        ? { id: saved.id, update: { ...fields.data, revision: saved.revision, resources: changes } }
+        : { create: { ...fields.data, assistantId } }, {
+        onSuccess: () => {
+          // The chat has no list that would show the saved skill.
+          if (draft) toast.add({ type: "success", title: t("saved", { name }) });
+          onClose();
+        },
+      });
     }}>
+      {draft && !draft.name && <p role="alert" className="text-sm text-destructive">{t("draftUnread")}</p>}
       <Label className="flex-col items-start gap-1.5">{t("name")}
         <Input required maxLength={SKILL_NAME_LIMIT} value={name} onChange={(event) => setName(event.target.value)} />
       </Label>
@@ -168,7 +184,7 @@ function SkillForm({ skill: initial, assistantId, onClose, onDelete, children, d
             }} />
         </Label>
       </div>
-      {children}
+      {target ? <p className="text-sm font-medium">{t("draftOverwrite")}</p> : children}
       {!fields.success && SKILL_NON_TEXT.test(body) && <p role="alert" className="text-sm text-destructive">{tErrors("skill.invalidText")}</p>}
       {(save.isError || download.isError) && <p role="alert" className="text-sm text-destructive">{apiErrorMessage(save.error ?? download.error, tErrors, save.isError ? "actions.saveSkill" : "actions.exportSkill")}</p>}
       <DialogFooter>
@@ -189,7 +205,7 @@ function SkillForm({ skill: initial, assistantId, onClose, onDelete, children, d
           <DownloadIcon aria-hidden="true" />{t("export")}
         </Button>}
         <DialogClose render={<Button type="button" variant="outline" />}>{tCommon("cancel")}</DialogClose>
-        <Button type="submit" disabled={save.isPending || !fields.success}>{t(save.isPending ? "saving" : "save")}</Button>
+        <Button type="submit" disabled={save.isPending || !fields.success}>{t(save.isPending ? "saving" : target ? "confirmUpdate" : "save")}</Button>
       </DialogFooter>
     </form>
   );

@@ -3,7 +3,7 @@ import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
 
-import { SKILL_NAME_LIMIT, SKILL_PATH_LIMIT } from "@/lib/schemas/skill";
+import { SKILL_CREATOR, SKILL_NAME_LIMIT, SKILL_PATH_LIMIT } from "@/lib/schemas/skill";
 import type { Actor } from "@/server/auth/actor";
 import type { ChatGenerationInput } from "@/server/db/schema";
 import { AppError } from "@/server/errors";
@@ -12,7 +12,9 @@ import {
   readBoundSkill, readBoundSkillResource, readSelectedSkill, readSelectedSkillResource, skillCatalog,
 } from "@/server/services/skill.service";
 import { errorLogFields } from "./diagnostics";
+import type { LoadedSkill } from "./instructions";
 import type { TurnExtensions } from "./memory-tools";
+import { SKILL_CREATOR_BODY } from "./skill-creator";
 import type { ToolBudget } from "./tool-budget";
 
 const skillName = z.string().min(1).max(SKILL_NAME_LIMIT);
@@ -46,7 +48,8 @@ export function skillExtensions(input: ChatGenerationInput, actor: Actor, budget
     },
   });
   if (skillId) {
-    const loaded = readSelectedSkill(skillId, actor);
+    const loaded: LoadedSkill | undefined = skillId === SKILL_CREATOR.id
+      ? { name: SKILL_CREATOR.name, body: SKILL_CREATOR_BODY } : readSelectedSkill(skillId, actor);
     if (!loaded) throw new AppError("NOT_FOUND", 404, "skill.unavailable");
     // The planner charges the full delimited text in includeInitial. An
     // explicit selection never falls back to another skill or the catalog.

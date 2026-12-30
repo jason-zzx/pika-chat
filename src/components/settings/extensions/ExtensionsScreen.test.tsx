@@ -16,7 +16,7 @@ it("renders initial tab with live counts and syncs the URL when switching tabs",
   const replaceSpy = vi.spyOn(window.history, "replaceState");
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url === "/api/skills") {
-      return Response.json([{ id: "s1", name: "Weekly", description: "Reports" }]);
+      return Response.json([{ id: "s1", name: "Weekly", description: "Reports", revision: 1 }]);
     }
     if (url === "/api/mcp-servers") {
       return Response.json([
