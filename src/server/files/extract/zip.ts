@@ -1,56 +1,75 @@
 import "server-only";
 
-import { Readable } from "node:stream";
+import { fromBufferPromise, getFileNameLowLevel, type Entry } from "yauzl";
 
-import JSZip from "jszip";
+import { sanitizeExtractedText } from "./knowledge";
 
-import { extractionFailure } from "./result";
-import { errorMessage } from "./truncate";
-import type { ExtractionResult } from "./types";
+/** Largest part read as a whole: relationships, manifests and other index files. */
+const MAX_INDEX_BYTES = 1024 * 1024;
+const UTF8_NAME_FLAG = 0x800;
+
+export type ZipArchive = Awaited<ReturnType<typeof openZip>>;
 
 /**
- * The failed extraction for an archive that must not reach a parser, or null
- * when its entries inflate to at most `maxBytes` in total. The parsers
- * (mammoth, SheetJS, jszip `async`) inflate whole entries and only truncate
- * text afterwards, so a ~1 MB zip bomb would otherwise exhaust the heap and
- * kill the process; 100 MiB is far above any legitimate document. Streams each
- * entry and stops at the limit, so the check never holds more than one inflate
- * chunk. A non-zip buffer is refused (every office/ebook format is a ZIP, and a
- * parser fed anything else would run unbounded); a corrupt archive is reported
- * rather than thrown.
+ * Opens an archive whose entries are read as text, one inflated chunk at a
+ * time. Throws when they inflate to more than `maxBytes` in total; 100 MiB is
+ * far above any legitimate document. yauzl fails a read whose length differs
+ * from the size the central directory declares, so nothing is inflated for this.
  */
-export async function archiveInflateFailure(
-  buffer: Buffer,
-  maxBytes = 100 * 1024 * 1024,
-): Promise<ExtractionResult | null> {
-  if (!isZipContainer(buffer)) {
-    return extractionFailure("not a ZIP container");
+export async function openZip(buffer: Buffer, maxBytes = 100 * 1024 * 1024) {
+  if (!isZipContainer(buffer)) throw new Error("not a ZIP container");
+  // Bytes after the archive make yauzl refuse a file that Office and readers
+  // open: end the buffer at the end-of-central-directory record, which takes at
+  // least 22 bytes, and its comment.
+  const end = buffer.lastIndexOf("PK\x05\x06", buffer.length - 22);
+  const archive = end < 0 ? buffer : buffer.subarray(0, end + 22 + buffer.readUInt16LE(end + 20));
+  const zip = await fromBufferPromise(archive, { decodeStrings: false });
+  const entries = new Map<string, Entry>();
+  const namesByLowerCase = new Map<string, string>();
+  let inflatedBytes = 0;
+  for await (const entry of zip.eachEntry()) {
+    // Writers often omit the UTF-8 flag, and yauzl would then read CP437.
+    const name = getFileNameLowLevel(UTF8_NAME_FLAG, entry.fileNameRaw, entry.extraFields, false);
+    entries.set(name, entry);
+    namesByLowerCase.set(name.toLowerCase(), name);
+    inflatedBytes += entry.uncompressedSize;
   }
-  let total = 0;
-  try {
-    const zip = await JSZip.loadAsync(buffer);
-    for (const entry of Object.values(zip.files)) {
-      // jszip's node stream is a legacy readable-stream; `wrap` makes it
-      // async-iterable, and leaving the loop early destroys it.
-      for await (const chunk of new Readable().wrap(entry.nodeStream())) {
-        total += chunk.length;
-        if (total > maxBytes) {
-          return extractionFailure("archive inflates beyond the extraction limit");
-        }
-      }
+  if (inflatedBytes > maxBytes) throw new Error("archive inflates beyond the extraction limit");
+
+  function find(name: string): Entry {
+    const entry = entries.get(name);
+    if (!entry) throw new Error(`missing archive entry: ${name}`);
+    return entry;
+  }
+
+  /** Control characters are illegal in XML and never stored; dropping them here keeps such a file readable. */
+  async function* text(name: string): AsyncGenerator<string> {
+    const decoder = new TextDecoder();
+    for await (const chunk of await zip.openReadStreamPromise(find(name))) {
+      yield sanitizeExtractedText(decoder.decode(chunk, { stream: true }));
     }
-  } catch (error) {
-    return extractionFailure(errorMessage(error));
+    yield decoder.decode();
   }
-  return null;
+
+  return {
+    names: [...entries.keys()],
+    has: (name: string) => entries.has(name),
+    /** The entry an Office part name refers to. Case does not count there, and some writers store `SharedStrings.xml`. */
+    partName: (name: string) => (entries.has(name) ? name : (namesByLowerCase.get(name.toLowerCase()) ?? name)),
+    size: (name: string) => find(name).uncompressedSize,
+    text,
+    async read(name: string): Promise<string> {
+      if (find(name).uncompressedSize > MAX_INDEX_BYTES) throw new Error(`archive entry too large: ${name}`);
+      let content = "";
+      for await (const chunk of text(name)) content += chunk;
+      return content;
+    },
+  };
 }
 
 /**
  * Every ZIP container — and therefore every docx/xlsx/pptx/epub — opens with
- * the local-file-header signature `PK\x03\x04`. Parsers used here accept
- * arbitrary bytes without complaining (SheetJS reads a corrupt file as a CSV
- * sheet, jszip fails late with an opaque message), so each extractor checks the
- * signature first and reports a readable "not a …" failure instead.
+ * the local-file-header signature `PK\x03\x04`.
  */
 const ZIP_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 

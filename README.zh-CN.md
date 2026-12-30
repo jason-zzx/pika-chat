@@ -281,7 +281,7 @@ Pika Chat 通过根目录 `.env` 文件或容器环境进行配置：
 - **数据库与持久化**：[SQLite](https://www.sqlite.org/)（[better-sqlite3](https://github.com/WiseLibs/better-sqlite3)）、[Drizzle ORM](https://orm.drizzle.team/)
 - **身份认证体系**：[Better Auth](https://better-auth.com/)（内置 TOTP 两步验证）
 - **富文本与公式解析**：[Streamdown](https://github.com/streamdown/streamdown)、KaTeX 数学公式、Mermaid 图表、`@streamdown/cjk`、`@streamdown/code`、`@streamdown/math`、`@streamdown/mermaid`
-- **文档提取工具集**：`unpdf` (PDF)、`mammoth` (DOCX)、`xlsx` (Excel)、`jszip` (EPUB/PPTX)
+- **文档提取工具集**：`unpdf` (PDF)、`mammoth` (DOCX)、`saxes` + `xlsx` (Excel)、`saxes` (PPTX)、`node-html-markdown` (EPUB)
 - **导出与分享**：`jszip`、`modern-screenshot`、`qrcode`
 - **对象存储适配**：`@aws-sdk/client-s3`、`@aws-sdk/s3-presigned-post`、`@aws-sdk/s3-request-presigner`
 - **国际化引擎**：[next-intl](https://next-intl.dev/)

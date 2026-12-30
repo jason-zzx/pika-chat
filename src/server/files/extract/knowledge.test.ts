@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { expect, it } from "vitest";
 
 import { DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE, XLSX_MEDIA_TYPE } from "@/lib/files/media-types";
-import { buildDocx } from "@test/fixtures/docx";
+import { buildDocx, buildDocxDocument } from "@test/fixtures/docx";
 import { buildEpub } from "@test/fixtures/epub";
 import { buildBrokenPdf, buildScannedPdf, buildTextPdf } from "@test/fixtures/pdf";
 import { buildPptx } from "@test/fixtures/pptx";
@@ -39,6 +39,29 @@ it("reports an oversized readable slide even after a broken slide", async () => 
   zip.file("ppt/slides/slide1.xml", "");
   const bytes = await zip.generateAsync({ type: "nodebuffer" });
   expect(await extractKnowledge(bytes, PPTX_MEDIA_TYPE, "deck.pptx")).toEqual({ status: "tooLong" });
+});
+
+it("keeps the rows before the damage and the other sheets of a workbook", async () => {
+  const workbook = XLSX.utils.book_new();
+  for (const name of ["Cut", "Whole"]) XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([[name]]), name);
+  const zip = await JSZip.loadAsync(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
+  const extract = async () => extractKnowledge(await zip.generateAsync({ type: "nodebuffer" }), XLSX_MEDIA_TYPE, "a.xlsx");
+  zip.file("xl/worksheets/sheet1.xml", "<worksheet><sheetData><row><c><v>1</v></c></row><row><c><v>2");
+  expect(await extract()).toMatchObject({ status: "ok", coverage: "missingSections", chunks: [{ body: "1\n\nWhole" }] });
+  zip.file("xl/worksheets/sheet1.xml", "").file("xl/worksheets/sheet2.xml", "<worksheet>");
+  expect(await extract()).toEqual({ status: "failed" });
+});
+
+it("does not repeat a link target or the width of a column until a small document fills the memory", async () => {
+  const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+  const row = (text: string) => `<w:tr><w:tc><w:p>${run(text)}</w:p></w:tc></w:tr>`;
+  const link = `<w:hyperlink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="link">${run("a")}</w:hyperlink>`;
+  const extract = (body: string) => extractKnowledge(buildDocxDocument(body, [{
+    name: "word/_rels/document.xml.rels",
+    data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="link" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/${"x".repeat(8000)}" TargetMode="External"/></Relationships>`,
+  }]), DOCX_MEDIA_TYPE, "small.docx");
+  expect(await extract(`<w:p>${(link + run("b")).repeat(100)}</w:p>`)).toMatchObject({ status: "ok" });
+  expect(await extract(`<w:tbl>${row("x".repeat(5000))}${row("y").repeat(200)}</w:tbl>`)).toMatchObject({ status: "ok" });
 });
 
 it("uses actual PDF page numbers and distinguishes partial, scanned, and corrupt documents", async () => {

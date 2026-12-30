@@ -1,4 +1,4 @@
-import { buildZip } from "./zip";
+import { buildZip, type ZipEntry } from "./zip";
 
 function escapeXml(value: string): string {
   return value
@@ -19,8 +19,8 @@ const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
 
-/** Wraps a WordprocessingML body in the minimal package mammoth expects. */
-function buildDocxDocument(body: string): Buffer {
+/** Wraps a WordprocessingML body in the minimal package mammoth expects, plus any further `parts`. */
+export function buildDocxDocument(body: string, parts: readonly ZipEntry[] = []): Buffer {
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:body>${body}</w:body>
@@ -30,6 +30,7 @@ function buildDocxDocument(body: string): Buffer {
     { name: "[Content_Types].xml", data: CONTENT_TYPES },
     { name: "_rels/.rels", data: ROOT_RELS },
     { name: "word/document.xml", data: document },
+    ...parts,
   ]);
 }
 

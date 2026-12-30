@@ -281,7 +281,7 @@ Configure Pika Chat through environment variables in your `.env` file or deploym
 - **Database & ORM**: [SQLite](https://www.sqlite.org/) ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)), [Drizzle ORM](https://orm.drizzle.team/)
 - **Authentication**: [Better Auth](https://better-auth.com/) with TOTP Two-Factor Authentication
 - **Content & Markdown**: [Streamdown](https://github.com/streamdown/streamdown), KaTeX, Mermaid, `@streamdown/cjk`, `@streamdown/code`, `@streamdown/math`, `@streamdown/mermaid`
-- **Document Extractors**: `unpdf` (PDF), `mammoth` (DOCX), `xlsx` (Excel), `jszip` (EPUB/PPTX)
+- **Document Extractors**: `unpdf` (PDF), `mammoth` (DOCX), `saxes` + `xlsx` (Excel), `saxes` (PPTX), `node-html-markdown` (EPUB)
 - **Export & Sharing**: `jszip`, `modern-screenshot`, `qrcode`
 - **Object Storage**: `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/s3-request-presigner`
 - **Internationalization**: [next-intl](https://next-intl.dev/)

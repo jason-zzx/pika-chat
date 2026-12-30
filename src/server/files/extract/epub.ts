@@ -1,23 +1,33 @@
 import "server-only";
 
-import type { KnowledgeText } from "./knowledge";
 import { posix } from "node:path";
 
 import { DOMParser } from "@xmldom/xmldom";
-import JSZip from "jszip";
-import { NodeHtmlMarkdown } from "node-html-markdown";
 
+import type { KnowledgeText } from "./knowledge";
+import { createMarkdownConverter, ELEMENT_COST } from "./markdown";
 import { extractionFailure, extractionResult } from "./result";
-import { errorMessage } from "./truncate";
+import { errorMessage, readingLimit } from "./truncate";
 import type { ExtractionResult } from "./types";
-import { isZipContainer } from "./zip";
+import { isMostlyMarkup, splitXml, type SplitOptions } from "./xml-stream";
+import { openZip, type ZipArchive } from "./zip";
 
 const CONTAINER_PATH = "META-INF/container.xml";
 
-async function entryText(zip: JSZip, path: string): Promise<string | null> {
-  const entry = zip.file(path);
-  return entry ? entry.async("string") : null;
-}
+const markdownConverter = createMarkdownConverter();
+
+/** Converted in one go, a long chapter would block the server. Only an oversized paragraph is cut at a line break. */
+const CHAPTER_SPLIT: SplitOptions = {
+  cutAfter: new Set([
+    "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "br",
+  ]),
+  keepWhole: new Set(["p", "tr", "pre"]),
+  size: 64 * 1024,
+  maxSize: 576 * 1024,
+  // Nested lists and quotes indent every line once per level.
+  weigh: (_name, _attributes, depth) => ELEMENT_COST + 4 * depth,
+  html: true,
+};
 
 /**
  * Resolves a manifest href against the directory holding the OPF. Hrefs inside
@@ -116,34 +126,24 @@ function spineHrefs(opfXml: string, knowledge?: KnowledgeText): string[] {
  * leaves nothing to read at all and is reported as `failed`.
  */
 export async function extractEpub(buffer: Buffer, knowledge?: KnowledgeText): Promise<ExtractionResult> {
-  if (!isZipContainer(buffer)) {
-    return extractionFailure("not an epub (zip) container");
-  }
-
-  let zip: JSZip;
-  try {
-    zip = await JSZip.loadAsync(buffer);
-  } catch (error) {
-    return extractionFailure(errorMessage(error));
-  }
-
+  const limit = readingLimit(knowledge);
+  let zip: ZipArchive;
   let hrefs: string[];
   let opfDirectory: string;
   try {
-    const container = await entryText(zip, CONTAINER_PATH);
-    if (container === null) {
+    zip = await openZip(buffer);
+    if (!zip.has(CONTAINER_PATH)) {
       return extractionFailure(`missing ${CONTAINER_PATH}`);
     }
-    const opf = opfPath(container);
+    const opf = opfPath(await zip.read(CONTAINER_PATH));
     if (opf === null) {
       return extractionFailure(`${CONTAINER_PATH} declares no OPF rootfile`);
     }
-    const opfXml = await entryText(zip, opf);
-    if (opfXml === null) {
+    if (!zip.has(opf)) {
       return extractionFailure(`missing OPF package: ${opf}`);
     }
     // A spine listing one chapter many times would re-parse it each time.
-    hrefs = [...new Set(spineHrefs(opfXml, knowledge))];
+    hrefs = [...new Set(spineHrefs(await zip.read(opf), knowledge))];
     opfDirectory = opf.slice(0, Math.max(opf.lastIndexOf("/"), 0));
   } catch (error) {
     return extractionFailure(errorMessage(error));
@@ -155,25 +155,37 @@ export async function extractEpub(buffer: Buffer, knowledge?: KnowledgeText): Pr
 
   const chapters: string[] = [];
   const errors: unknown[] = [];
+  let length = 0;
+  let markup = 0;
   for (const href of hrefs) {
     const path = resolveHref(opfDirectory, href);
+    if (!zip.has(path)) {
+      errors.push(new Error(`missing epub chapter: ${path}`));
+      continue;
+    }
+    let chapter = "";
     try {
-      const xhtml = await entryText(zip, path);
-      if (xhtml === null) {
-        errors.push(new Error(`missing epub chapter: ${path}`));
-        continue;
-      }
-      const markdown = NodeHtmlMarkdown.translate(stripProlog(xhtml)).trim();
-      if (markdown.length > 0) {
-        knowledge?.add(markdown, "markdown");
-        // Count this readable chapter before stopping: otherwise an earlier
-        // missing chapter can turn an oversized book into a parse failure.
-        chapters.push(markdown);
-        if (knowledge?.tooLong) break;
+      for await (const { head, body, tail, cost } of splitXml(zip.text(path), CHAPTER_SPLIT)) {
+        markup += cost;
+        if (isMostlyMarkup(markup, length + chapter.length)) {
+          return extractionFailure("too little text for its markup");
+        }
+        // Comments print nothing, but the converter would need seconds for thousands of them.
+        const xhtml = stripProlog(head + body + tail).replace(/<!--[^]*?(?:-->|$)/g, "");
+        const markdown = markdownConverter.translate(xhtml).trim();
+        if (markdown) chapter += (chapter ? "\n\n" : "") + markdown;
+        if (length + chapter.length > limit) break;
       }
     } catch (error) {
       errors.push(error);
+      continue;
     }
+    if (!chapter) continue;
+    // Added as a whole, or the range of a heading would end with its piece.
+    knowledge?.add(chapter, "markdown");
+    chapters.push(chapter);
+    length += chapter.length;
+    if (length > limit) break;
   }
 
   if (knowledge && errors.length) knowledge.coverage = "missingSections";
