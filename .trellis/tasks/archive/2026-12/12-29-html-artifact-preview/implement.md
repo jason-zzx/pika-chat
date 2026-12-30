@@ -5,21 +5,21 @@
 ## 步骤
 
 1. **隔离基础**
-   - [ ] `next.config.ts` 加 `frame-src 'none'`。
-   - [ ] `src/lib/artifact-preview.ts`，CSP 与兼容脚本照搬 `research/iframe-isolation.md` 中验证过的片段。
-   - [ ] 单测：`previewKind` 的语言判断，含大写、带声明和注释的 SVG、普通 `xml`；生成的文档里 CSP 在用户代码之前，且主机都带 `https://`。
+   - [x] `next.config.ts` 加 `frame-src 'none'`。
+   - [x] `src/lib/artifact-preview.ts`，CSP 与兼容脚本照搬 `research/iframe-isolation.md` 中验证过的片段。
+   - [x] 单测：`previewKind` 的语言判断，含大写、带声明和注释的 SVG、普通 `xml`；生成的文档里 CSP 在用户代码之前，且主机都带 `https://`。
 2. **入口**
-   - [ ] `remarkUnclosedFence`，接入有无引用两条路径，排在默认插件之前。
-   - [ ] Context、`ArtifactCodeBlock`、`markdown-plugins.ts` 注册。
-   - [ ] 单测（用真实的 Streamdown）：没有 Provider 时无按钮；未闭合的代码块无按钮，含列表和引用里的；同一条消息里前一个已闭合的有按钮；点击后传出 `kind` 与代码。
+   - [x] `remarkUnclosedFence`，接入有无引用两条路径，排在默认插件之前。
+   - [x] Context、`ArtifactCodeBlock`、`markdown-plugins.ts` 注册。
+   - [x] 单测（用真实的 Streamdown）：没有 Provider 时无按钮；未闭合的代码块无按钮，含列表和引用里的；同一条消息里前一个已闭合的有按钮；点击后传出 `kind` 与代码。
 3. **预览栏与布局**
-   - [ ] `ArtifactPreviewPanel`、`ChatView` 接入、中英文文案。
-   - [ ] 下载用 `src/lib/share/delivery.ts` 的 `saveBlob`，复制用 `copyTextToClipboard`。
-   - [ ] 单测：iframe 的 `sandbox` 恰为 `allow-scripts allow-forms`；切换话题后关闭；再点同一代码块会重新运行。
+   - [x] `ArtifactPreviewPanel`、`ChatView` 接入、中英文文案。
+   - [x] 下载用 `src/lib/share/delivery.ts` 的 `saveBlob`，复制用 `copyTextToClipboard`。
+   - [x] 单测：iframe 的 `sandbox` 恰为 `allow-scripts allow-forms`；切换话题后关闭；再点同一代码块会重新运行。
 4. **Spec**
-   - [ ] 新增 `.trellis/spec/frontend/artifact-preview.md` 并登记到 `index.md`。
-   - [ ] `backend/quality-guidelines.md` 的 CSP 段落写明 `frame-src 'none'` 的作用。
-   - [ ] `guides/native-shell.md` 的导航规则写明：`on_navigation` 在 macOS 和 Linux 上也会收到 iframe 的跳转。
+   - [x] 新增 `.trellis/spec/frontend/artifact-preview.md` 并登记到 `index.md`。
+   - [x] `backend/quality-guidelines.md` 的 CSP 段落写明 `frame-src 'none'` 的作用。
+   - [x] `guides/native-shell.md` 的导航规则写明：`on_navigation` 在 macOS 和 Linux 上也会收到 iframe 的跳转。
 
 5. **调整宽度与动画**（追加，见 `design.md` 决定 8、9）
    - [x] `ArtifactPreviewPanel` 的宽度状态、分界线、进出场动画；`globals.css` 的关键帧；`ChatView` 的 `closing` 状态。
