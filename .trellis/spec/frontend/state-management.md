@@ -95,6 +95,10 @@ Correct (reference: `assistant/AssistantTree.tsx`, module-level store):
 - The write helper updates the cache, writes storage inside try/catch (private
   mode / quota must not break the toggle), then notifies listeners.
 
+A component that only mounts after a click is never rendered on the server and can
+read the value in a `useState` initializer instead (`chat/ArtifactPreviewPanel.tsx`,
+the width of the split view). The rule for writes stays the same.
+
 Zustand-persist is still the right tool when the state is genuinely shared
 across components (composer store). For one-component chrome, the standalone
 `useSyncExternalStore` store above is lighter and keeps Zustand out of the

@@ -231,7 +231,8 @@ are 0 in a normal browser tab, so this never changes tab rendering.
 
 Assistant messages render through `chat/Markdown.tsx`, the single entry point
 that wraps Streamdown; user bubbles stay plain text. Render markdown only
-through that component — do not import `streamdown` elsewhere.
+through that component — do not import `streamdown` elsewhere, except for the
+plugins and renderers it passes on (such as `chat/ArtifactCodeBlock.tsx`).
 
 Contracts that are easy to break (from `09-07-chat-renderer-syntax-plugins`):
 
@@ -279,7 +280,8 @@ Contracts that are easy to break (from `09-07-chat-renderer-syntax-plugins`):
   Streamdown's memo does NOT compare `remarkPlugins`/`components`, so
   without the key segment an already-rendered text block would never
   reparse and its markers would stay literal. The no-citations path keeps
-  `key={undefined}` (never remounts) and byte-identical props.
+  `key={undefined}` (never remounts) and passes neither the citation plugin nor
+  component overrides.
 - **Persisted translation blocks** (`MessageItem`'s `TranslationBlock`,
   landed in `09-16-message-translation`) render markdown for the same
   reason, and their `key` must include the language code

@@ -465,6 +465,11 @@ navigation **or redirect** of the page to another origin is refused and opened t
 (`on_navigation`), or a foreign page would load inside the app window. Permission requests are
 denied, except for several downloads in a row.
 
+On macOS and Linux, `on_navigation` is also called for navigations of iframes and cannot tell them
+from the page's own, so an iframe could open the system browser without a click. The web app's
+`frame-src 'none'` stops these before the handler is called; it is what makes the
+[artifact preview](../frontend/artifact-preview.md) safe there.
+
 ## Workspace isolation
 
 `native/` is its own pnpm workspace (own `pnpm-workspace.yaml` and
