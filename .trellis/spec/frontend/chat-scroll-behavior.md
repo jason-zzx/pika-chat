@@ -206,6 +206,8 @@ the message top) and paints a fading highlight; contract in
 The floating Quote button (`QuoteSelectionButton`) is portaled and `fixed`;
 it bounds itself by the scroll container's box and measures its own rendered
 size in a layout effect — do not hard-code its height in the placement math.
+It observes that container's size, not the window's: opening, resizing and
+closing the [artifact preview](./artifact-preview.md) reflow the list as well.
 
 ## In-topic search-hit navigation (landed in `09-30-search-command-palette`)
 

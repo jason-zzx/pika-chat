@@ -3,7 +3,7 @@
   "name": "html-artifact-preview",
   "title": "HTML/SVG 代码块预览（轻量 Artifacts）",
   "description": "为回复中的 HTML 和 SVG 代码块提供点击运行的沙箱预览：宽屏分栏、窄屏全屏，纯展示层，不新增数据实体",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

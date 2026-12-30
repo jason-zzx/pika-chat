@@ -93,8 +93,14 @@ Next.js 16's Node `sendResponse` skips single-value headers already set by
 geolocation restrictions. Narrow the config matcher if a route needs an exception.
 
 Only baseline CSP is in place: non-API responses set `frame-ancestors 'none';
-base-uri 'none'; object-src 'none'`. Strict script and resource policies remain
-out of scope. Do not apply this CSP to `/:path*`: it would replace the MCP OAuth
+base-uri 'none'; object-src 'none'; frame-src 'none'`. Strict script and resource
+policies remain out of scope. `frame-src 'none'` belongs to the
+[artifact preview](../frontend/artifact-preview.md): its `srcdoc` iframe is exempt,
+but whatever the code in it navigates to is blocked. Without it, a preview in the
+macOS and Linux desktop apps opens the system browser without a click. A feature
+that needs a real iframe has to allow that one origin, not drop the directive.
+
+Do not apply this CSP to `/:path*`: it would replace the MCP OAuth
 callback's nonce policy. Verify a page gets the baseline, `/api/health` does
 not, and the Android handoff HTML at `/api/mcp-servers/oauth/callback` retains
 `default-src 'none'` and a `script-src` nonce matching its script.

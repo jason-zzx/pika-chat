@@ -69,6 +69,7 @@ Handlers it calls.
 | [Assistant Memory & Knowledge](../backend/assistant-memory.md) | Composer switches, account-scoped caches, memory and document management, grouped source cards and exact-version navigation |
 | [Remote MCP Tools](../backend/mcp-client.md) | Server editor and credential reuse, assistant tool selection, account-scoped caches, per-call approvals and private call previews |
 | [Chat Scroll Behavior](./chat-scroll-behavior.md) | Message-list pin/reserve auto-scroll contracts |
+| [Artifact Preview](./artifact-preview.md) | Running HTML and SVG code blocks: iframe isolation, which blocks get the button, the split and covering panel |
 | [Chat Attachments](./chat-attachments.md) | Composer staging/upload state machine, chip warnings, attachment cards, the `FileUIPart` send contract, composer image-generation mode |
 | [Hook Guidelines](./hook-guidelines.md) | Query hooks, `useChat`, custom hook rules |
 | [i18n](./i18n.md) | Catalogs, locale cookie, server/client usage, switcher, error keys |
