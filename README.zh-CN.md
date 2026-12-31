@@ -50,12 +50,12 @@
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshots/mobile-chat.png" width="280" alt="Pika Chat 移动端对话体验" /></td>
-    <td align="center"><img src="docs/screenshots/mobile-tools.png" width="280" alt="Pika Chat 移动端工具菜单：记忆、知识库、联网搜索、技能与 MCP 工具" /></td>
+    <td align="center"><img src="docs/screenshots/mobile-chat.png" width="300" alt="Pika Chat Android 应用的对话页" /></td>
+    <td align="center"><img src="docs/screenshots/mobile-hub.png" width="300" alt="Pika Chat Android 应用的话题列表：助手、收藏与最近话题" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>📱 移动优先、触控友好的对话体验</sub></td>
-    <td align="center"><sub>🧰 统一工具菜单（记忆、知识库、联网搜索、技能与 MCP）</sub></td>
+    <td align="center"><sub>📱 Android 应用：对话页，模型、附件与工具触手可及</sub></td>
+    <td align="center"><sub>🗂️ Android 应用：原生构建的助手、收藏与话题集中页</sub></td>
   </tr>
 </table>
 
@@ -67,13 +67,14 @@
 - **后台生成与断点恢复**：回复在服务端运行，刷新、关闭标签页或退出登录后仍可接续输出；生成期间也可继续输入、编辑或切换版本。
 - **斜杠命令**：输入 `/` 快速新建话题（`/new`）、压缩上下文（`/compact`）或为本轮指定单个技能。
 - **分享、导出与导入**：将所选消息导出为 Markdown、HTML、ZIP 或 PNG 图片卡片，发布只读快照链接，并可将 ZIP 或分享导入/复制到助手中。
+- **HTML 与 SVG 预览**：在聊天旁的隔离面板中查看完整 HTML 和 SVG 代码块的运行效果，并可重新运行、复制或下载。
 - **版本、临时对话与草稿**：支持编辑重发与分支重生成（不截断后续对话）、退出或闲置 24 小时后自动删除的**临时对话**，以及按话题保存的未发送草稿。
 - **引用、搜索与统计**：划词**引用**并跳转原文，支持**聊天地图**、`Ctrl+K` 全文搜索、长对话自动压缩、8 种语言翻译与 TPS/TTFT/缓存命中统计。
 
 ### 🧠 助手、记忆与扩展
 - **长期记忆**：从日常对话或按要求保存偏好与长期事实，并按需检索历史对话；每次变更均在对话中展示，可撤销、编辑或删除。
 - **知识库**：一次添加文档，即可在任意话题中按需检索，并标注页码、幻灯片、工作表或标题来源。
-- **技能**：在**设置 → 技能与 MCP** 创建可复用流程与模板（支持 ZIP 导入、原地更新、编辑资源与导出），按需自动调用或用 `/` 为本轮指定。
+- **技能**：在**设置 → 技能与 MCP** 创建可复用流程与模板（支持 ZIP 导入、原地更新、编辑资源与导出），也可在对话中用内置的 `skill-creator` 起草并**存为技能**；按需自动调用或用 `/` 为本轮指定。
 - **远程 MCP 服务**：支持 Web、桌面端与 Android 端的 OAuth 授权及自动续期；按助手授予工具，写入类及未标记工具每次调用前需确认并展示完整参数。
 - **按助手控制**：在输入框**工具**菜单中开关记忆、知识库、联网搜索、技能与 MCP 工具，从侧边栏顶部切换助手，并可配置温度、Top P 与上下文消息上限。
 

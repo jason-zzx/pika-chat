@@ -50,12 +50,12 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshots/mobile-chat.png" width="280" alt="Pika Chat mobile chat experience" /></td>
-    <td align="center"><img src="docs/screenshots/mobile-tools.png" width="280" alt="Pika Chat mobile Tools menu with Memory, Knowledge base, Web search, Skills, and MCP tools" /></td>
+    <td align="center"><img src="docs/screenshots/mobile-chat.png" width="300" alt="A conversation in the Pika Chat Android app" /></td>
+    <td align="center"><img src="docs/screenshots/mobile-hub.png" width="300" alt="Topic list in the Pika Chat Android app with assistants, favorites, and recent topics" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>📱 Mobile-first, touch-friendly chat experience</sub></td>
-    <td align="center"><sub>🧰 Unified Tools menu (Memory, Knowledge base, Web search, Skills &amp; MCP)</sub></td>
+    <td align="center"><sub>📱 Android app: chat with models, attachments, and tools at hand</sub></td>
+    <td align="center"><sub>🗂️ Android app: a native hub for assistants, favorites, and topics</sub></td>
   </tr>
 </table>
 
@@ -67,13 +67,14 @@ Try Pika Chat directly in your browser without creating an account: **[https://p
 - **Background Generation & Resume**: Replies run server-side and survive refreshes, tab closes, and sign-outs — keep drafting, editing, or switching versions while streaming.
 - **Slash Commands**: Type `/` to start a new topic (`/new`), compress context (`/compact`), or pick a skill for the current turn.
 - **Share, Export & Import**: Export selected messages as Markdown, HTML, ZIP, or PNG cards; publish read-only links; import ZIPs or fork shares into an assistant.
+- **HTML & SVG Preview**: Open finished HTML and SVG code blocks in an isolated panel beside the chat, then run them again, copy, or download.
 - **Versions, Temp Chats & Drafts**: Edit messages or regenerate replies as switchable versions, start auto-deleting **Temporary** chats, and keep unsent drafts per topic.
 - **Quote, Search & Stats**: Quote excerpts and jump to source, browse turns with **Chat map**, search across history (`Ctrl+K`), auto-compress long contexts, translate into 8 languages, and inspect TPS/TTFT/cache hits.
 
 ### 🧠 Assistants, Memory & Extensions
 - **Long-Term Memory**: Remembers preferences and facts from chat (or on request) and searches past conversations; every change is shown inline and can be undone, edited, or forgotten.
 - **Knowledge Base**: Attach documents once and search them across topics with page, slide, sheet, or heading citations.
-- **Skills**: Create reusable workflows and templates in **Settings → Skills & MCP** (with ZIP import, in-place updates, resource editing, and export) for automatic or `/` per-turn use.
+- **Skills**: Create reusable workflows and templates in **Settings → Skills & MCP** (with ZIP import, in-place updates, resource editing, and export), or draft them in chat with the built-in `skill-creator` and **Save as skill**, for automatic or `/` per-turn use.
 - **Remote MCP Servers**: Connect remote MCP servers with optional OAuth sign-in and auto-refresh across Web, Desktop, and Android; grant tools per assistant and require approval for write or unmarked calls with full arguments shown first.
 - **Per-Assistant Controls**: Toggle memory, knowledge base, web search, skills, and MCP tools from the composer's **Tools** menu, switch assistants from the sidebar header, and set optional temperature, Top P, or context limits.
 
