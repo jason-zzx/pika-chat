@@ -465,3 +465,40 @@ Reviewing the Docker memory plan showed that small valid Office files crash the 
 - Known limit: a docx built for it can still block the server for about 2 s at a time, 7-13 s in total, without a crash
 - Older problem, not fixed: a Markdown heading with 100,000 spaces blocks for about 2.9 s when the file is added to the knowledge base (headings() in extract/knowledge.ts)
 - Changelog and version are untouched
+
+
+## Session 92: Docker runtime memory optimization
+<!-- trellis-session: v=2 fp=d6f997d6482fa9a2 -->
+
+**Date**: 2026-12-30
+**Task**: Docker runtime memory optimization
+**Branch**: `perf/docker-memory`
+
+### Summary
+
+Lowered the memory of the Docker image. Without a limit, boot fell from 180 to 135 MB, the overall peak from 699 to 515 and idle from 230 to 198; in a 512 MB container the peak fell from 484 to 466. Parsers, the S3 SDK, sharp and undici load on first use, the models.dev catalog is compact, and V8's young generation is capped. The smaller heap made V8 collect later, so parallel uploads needed more memory; the upload route now reads the body once and cuts the file out of it. Passing images as bytes instead of data URLs was measured and rejected, because turns with tool calls needed more memory.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `614dc2d` | perf(server): lower the memory the Docker image uses |
+| `b12369a` | docs(trellis): record the Docker memory optimization |
+
+### Testing
+
+- [OK] Web lint, type check and 2682 tests pass; the 306 affected tests, lint and types were repeated before the commit
+- [OK] 448 MB container, 8 runs side by side: the old image was killed 3 times, the new one never
+- [OK] Response times on one CPU core, 5 runs each: the first xlsx after a start takes about 60 ms longer, and no clear difference in chats; the first MCP OAuth connection and very large databases were not timed
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Merge perf/docker-memory into dev-v1.4 (fast-forward); nothing is pushed
+- Undecided: a restart policy in the compose files
+- Topic import still uses formData(), which copies the file several times and may be slow with a very long boundary (not tested)
+- Older problem, not fixed: headings() in extract/knowledge.ts blocks for about 2.9 s on a Markdown heading with 100,000 spaces
+- Changelog and version are untouched
