@@ -359,8 +359,10 @@ engine (WebView2, WKWebView of macOS 14+, WebKitGTK 2.42+); only an AppImage bri
 ### Packages
 
 - `scripts/dist.mjs` compiles first (`tauri build --no-bundle`) and packages in a second step (`tauri bundle`).
-  On GitHub's Macs, `hdiutil` sometimes cannot unmount the disk image it is making, so there the second step has
-  three attempts.
+- **Disk images**: `scripts/dist.mjs` makes them with `hdiutil makehybrid`, not Tauri, which mounts the image
+  while making it. On GitHub's Intel Macs, unmounting that of the full app often took longer than the two minutes
+  `hdiutil` waits (`detach: timeout for DiskArbitration expired`), even three times in a row. Never mount one
+  while packaging.
 - **AppImage**: `scripts/dist.mjs` packs the same program once more with `tauri.appimage.conf.json`.
   The server lies in `usr/share` there, because the packing tool rewrites programs in `usr/lib` and
   fails on those for musl. `bundleMediaFramework` stays on: without the GStreamer plugins, a page that
