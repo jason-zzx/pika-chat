@@ -78,7 +78,8 @@ Successful JSON responses are `private, no-store`.
 - Use SDK URL checks plus `mcp-oauth-fetch.ts` for actual connections. Only the MCP
   origin and the exact selected AS origin when both are SDK loopback hosts bypass
   `publicLookup`. Check each DNS answer with `validateDownloadUrl` in the dedicated
-  Undici connector. Use Undici directly to retain the dispatcher; never follow a
+  Undici connector. Use Undici directly to retain the dispatcher, imported inside
+  `fetchFn` to save memory, with one shared `publicAgent`; never follow a
   credential POST redirect. Do not copy static headers into OAuth discovery.
 - Same-origin OAuth can use a regular hostname resolving to a private address.
   SDK `assertSafeOAuthEndpoint` still rejects registration and token URLs with

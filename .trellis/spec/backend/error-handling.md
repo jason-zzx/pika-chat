@@ -70,7 +70,7 @@ A malformed request body is a client error, not an `INTERNAL` one:
 | Throw | Source | Response |
 |---|---|---|
 | `SyntaxError` | `request.json()` on a non-JSON body | 400 `{ code: "VALIDATION_FAILED", messageKey: "validation.failed" }` (no `details`, not logged) |
-| `TypeError` | `request.formData()` on a non-multipart/malformed body | mapped **by the route**: `.catch(() => { throw <route's own 400 AppError> })` (`/api/files` → `file.unsupportedType`, topic import → `invalidFile()`) |
+| `TypeError` | `request.formData()` on a non-multipart/malformed body | mapped **by the route**: `.catch(() => { throw <route's own 400 AppError> })` (`/api/files`, which parses only the body without the file → `file.unsupportedType`, topic import → `invalidFile()`) |
 
 `SyntaxError` is mapped globally because every server-side `JSON.parse` /
 upstream `response.json()` is already wrapped (try or `safeParse`), so the body

@@ -110,6 +110,42 @@ that as a scoped piece of work.
 
 ---
 
+## Server memory
+
+Next.js loads the server code of every page and route when it starts
+(`experimental.preloadEntriesOnStart`, left on so that first visits stay fast).
+A static import therefore costs memory in every deployment, even if nobody uses
+the route. These libraries are loaded on first use with `import()`; elsewhere
+only `import type` is allowed:
+
+| Library | Loaded in |
+|---|---|
+| `unpdf` | `extract/pdf.ts`, which `extract/index.ts` imports per file |
+| `mammoth`, `jszip`, `node-html-markdown`, `saxes`, `xlsx`, `@xmldom/xmldom` | `extract/{docx,xlsx,pptx,epub}.ts`, imported per format by `extract/office.ts` and `extract/index.ts`; `jszip` also in `exportSkillArchive` (`skill-archive.ts`) |
+| `@aws-sdk/*` | `S3FileStorage` (`storage.ts`), on the first call |
+| `sharp` | `GET /api/files/[id]?thumb=1`, followed by `sharp.cache(false)` (libvips would keep up to 50 MB) and `sharp.concurrency(1)` (on Alpine it would use a thread per CPU core) |
+| `undici` | `fetchFn` in `mcp-oauth-fetch.ts` |
+
+To check, start the server with `--inspect` and look at `Debugger.scriptParsed`
+after boot, a chat and a text upload.
+
+**`NODE_OPTIONS` in the image is `--max-semi-space-size=4` and nothing else.**
+Without a container limit V8 lets its young generation grow to 64 MB; the flag
+caps it at 8. In a 512 MB container V8's own choice is 2 MB, so there the README
+tells operators to empty the variable. Do not add `--max-old-space-size`: V8
+already derives it from the container limit (about 259 MB at 512 MB), and a fixed
+value would crash large hosts on input that works today. The desktop app does not
+inherit `NODE_OPTIONS`.
+
+**Dead buffers count too.** V8 frees them late, and later still when the live heap
+is small, so a change that lowers idle memory can raise the peak. Avoid copies of
+whole files (`formData()` on a large body makes about six), and measure large
+images and five parallel uploads in a 448–512 MB container, not only boot and
+idle. `memory-bench.mjs` in the research of task `12-30-docker-memory-optimization`
+does that.
+
+---
+
 ## Forbidden patterns
 
 | Pattern | Why |

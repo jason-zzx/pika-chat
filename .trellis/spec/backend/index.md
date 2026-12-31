@@ -89,7 +89,7 @@ review blocker, not a style nit.
 | [Demo Mode](./demo-mode.md) | `DEMO_MODE` gating rule (process vs `actor.isGuest`), anonymous guests + IP cap, atomic daily counters, operator inheritance, 7-day guest purge |
 | [Local Mode](./local-mode.md) | Desktop `LOCAL_MODE`: `<userData>/local/pika-chat.db`, whitelisted child env, single-admin provisioning, shutdown when stdin closes, hidden Account/Users UI, `better-sqlite3` smoke check in the bundled Node |
 | [Logging Guidelines](./logging-guidelines.md) | Structured logs, levels, redaction |
-| [Quality Guidelines](./quality-guidelines.md) | Lint, types, tests, forbidden patterns |
+| [Quality Guidelines](./quality-guidelines.md) | Lint, types, tests, server memory (libraries loaded on first use, `NODE_OPTIONS`), forbidden patterns |
 
 ---
 

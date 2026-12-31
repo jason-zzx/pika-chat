@@ -219,6 +219,12 @@ saves.
 ### Contract
 
 - Success is cached for `CACHE_TTL_MS` (24 h).
+- The cache holds what a match returns, not the downloaded JSON: about 11,000
+  models take 1.8 MB instead of 13.8. Defaults are applied while loading, unknown
+  fields are dropped, and models share equal modality and reasoning arrays.
+  `hitToMetadata` therefore returns copies; never hand out a cached array.
+  Entries that fail validation are skipped. The module also runs in the browser
+  (`src/lib/demo/providers.ts`), so no Node APIs.
 - A failure (network, timeout, non-2xx, unparseable body) is memoized in the
   same `cache` as `{ fetchedAt, catalog: null }`, whose TTL is
   `CATALOG_RETRY_MS` (15 min) instead of 24 h: `loadCatalog` returns `null`
