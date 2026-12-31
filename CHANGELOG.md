@@ -5,25 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.0-rc.1] - 2026-12-28
+## [1.4.0] - 2026-12-30
 
 ### Highlights
 
-- **Rebuilt Android App**: Assistants, topics, search, memory, knowledge bases, and most settings are now native Material 3 screens, and you can swipe between the topic list and a chat that stays loaded. Install it over the old app to keep your servers, appearance, and sign-ins. **Update your servers first**: the new app does not connect to servers of version 1.3.0 or older.
-- **Smaller Desktop App**: Pika Chat for Windows, macOS, and Linux was rebuilt without its own copy of a browser, which cuts the download from 104–154 MB to 40–80 MB (the AppImage stays at about 165 MB). Local chats, attachments, API keys, the server list, and settings carry over; remote servers need you to sign in again.
+- **Rebuilt Android App**: Assistants, topics, search, memory, knowledge bases, and most settings are now native Material 3 screens with a consistent look across chats and settings, and you can swipe between the topic list and a chat that stays loaded. Install it over the old app to keep your servers, appearance, and sign-ins. **Update your servers first**: the new app does not connect to servers of version 1.3.0 or older.
+- **Smaller Desktop App**: Pika Chat for Windows, macOS, and Linux was rebuilt without its own copy of a browser, cutting the download from 104–154 MB to 40–80 MB (the AppImage stays at about 165 MB). Local chats, attachments, API keys, the server list, and settings carry over; remote servers need you to sign in again.
 - **Pika Chat Remote**: A second desktop app of only 2–3 MB (AppImage about 95 MB) for people who just connect to existing servers. It keeps its own data and can be installed next to Pika Chat.
+- **HTML & SVG Preview**: Finished HTML and SVG code blocks now include a **Preview** button that opens them in an isolated panel beside the chat (or over it on narrow screens), with a resizable split and controls to run again, copy, or download.
 
 ### Feats
 
-- **Android Chat Menus**: Choosing models, reasoning effort, tools, image options, and translation languages, as well as the chat map, now opens native bottom sheets.
-- **Android Image Preview**: Zoom into an image, then copy, edit, save, or share it.
+- **Built-in `skill-creator` & Save Skills from Chat**: Pick `skill-creator` from the `/` menu to turn a conversation or request into a reusable skill draft, and use the **Save as skill** button on completed `skill` code blocks to create a new skill or update an existing one while keeping its files and assistant bindings.
+- **Collapsed Sidebar Topic List**: When the sidebar is collapsed on an assistant page, click or hover the topics icon in the rail to browse favorites, topics, and actions without expanding the sidebar.
+- **Cleaner Attachment Layout & Composer Toolbar**: Multiple attachments in the composer, message editor, and sent messages now use a uniform card and grid layout (horizontally scrollable on phones), with audio and video shown as file cards that play when opened. Composer toolbar icons now highlight only when an option is active, and the Skills row shows how many skills are enabled.
+- **Android Chat Menus & Image Preview**: Choosing models, reasoning effort, tools, image options, and translation languages, as well as the chat map, now opens native bottom sheets. Tap an image to zoom, copy, edit, save, or share it.
 - **Android Topic List & Search**: Topics show whether they are waiting for approval, generating, or hold a draft, and search results open at the matching message. Reopening the app within 30 minutes returns to your last topic.
-- **Android Colors**: The default theme follows your wallpaper colors on Android 12 or later, in native screens and chats alike.
+- **Android Theme Colors & Visual Polish**: The default theme follows your wallpaper colors on Android 12 or later (updating automatically without a restart), with calmer theme surfaces, smooth screen transitions, and consistent styling across native screens and chats.
 - **Two Android Downloads**: Almost every phone needs the `arm64-v8a` APK; `armeabi-v7a` is for old 32-bit phones.
+- **Lower Server Memory Usage**: Reduced Docker server memory usage at startup, while idle, and during concurrent uploads, making self-hosting smoother on 512 MB hosts (see the README for small-memory settings).
 
 ### Fixes
 
-- **Diagrams While Streaming**: Finished diagrams are no longer redrawn with every piece of a streaming reply, which made long replies slow.
+- **Office & EPUB File Extraction**: Fixed an issue where small DOCX, XLSX, PPTX, or EPUB files could exhaust server memory or stall text extraction; a damaged worksheet also no longer prevents other sheets from being read.
+- **Diagrams While Streaming**: Finished diagrams are no longer redrawn with every piece of a streaming reply, keeping long replies smooth.
 - **Canceling Local Mode**: Canceling **Use on this computer** in the desktop app now really stops it, instead of the local server taking over the window a few seconds later.
 
 ### Dev
