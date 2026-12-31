@@ -8,7 +8,6 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
-  S3Client,
 } from "@aws-sdk/client-s3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,7 +135,7 @@ describe("S3FileStorage", () => {
     createPresignedPost.mockReset();
     getSignedUrl.mockReset();
     s3ClientConfigs.length = 0;
-    s3 = new S3FileStorage(new S3Client({ region: "us-east-1" }), S3_BUCKET);
+    s3 = new S3FileStorage({ region: "us-east-1" }, S3_BUCKET);
   });
 
   it("put sends the bucket, the key, and the bytes as the body", async () => {
@@ -382,6 +381,7 @@ describe("getFileStorage backend selection", () => {
     process.env.S3_SECRET_ACCESS_KEY = "secret";
     const { storageModule: module, storage: selected } = await loadStorage();
     expect(selected).toBeInstanceOf(module.S3FileStorage);
+    await selected.delete("user-1/file-1");
     expect(s3ClientConfigs.at(-1)).toMatchObject({
       region: "us-east-1",
       endpoint: "http://rustfs:9000",
@@ -396,7 +396,7 @@ describe("getFileStorage backend selection", () => {
     process.env.S3_REGION = "eu-west-1";
     process.env.S3_ACCESS_KEY_ID = "key-id";
     process.env.S3_SECRET_ACCESS_KEY = "secret";
-    await loadStorage();
+    await (await loadStorage()).storage.delete("user-1/file-1");
     expect(s3ClientConfigs.at(-1)).toMatchObject({
       region: "eu-west-1",
       forcePathStyle: true,
@@ -407,7 +407,7 @@ describe("getFileStorage backend selection", () => {
     process.env.S3_BUCKET = S3_BUCKET;
     process.env.S3_ACCESS_KEY_ID = "key-id";
     process.env.S3_SECRET_ACCESS_KEY = "secret";
-    await loadStorage();
+    await (await loadStorage()).storage.delete("user-1/file-1");
     expect(s3ClientConfigs.at(-1)).toMatchObject({ forcePathStyle: false });
   });
 });

@@ -235,6 +235,8 @@ Pika Chat 通过根目录 `.env` 文件或容器环境进行配置：
 | `S3_DIRECT_ACCESS` | 否 | 关闭 | `1`/`true` 开启预签名直传直链（需配合 `S3_BUCKET`）。 |
 | `PIKA_IMAGE` | 否 | `ghcr.io/jason-zzx/pika-chat:latest` | Docker 镜像地址与标签覆盖。 |
 
+**小内存主机**：要在 512 MB 内存中运行 Pika Chat，请在 compose 文件的 `app` 服务中添加 `mem_limit: 512m`，并在其 `environment` 中添加空的 `NODE_OPTIONS=`。镜像内置的值适用于不限内存的容器；清空后，Node.js 会根据你设置的上限自行调整。另外请调低 `FILE_UPLOAD_MAX_MB`，因为一条消息附带几张大图就可能占用超过 512 MB。
+
 ---
 
 ## 存储架构拓扑

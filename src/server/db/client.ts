@@ -27,6 +27,7 @@ export function openSqlite(path: string): Database.Database {
   sqlite.pragma("synchronous = NORMAL");
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
+  sqlite.pragma("cache_size = -4000"); // 4 MB; better-sqlite3 defaults to 16
   sqlite.function(
     "file_category",
     { deterministic: true },

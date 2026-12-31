@@ -8,13 +8,10 @@ import {
   normalizeMediaType,
 } from "@/lib/files/media-types";
 
-import { extractDocx } from "./docx";
 import type { KnowledgeText } from "./knowledge";
-import { extractPptx } from "./pptx";
 import { extractionFailure } from "./result";
 import { errorMessage } from "./truncate";
 import type { ExtractionResult } from "./types";
-import { extractXlsx } from "./xlsx";
 
 /** The three ZIP/XML formats this extractor can open. */
 type OfficeFormat = "docx" | "xlsx" | "pptx";
@@ -52,9 +49,9 @@ const OFFICE_EXTRACTORS: Record<
   OfficeFormat,
   (buffer: Buffer, knowledge?: KnowledgeText) => Promise<ExtractionResult>
 > = {
-  docx: extractDocx,
-  xlsx: extractXlsx,
-  pptx: extractPptx,
+  docx: async (...input) => (await import("./docx")).extractDocx(...input),
+  xlsx: async (...input) => (await import("./xlsx")).extractXlsx(...input),
+  pptx: async (...input) => (await import("./pptx")).extractPptx(...input),
 };
 
 export async function extractOffice(
