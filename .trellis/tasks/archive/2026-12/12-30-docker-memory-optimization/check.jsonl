@@ -4,4 +4,4 @@
 {"file": ".trellis/spec/backend/chat-attachments.md", "reason": "File storage, S3 access and document extraction contracts behind the lazy imports"}
 {"file": ".trellis/spec/backend/mcp-client.md", "reason": "MCP OAuth connection checks that the lazy undici import must keep"}
 {"file": ".trellis/spec/backend/database-guidelines.md", "reason": "SQLite connection settings that R4 extends"}
-{"file": ".trellis/tasks/12-30-docker-memory-optimization/research/memory-profile.md", "reason": "Baseline, benchmark commands and where the memory goes"}
+{"file": ".trellis/tasks/archive/2026-12/12-30-docker-memory-optimization/research/memory-profile.md", "reason": "Baseline, benchmark commands and where the memory goes"}

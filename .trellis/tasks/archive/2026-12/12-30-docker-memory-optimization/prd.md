@@ -8,7 +8,7 @@ Lower the memory `pika-chat` holds in Docker, at boot and when idle above all, s
 
 ## Baseline Facts
 
-Measured on `dev-v1.4` (`12d0e69`), after [12-30-office-extraction-streaming](../archive/2026-12/12-30-office-extraction-streaming/prd.md). Numbers and method: [research/memory-profile.md](./research/memory-profile.md).
+Measured on `dev-v1.4` (`12d0e69`), after [12-30-office-extraction-streaming](../12-30-office-extraction-streaming/prd.md). Numbers and method: [research/memory-profile.md](./research/memory-profile.md).
 
 - **512 MB already carries the whole workload**, but with little room: five 5 MB images in one message or five parallel 10.7 MB spreadsheets bring it to 465–505 MB.
 - **`--max-semi-space-size=4` only helps without a memory limit**, which is how both compose files run: the overall peak falls from 699 to 560 MB. In a 512 MB container V8 chooses a smaller young generation itself, and the flag costs 1–26 MB. Extraction does not become slower with it.
