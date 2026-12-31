@@ -262,7 +262,8 @@ Therefore:
 ## Transactions and Single-Writer SQLite
 
 The Node process runs a single `better-sqlite3` connection on `globalThis.sqlite`
-with `WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, and `busy_timeout = 5000`:
+with `WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000` and
+`cache_size = -4000` (4 MB; the default of `better-sqlite3` is 16):
 
 - **Transactions are synchronous (`db.transaction(fn, { behavior: "immediate" })`).**
   `better-sqlite3` throws if a transaction callback returns a Promise. Thread the

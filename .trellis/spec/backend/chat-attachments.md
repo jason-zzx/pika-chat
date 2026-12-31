@@ -151,13 +151,25 @@ gone" and abandons the entry.
 
 ### 3. Contracts
 
-**`POST /api/files`** — `multipart/form-data`, field `file`. Before the body
+**`POST /api/files`** — `multipart/form-data`, field `file`, which must be the
+first part. Before the body
 is read, a missing `Content-Length` (chunked) or one above `maxFileBytes()` +
 64 KiB answers 400 `file.tooLarge`: `uploadFile`'s own size check only sees
 bytes already in memory, and Node never delivers more than the declared
 length. JSON routes have no such gate; their body limit is the reverse proxy's
 (`client_max_body_size`). Do not move this into `proxy.ts`: Next 16 buffers a
 proxied body and truncates it at `proxyClientMaxBodySize` (10 MB).
+
+The route does not call `formData()` on the whole body: with `file.arrayBuffer()`
+that made about six copies of the upload, and five parallel ones could get a
+448 MB container killed. It reads the body into one zero-filled buffer, cuts the
+file out as a view and lets `formData()` parse the rest, where the file must turn
+up empty: the platform finds the boundary on its own, so a wrong cut is refused.
+The client controls every byte, so both limits have to stay: a search string of
+at most 72 characters, and at most 64 KiB (`MAX_FORM_BYTES`) for the rest. Without
+them one request can block the event loop. A `Content-Transfer-Encoding` is not
+decoded. `uploadFile` gets a `Buffer` that is a view: never use its `.buffer`
+without `byteOffset` and `byteLength`.
 
 **Archive extraction bound.** Every docx/xlsx/pptx/epub is read through
 `openZip` (`extract/zip.ts`), which adds up the sizes the central directory
@@ -385,7 +397,9 @@ attachments to `/app/.data/files` in the container layer.
 Setting `S3_BUCKET` switches to S3-compatible object storage (`S3_ENDPOINT`, `S3_REGION` default `us-east-1`, `S3_ACCESS_KEY_ID` /
 `S3_SECRET_ACCESS_KEY`); a custom `S3_ENDPOINT` automatically switches
 requests to path-style URLs, which is what MinIO/RustFS-style endpoints on a
-container network require. The bucket is created lazily on first use. A bucket without credentials
+container network require. The SDK is loaded, the client created and the bucket
+checked on first use, so `S3FileStorage` takes the client configuration, not a
+client. `getFileStorage()` stays synchronous: a bucket without credentials
 fails at server boot via `src/instrumentation.ts`, not on the first upload.
 `docker-compose.prod.rustfs.yml` is an override that adds a rustfs service
 and wires the app's `S3_*` vars to it; its credentials come from the same
@@ -618,6 +632,9 @@ readingLimit(knowledge?): number   // KNOWLEDGE_CHAR_LIMIT or MAX_EXTRACTED_CHAR
   whole rows (`1:10`) does not, and would shift every row by a comma.
 - **Queue.** `extractDocument` runs one Office/EPUB extraction at a time; a
   failed one does not hold up the next.
+- **Parsers are loaded per format, on first use**: what `extract/index.ts` and
+  `extract/office.ts` import statically must stay free of them (see "Server
+  memory" in the [Quality Guidelines](./quality-guidelines.md)).
 - **mammoth patch.** `lib/results.js` compared every warning with all others, so
   a 132 KB docx with thousands of unknown tags blocked for over 45 s. The patch
   looks them up in a `Map`. The version is exact and keyed in
