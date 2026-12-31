@@ -9,7 +9,7 @@
 ```bash
 podman build -t <image> .
 node .trellis/tasks/archive/2026-12/12-30-office-extraction-streaming/research/gen-files.cjs <dir>
-B=.trellis/tasks/12-30-docker-memory-optimization/research/memory-bench.mjs
+B=.trellis/tasks/archive/2026-12/12-30-docker-memory-optimization/research/memory-bench.mjs
 node $B <image> <dir>                               # no limit, the image's own NODE_OPTIONS
 node $B <image> <dir> 512m ""                       # 512 MB, NODE_OPTIONS emptied
 node $B <image> <dir> - "--max-semi-space-size=4"   # no limit, NODE_OPTIONS replaced
