@@ -12,7 +12,6 @@ import {
 } from "@/server/files/file.service";
 import { isS3DirectAccessEnabled } from "@/server/files/limits";
 import { getFileStorage } from "@/server/files/storage";
-import sharp from "sharp";
 
 function fileId(context: Parameters<typeof requireParam>[0]): Promise<string> {
   return requireParam(context, "id", "file.notFound");
@@ -35,6 +34,10 @@ export const GET = withErrorHandling(async (request, context) => {
     query.get("thumb") === "1" && file.mediaType.startsWith("image/");
   if (wantsThumb) {
     const data = await storage.get(file.storageKey);
+    const { default: sharp } = await import("sharp");
+    // Process-wide: libvips would cache up to 50 MB and, on Alpine, use a thread per CPU core.
+    sharp.cache(false);
+    sharp.concurrency(1);
     try {
       // 64px covers the 32px list slot at 2x DPR; cover matches the row's
       // object-cover rendering.

@@ -28,6 +28,8 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV DATABASE_PATH=/data/files/pika-chat.db
 ENV FILE_STORAGE_DIR=/data/files
+# Without a container memory limit, V8 lets its young generation grow to 64 MB.
+ENV NODE_OPTIONS="--max-semi-space-size=4"
 
 # Attachment volume mountpoint: created here with nextjs ownership so the
 # named volume (docker-compose.*.yml) is writable by the unprivileged

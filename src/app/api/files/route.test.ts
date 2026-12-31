@@ -87,9 +87,13 @@ describe("GET /api/files", () => {
 });
 
 describe("POST /api/files", () => {
-  async function multipart(): Promise<{ body: ArrayBuffer; contentType: string }> {
+  const HELLO = new File(["hello"], "a.txt", { type: "text/plain" });
+
+  async function multipart(
+    entries: [string, string | File][] = [["file", HELLO]],
+  ): Promise<{ body: ArrayBuffer; contentType: string }> {
     const form = new FormData();
-    form.append("file", new File(["hello"], "a.txt", { type: "text/plain" }));
+    for (const [name, value] of entries) form.append(name, value);
     const encoded = new Response(form);
     return {
       body: await encoded.arrayBuffer(),
@@ -112,6 +116,80 @@ describe("POST /api/files", () => {
 
     expect(response.status).toBe(201);
     expect(uploadFile).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "content that looks like part headers and boundaries",
+      "报告 \"x\"\r\n;=é.txt",
+      "a\r\n\r\nb\r\n--c\r\n------formdata-undici-0\r\n--\r\n\0é\r\n",
+    ],
+    ["an empty file", "a.txt", ""],
+  ])("hands over bytes, name and type of %s", async (_name, filename, content) => {
+    uploadFile.mockResolvedValue({ id: "file-1" });
+    const { body, contentType } = await multipart([
+      ["file", new File([content], filename, { type: "text/x-test" })],
+      ["ignored", "after the file"],
+    ]);
+
+    const response = await POST(
+      new Request("http://test/api/files", {
+        method: "POST",
+        headers: { "content-type": contentType, "content-length": String(body.byteLength) },
+        body,
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(201);
+    expect(uploadFile).toHaveBeenCalledExactlyOnceWith(
+      { filename, mediaType: "text/x-test", data: Buffer.from(content) },
+      ACTOR,
+    );
+  });
+
+  it.each([
+    ["a body that ends inside the file", 42, () => multipart()],
+    ["a field before an empty file", 0, () => multipart([["note", "x"], ["file", new File([], "a.txt")]])],
+    ["a file under another name", 0, () => multipart([["other", HELLO]])],
+    ["a large field after the file", 0, () => multipart([["file", HELLO], ["note", "x".repeat(64 * 1024)]])],
+    [
+      // The first line is empty then, and the file would be cut at its own first line.
+      "a line break before the first boundary",
+      0,
+      async () => {
+        const { body, contentType } = await multipart([["file", new File(["a\r\nb"], "a.txt")]]);
+        return { body: await new Blob(["\r\n", body]).arrayBuffer(), contentType };
+      },
+    ],
+    [
+      // Searching the content for all of this line would take over a minute.
+      "a first line far longer than a boundary",
+      0,
+      async () => {
+        const line = "-".repeat(64 * 1024);
+        const content = `\r\n${line.slice(1)}x`.repeat(12) + "-".repeat(4 * 1024 ** 2);
+        return {
+          body: await new Blob([`${line}\r\n\r\n${content}`]).arrayBuffer(),
+          contentType: "multipart/form-data; boundary=x",
+        };
+      },
+    ],
+  ])("rejects %s as an unsupported upload", async (_name, missingBytes, build) => {
+    const { body, contentType } = await build();
+
+    const response = await POST(
+      new Request("http://test/api/files", {
+        method: "POST",
+        headers: { "content-type": contentType, "content-length": String(body.byteLength) },
+        body: body.slice(0, body.byteLength - missingBytes),
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.messageKey).toBe("file.unsupportedType");
+    expect(uploadFile).not.toHaveBeenCalled();
   });
 
   it("rejects a body that is not multipart as an unsupported upload", async () => {

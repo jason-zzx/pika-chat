@@ -2,10 +2,8 @@ import "server-only";
 
 import { classifyFile, fileExtension, fileListCategoryOf, normalizeMediaType } from "@/lib/files/media-types";
 
-import { extractEpub } from "./epub";
 import { KnowledgeText, sanitizeExtractedText } from "./knowledge";
 import { extractOffice } from "./office";
-import { extractPdf } from "./pdf";
 import { extractPlainText } from "./text";
 import type { ExtractionResult } from "./types";
 
@@ -56,16 +54,17 @@ export async function extractDocument(
   const normalized = normalizeMediaType(mediaType);
   const category = classifyFile({ mediaType: normalized, filename });
 
+  // Parsers are loaded with the first file that needs them, to save memory until then.
   let result: ExtractionResult;
   switch (category) {
     case "pdf":
-      result = await extractPdf(buffer, knowledge);
+      result = await (await import("./pdf")).extractPdf(buffer, knowledge);
       break;
     case "office":
       result = await queueArchive(() => extractOffice(buffer, normalized, filename, knowledge));
       break;
     case "ebook":
-      result = await queueArchive(() => extractEpub(buffer, knowledge));
+      result = await queueArchive(async () => (await import("./epub")).extractEpub(buffer, knowledge));
       break;
     case "text":
       result = extractPlainText(buffer, knowledge,

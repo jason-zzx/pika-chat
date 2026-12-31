@@ -25,24 +25,25 @@ const FETCH_TIMEOUT_MS = 20_000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CATALOG_RETRY_MS = 15 * 60 * 1000;
 
-const catalogModelSchema = z.looseObject({
+const catalogModelSchema = z.object({
   reasoning: z.boolean().optional(),
   reasoning_options: z.array(z.unknown()).optional(),
   modalities: z
-    .looseObject({
+    .object({
       input: z.array(z.string()).optional(),
       output: z.array(z.string()).optional(),
     })
     .optional(),
   limit: z
-    .looseObject({
+    .object({
       context: z.number().optional(),
       output: z.number().optional(),
     })
     .optional(),
 });
 
-type CatalogModel = z.infer<typeof catalogModelSchema>;
+/** What a match returns. Models share equal arrays, so callers only get copies. */
+type CatalogModel = Omit<ModelMetadataFields, "vendorKey" | "metadataSource">;
 
 type CatalogProvider = {
   id: string;
@@ -91,8 +92,7 @@ function positiveInt(value: number | undefined, fallback: number): number {
   return Math.trunc(value);
 }
 
-function effortOptions(model: CatalogModel): string[] {
-  const options = model.reasoning_options ?? [];
+function effortOptions(options: unknown[]): string[] {
   if (
     options.length > 0 &&
     options.every((item): item is string => typeof item === "string")
@@ -122,18 +122,11 @@ function hitToMetadata(
   modelId: string,
   model: CatalogModel,
 ): ModelMetadataFields {
-  const input = model.modalities?.input;
-  const output = model.modalities?.output;
   return {
-    contextTokens: positiveInt(
-      model.limit?.context,
-      DEFAULT_MODEL_CONTEXT_TOKENS,
-    ),
-    outputTokens: positiveInt(model.limit?.output, DEFAULT_MODEL_OUTPUT_TOKENS),
-    inputModalities: input && input.length > 0 ? input : ["text"],
-    outputModalities: output && output.length > 0 ? output : ["text"],
-    reasoning: model.reasoning ?? false,
-    reasoningOptions: effortOptions(model),
+    ...model,
+    inputModalities: [...model.inputModalities],
+    outputModalities: [...model.outputModalities],
+    reasoningOptions: [...model.reasoningOptions],
     vendorKey: vendorKeyFromCatalogProvider(providerId, modelId),
     metadataSource: "catalog",
   };
@@ -203,6 +196,14 @@ function catalogFromUnknown(parsed: unknown): Catalog | null {
   if (!root) {
     return null;
   }
+  // Thousands of models repeat a few dozen distinct arrays.
+  const arrays = new Map<string, string[]>();
+  const shared = (array: string[]) => {
+    const key = JSON.stringify(array);
+    const known = arrays.get(key) ?? array;
+    arrays.set(key, known);
+    return known;
+  };
   const catalog: Catalog = {};
   for (const [providerKey, providerValue] of Object.entries(root)) {
     const provider = asRecord(providerValue);
@@ -215,10 +216,28 @@ function catalogFromUnknown(parsed: unknown): Catalog | null {
     }
     const models: Record<string, CatalogModel> = {};
     for (const [id, modelValue] of Object.entries(modelsRecord)) {
-      const parsedModel = catalogModelSchema.safeParse(modelValue);
-      if (parsedModel.success) {
-        models[id] = parsedModel.data;
+      const { data: model } = catalogModelSchema.safeParse(modelValue);
+      if (!model) {
+        continue;
       }
+      const input = model.modalities?.input;
+      const output = model.modalities?.output;
+      models[id] = {
+        contextTokens: positiveInt(
+          model.limit?.context,
+          DEFAULT_MODEL_CONTEXT_TOKENS,
+        ),
+        outputTokens: positiveInt(
+          model.limit?.output,
+          DEFAULT_MODEL_OUTPUT_TOKENS,
+        ),
+        inputModalities: shared(input && input.length > 0 ? input : ["text"]),
+        outputModalities: shared(
+          output && output.length > 0 ? output : ["text"],
+        ),
+        reasoning: model.reasoning ?? false,
+        reasoningOptions: shared(effortOptions(model.reasoning_options ?? [])),
+      };
     }
     catalog[providerKey] = {
       id: typeof provider.id === "string" ? provider.id : providerKey,

@@ -10,6 +10,42 @@ import {
 } from "@/server/files/file.service";
 import { maxFileBytes } from "@/server/files/limits";
 
+/** Room for the multipart boundaries and part headers around the one file. */
+const MAX_FORM_BYTES = 64 * 1024;
+
+/**
+ * Reads the file, which must be the first part. `formData()` on the whole body
+ * would allocate about six copies of it, too much for parallel uploads in a
+ * small container. So the file is cut out as a view, and the platform parses
+ * only what is left. It finds the file empty if the cut was right.
+ */
+async function readUpload(request: Request, contentLength: number) {
+  // Zero-filled, so that an incomplete body never exposes old memory.
+  const body = Buffer.alloc(contentLength);
+  let received = 0;
+  for await (const chunk of request.body ?? []) {
+    body.set(chunk, received);
+    received += chunk.byteLength;
+  }
+
+  const start = body.indexOf("\r\n\r\n") + 4;
+  // The first line is `--` and the boundary, at most 70 characters (RFC 2046).
+  // Searching for a longer one could block the server for hours.
+  const delimiter = body.toString("latin1", 0, Math.min(72, body.indexOf("\r\n")));
+  const end = body.indexOf(`\r\n${delimiter}`, start);
+  // The platform copies what is left several times, and searching it for the
+  // boundary in the header, up to 16 KB long, takes seconds per MB.
+  if (start + body.length - end > MAX_FORM_BYTES) return null;
+  const rest = new Response(
+    Buffer.concat([body.subarray(0, start), body.subarray(end)]),
+    { headers: { "content-type": request.headers.get("content-type") ?? "" } },
+  );
+  const [name, file] = (await rest.formData()).entries().next().value ?? [];
+  return name === "file" && file instanceof File && file.size === 0
+    ? { filename: file.name, mediaType: file.type, data: body.subarray(start, end) }
+    : null;
+}
+
 export const POST = withErrorHandling(async (request) => {
   const actor = await requireActor(request.headers);
   // `uploadFile` checks the size of bytes already in memory: refuse an
@@ -18,27 +54,19 @@ export const POST = withErrorHandling(async (request) => {
   const contentLength = request.headers.get("content-length");
   if (
     contentLength === null ||
-    // 64 KiB: multipart boundaries and part headers around the one file.
-    Number(contentLength) > maxFileBytes() + 64 * 1024
+    Number(contentLength) > maxFileBytes() + MAX_FORM_BYTES
   ) {
     throw new AppError("VALIDATION_FAILED", 400, "file.tooLarge", {
       limit: formatBytes(maxFileBytes()),
     });
   }
-  // A non-multipart or malformed body rejects `formData()` with a TypeError.
-  const file = (await request.formData().catch(() => null))?.get("file");
-  if (!(file instanceof File)) {
+  // Rejects for a non-multipart, malformed or aborted body.
+  const upload = await readUpload(request, Number(contentLength)).catch(() => null);
+  if (!upload) {
     throw new AppError("VALIDATION_FAILED", 400, "file.unsupportedType");
   }
 
-  const uploaded = await uploadFile(
-    {
-      filename: file.name,
-      mediaType: file.type,
-      data: Buffer.from(await file.arrayBuffer()),
-    },
-    actor,
-  );
+  const uploaded = await uploadFile(upload, actor);
 
   // Best-effort, never throws — reclaims this user's old unreferenced uploads.
   await sweepOrphanFiles(actor);

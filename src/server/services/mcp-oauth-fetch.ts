@@ -4,7 +4,7 @@ import { lookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 
 import { validateDownloadUrl } from "@ai-sdk/provider-utils";
-import { Agent, fetch as request } from "undici";
+import type { Agent } from "undici";
 
 import { boundedMcpResponse } from "@/server/ai/mcp-client";
 
@@ -38,7 +38,7 @@ export const publicLookup: LookupFunction = (host, options, done) => {
     done(null, first.address, first.family);
   });
 };
-const publicAgent = new Agent({ connect: { lookup: publicLookup } });
+let publicAgent: Agent | undefined;
 
 export function oauthTransport(serverUrl: string, signal: AbortSignal, resource?: string) {
   const server = new URL(serverUrl);
@@ -57,7 +57,10 @@ export function oauthTransport(serverUrl: string, signal: AbortSignal, resource?
     }
     // Use undici directly: Next's patched fetch may reconstruct the request and
     // lose its dispatcher. Keep the SDK's manual discovery / error POST policy.
-    const response = await request(url, {
+    // Loaded on first use to save memory.
+    const undici = await import("undici");
+    publicAgent ??= new undici.Agent({ connect: { lookup: publicLookup } });
+    const response = await undici.fetch(url, {
       method: init?.method, headers: Array.from(new Headers(init?.headers)), body,
       signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
       redirect: init?.redirect,

@@ -3,18 +3,11 @@ import "server-only";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import {
-  CreateBucketCommand,
-  DeleteObjectCommand,
-  GetObjectCommand,
-  HeadBucketCommand,
-  PutObjectCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
-import { createPresignedPost as createS3PresignedPost } from "@aws-sdk/s3-presigned-post";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type { S3Client, S3ClientConfig } from "@aws-sdk/client-s3";
 
 import { getEnv } from "@/server/env";
+
+type S3Sdk = typeof import("@aws-sdk/client-s3");
 
 /** A presigned POST policy a browser can upload one object with. */
 export type PresignedPost = {
@@ -113,30 +106,32 @@ export class LocalDiskFileStorage implements FileStorage {
  * S3-compatible object storage (AWS S3, MinIO, RustFS, R2). Keys map one to
  * one onto object keys. Reads and writes are whole-Buffer, matching the local
  * backend: attachments are capped at 20 MB, so streaming would buy nothing.
+ * The SDK is loaded on first use: with local storage it would only cost memory.
  */
 export class S3FileStorage implements FileStorage {
-  private readonly client: S3Client;
+  private readonly config: S3ClientConfig;
   private readonly bucket: string;
+  private client: S3Client | undefined;
   private bucketReady: Promise<void> | undefined;
 
-  constructor(client: S3Client, bucket: string) {
-    this.client = client;
+  constructor(config: S3ClientConfig, bucket: string) {
+    this.config = config;
     this.bucket = bucket;
   }
 
   async put(key: string, data: Buffer): Promise<void> {
     assertValidStorageKey(key);
-    await this.ensureBucket();
-    await this.client.send(
-      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: data }),
+    const { sdk, client } = await this.connect();
+    await client.send(
+      new sdk.PutObjectCommand({ Bucket: this.bucket, Key: key, Body: data }),
     );
   }
 
   async get(key: string): Promise<Buffer> {
     assertValidStorageKey(key);
-    await this.ensureBucket();
-    const output = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    const { sdk, client } = await this.connect();
+    const output = await client.send(
+      new sdk.GetObjectCommand({ Bucket: this.bucket, Key: key }),
     );
     const body = output.Body;
     if (!body) {
@@ -149,9 +144,9 @@ export class S3FileStorage implements FileStorage {
   // implementation's `force: true`.
   async delete(key: string): Promise<void> {
     assertValidStorageKey(key);
-    await this.ensureBucket();
-    await this.client.send(
-      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+    const { sdk, client } = await this.connect();
+    await client.send(
+      new sdk.DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
     );
   }
 
@@ -166,8 +161,9 @@ export class S3FileStorage implements FileStorage {
     options: { sizeBytes: number; expiresSec: number },
   ): Promise<PresignedPost> {
     assertValidStorageKey(key);
-    await this.ensureBucket();
-    return createS3PresignedPost(this.client, {
+    const { client } = await this.connect();
+    const { createPresignedPost } = await import("@aws-sdk/s3-presigned-post");
+    return createPresignedPost(client, {
       Bucket: this.bucket,
       Key: key,
       Conditions: [
@@ -194,10 +190,11 @@ export class S3FileStorage implements FileStorage {
     },
   ): Promise<string> {
     assertValidStorageKey(key);
-    await this.ensureBucket();
+    const { sdk, client } = await this.connect();
+    const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
     return getSignedUrl(
-      this.client,
-      new GetObjectCommand({
+      client,
+      new sdk.GetObjectCommand({
         Bucket: this.bucket,
         Key: key,
         ResponseContentType: options.responseContentType,
@@ -208,14 +205,21 @@ export class S3FileStorage implements FileStorage {
     );
   }
 
+  private async connect() {
+    const sdk = await import("@aws-sdk/client-s3");
+    this.client ??= new sdk.S3Client(this.config);
+    await this.ensureBucket(sdk, this.client);
+    return { sdk, client: this.client };
+  }
+
   /**
    * Ensures the bucket exists at most once per instance: HeadBucket succeeds
    * for an existing bucket, a 404 creates it, and anything else (unreachable
    * endpoint, bad credentials) propagates as-is so the operator sees the real
    * cause. Operators therefore never create the bucket by hand.
    */
-  private ensureBucket(): Promise<void> {
-    this.bucketReady ??= this.createBucketIfMissing().catch(
+  private ensureBucket(sdk: S3Sdk, client: S3Client): Promise<void> {
+    this.bucketReady ??= this.createBucketIfMissing(sdk, client).catch(
       (error: unknown) => {
         // Only a *successful* bootstrap is cached. A rejected one is dropped so
         // the next call retries: otherwise a single transient failure at
@@ -228,9 +232,12 @@ export class S3FileStorage implements FileStorage {
     return this.bucketReady;
   }
 
-  private async createBucketIfMissing(): Promise<void> {
+  private async createBucketIfMissing(
+    sdk: S3Sdk,
+    client: S3Client,
+  ): Promise<void> {
     try {
-      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      await client.send(new sdk.HeadBucketCommand({ Bucket: this.bucket }));
       return;
     } catch (error) {
       if (!isBucketMissing(error)) {
@@ -241,7 +248,7 @@ export class S3FileStorage implements FileStorage {
     // location-constraint middleware fills in `LocationConstraint` from the
     // client region when it is not `us-east-1`, so both AWS and the
     // S3-compatible endpoints get what they expect.
-    await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+    await client.send(new sdk.CreateBucketCommand({ Bucket: this.bucket }));
   }
 }
 
@@ -294,7 +301,7 @@ function createFileStorage(): FileStorage {
     );
   }
   return new S3FileStorage(
-    new S3Client({
+    {
       region: env.S3_REGION ?? DEFAULT_S3_REGION,
       endpoint: env.S3_ENDPOINT,
       // Path-style is required by MinIO/RustFS on a container network with no
@@ -306,7 +313,7 @@ function createFileStorage(): FileStorage {
         accessKeyId: env.S3_ACCESS_KEY_ID,
         secretAccessKey: env.S3_SECRET_ACCESS_KEY,
       },
-    }),
+    },
     bucket,
   );
 }

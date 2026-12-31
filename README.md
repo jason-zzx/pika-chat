@@ -235,6 +235,8 @@ Configure Pika Chat through environment variables in your `.env` file or deploym
 | `S3_DIRECT_ACCESS` | No | off | `1`/`true` enables direct browser presigned POST/GET (requires `S3_BUCKET`). |
 | `PIKA_IMAGE` | No | `ghcr.io/jason-zzx/pika-chat:latest` | Docker image tag override. |
 
+**Small hosts**: to run Pika Chat in 512 MB, add `mem_limit: 512m` to the `app` service in the compose file and an empty `NODE_OPTIONS=` to its `environment`. The value built into the image is meant for containers without a limit; without it, Node.js adapts to the limit you set. Also lower `FILE_UPLOAD_MAX_MB`, because a few large images in one message can need more than 512 MB on their own.
+
 ---
 
 ## Storage Architecture
