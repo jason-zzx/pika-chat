@@ -2,14 +2,17 @@ package io.github.jasonzzx.pikawebview
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.CookieManager
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
 import androidx.webkit.ProfileStore
@@ -32,6 +35,21 @@ class PikaWebViewModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
+  // When Android unfreezes the app after a light/dark switch, the Activity may get the new configuration before the
+  // Application. AppCompat follows the Application, so it puts the old theme back, and nothing applies the new one
+  // later. WebView takes `prefers-color-scheme` from that theme and would keep the old one until a restart.
+  private val nightModeSync = object : ComponentCallbacks {
+    override fun onConfigurationChanged(newConfig: Configuration) {
+      val activity = appContext.currentActivity as? AppCompatActivity ?: return
+      if (!activity.delegate.applyDayNight()) return
+      // AppCompat 1.7 updates the Activity only, not its views.
+      activity.window.decorView.dispatchConfigurationChanged(activity.resources.configuration)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() = Unit
+  }
+
   override fun definition() = ModuleDefinition {
     Name("PikaWebView")
 
@@ -40,8 +58,13 @@ class PikaWebViewModule : Module() {
     OnCreate {
       listOf("camera", "preview", "open", "share", "download", "import").forEach { PikaHttpFetch.clearCacheDir(context, it) }
       PikaNotifications.createChannels(context)
+      context.applicationContext.registerComponentCallbacks(nightModeSync)
       // Left over when the app was swiped away or killed with a temporary chat open.
       appContext.mainQueue.launch { PikaTemporaryTopic.flush(context) }
+    }
+
+    OnDestroy {
+      context.applicationContext.unregisterComponentCallbacks(nightModeSync)
     }
 
     OnActivityEntersForeground {
